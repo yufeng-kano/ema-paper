@@ -98,6 +98,17 @@ describe('flattenFill', () => {
     expect(found.at(-1)).toBeLessThanOrEqual(4 * TOLERANCE)
   })
 
+  it('keeps shallow cubics, near the one-line rule\'s bound, within the tolerance', () => {
+    // Control points h off the chord: the curve strays 0.75 h from it, so h up to 4/3 of the tolerance may be one line.
+    for (const length of [30, 300]) {
+      for (let h = 0.3; h <= 0.5; h += 0.02) {
+        const curve = [0, 0, length / 3, h, (2 * length) / 3, h, length, 0]
+        const lines = linesOf([moveTo, 0, 0, curveTo, ...curve.slice(2)]).slice(0, -1)
+        expect(flatteningError(curve, lines), `length ${length}, h ${h}`).toBeLessThanOrEqual(TOLERANCE)
+      }
+    }
+  })
+
   it('subdivides a quad by kurbo\'s scalar map t(u), not the mirrored 1 - t(1 - u)', () => {
     // An asymmetric quad: its curvature peaks near the start.
     const [x0, y0, x1, y1, x2, y2] = [10, 10, 30, 400, 600, 420]

@@ -3,6 +3,7 @@
  * seeds, curves and limits. kurbo measures some results with a Fréchet oracle when built with `std`; here every
  * result is measured the way kurbo's build without `std` measures it, by the sampled one-sided distances below.
  * The surveys kurbo marks `#[ignore]`, which print counts and assert nothing, are left out.
+ * The last describe is not one of kurbo's tests: it pins the piece counts kurbo gives for six curves.
  */
 import { describe, expect, it } from 'vitest'
 import { PathBuffer } from './buffers.ts'
@@ -693,5 +694,29 @@ describe('offset', () => {
     const result = new PathBuffer()
     offsetCubic(c, 0, 0.25, result)
     expect(Array.from(result.data.subarray(0, result.length))).toEqual([0, 1, 2, 2, 3, 5, 7, 4, 9, 9])
+  })
+})
+
+describe('offset subdivision', () => {
+  it('splits as kurbo does: both sides of the pair have kurbo\'s piece counts', () => {
+    // From kurbo git 6bc7521's offset_cubic_pair on the same input. The first three are decided by the split toward a
+    // tip (TIP_SPLIT_RATIO), the last three by the osculating fit's slip bound (OSCULATING_MAX_SLIP); the port gives
+    // kurbo's every coordinate here, within 1e-9. Each count is in path numbers: the moveTo's 3, then 7 per cubic.
+    const cases: [Parameters<typeof offsetCubicPair>[0], number, number, [number, number]][] = [
+      [[0.44, 0.73, 0.24, 0.58, 46.72, 0.75, 23.22, 28.12], 2000, 0.25, [80, 87]],
+      [[0.67, 69.35, 1, 86, 0.51, 0.67, 66.99, 72.28], 500, 0.1, [94, 94]],
+      [[0.72, 0.69, 0.97, 0.53, 0.26, 81.08, 91.63, 0.91], 50, 0.1, [52, 66]],
+      [[92.95, 3.08, 20.93, 0.61, 11.3, 60.74, 0.38, 20.16], 0.5, 0.25, [17, 17]],
+      [[0.99, 0.43, 0.91, 6.83, 44.23, 0.3, 0.94, 72.79], 0.5, 1, [24, 24]],
+      [[74.26, 0.49, 0.2, 59.7, 78.93, 0.72, 25.04, 0.6], 5, 1, [52, 31]],
+    ]
+    for (const [c, d, tolerance, counts] of cases) {
+      const pos = new PathBuffer()
+      const neg = new PathBuffer()
+      pos.moveTo(c[0]!, c[1]!)
+      neg.moveTo(c[0]!, c[1]!)
+      offsetCubicPair(c, d, tolerance, pos, neg)
+      expect([pos.length, neg.length], `${c} at ${d}, tolerance ${tolerance}`).toEqual(counts)
+    }
   })
 })

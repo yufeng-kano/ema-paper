@@ -11,9 +11,11 @@
  * `strokeScale` is ported from pdf.js 6.5.438 (build/pdf.mjs 12256-12304, `getScaleForStroking`), Apache-2.0,
  * Copyright 2024 Mozilla Foundation, THIRD_PARTY_NOTICES § 1.
  * Changed: DrawOPS in and out, and a drawing op with no current point starts a subpath at its first point, as Path2D
- * does; a zero-length subpath with round caps draws a dot (PDF 8.5.3.2); a dash pattern with a negative or
- * non-finite entry strokes undashed; the arcs are always on the unit circle, so the ellipse rotation is left out;
- * pdf.js's width rule applied by the caller.
+ * does; a zero-length subpath with round caps draws a dot (PDF 8.5.3.2); the dashes ignore a close that ends a
+ * subpath with no segment, where kurbo strokes a wrong one; the inner side of a bevel, round or over-limit miter
+ * join runs through the pivot, as kurbo's miter within its limit does, where kurbo cuts across; a dash pattern
+ * with a negative or non-finite entry strokes undashed; the arcs are always on the unit circle, so the ellipse
+ * rotation is left out; pdf.js's width rule applied by the caller.
  */
 import type { Mat6 } from '../scene/matrix.ts'
 import { DRAW_OPS } from '../scene/ops.ts'
@@ -434,7 +436,13 @@ class StrokeCtx {
     if (!(dot <= 0 || Math.abs(cross) >= hypot * this.joinThresh)) {
       return
     }
+    // Not in kurbo: the inner side of a bevel, of a miter past its limit and of a round join runs through the
+    // pivot, as kurbo's own miter within its limit does (and Skia's inner join). Straight across from one offset
+    // to the next, it would cut a wedge out of the next segment wherever the one before is shorter than half the
+    // width, a dash that starts just before a vertex for one. The inner side is the backward path when cross > 0,
+    // as in the miter below.
     if (join === JOIN_BEVEL) {
+      (cross > 0 ? backwardPath : forwardPath).lineTo(p0.x, p0.y)
       forwardPath.lineTo(p0.x - norm.x, p0.y - norm.y)
       backwardPath.lineTo(p0.x + norm.x, p0.y + norm.y)
     } else if (join === JOIN_MITER) {
@@ -456,15 +464,19 @@ class StrokeCtx {
           backwardPath.lineTo(miterPt.x, miterPt.y)
           forwardPath.lineTo(p0.x, p0.y)
         }
+      } else {
+        (cross > 0 ? backwardPath : forwardPath).lineTo(p0.x, p0.y)
       }
       forwardPath.lineTo(p0.x - norm.x, p0.y - norm.y)
       backwardPath.lineTo(p0.x + norm.x, p0.y + norm.y)
     } else {
       const angle = Math.atan2(cross, dot)
       if (angle > 0) {
+        backwardPath.lineTo(p0.x, p0.y)
         backwardPath.lineTo(p0.x + norm.x, p0.y + norm.y)
         roundJoin(forwardPath, p0, norm, angle)
       } else {
+        forwardPath.lineTo(p0.x, p0.y)
         forwardPath.lineTo(p0.x - norm.x, p0.y - norm.y)
         roundJoinRev(backwardPath, p0, norm.neg(), -angle)
       }
@@ -605,6 +617,8 @@ function dashIterator(inner: () => PathEl | null, dashOffset: number, dashes: re
   const stash: PathEl[] = []
   let stashIx = 0
   let needsMoveto = true
+  // Whether the current subpath has read a drawing element: a close that ends one without any is ignored.
+  let subpathDraws = false
 
   const resetPhase = (): void => {
     dashIx = initDashIx
@@ -646,9 +660,17 @@ function dashIterator(inner: () => PathEl | null, dashOffset: number, dashes: re
         startPt = endPoint(nextEl)
         lastPt = startPt
         resetPhase()
+        subpathDraws = false
         continue
       }
       if (op === DRAW_OPS.closePath) {
+        // Not as kurbo, which handles such a close as the end of a closed dash: it plays the dash held back from
+        // the subpath before from the wrong point, and strokes a segment it never read (from the origin, at
+        // first). Dashed, a subpath with no segment draws nothing.
+        if (!subpathDraws) {
+          continue
+        }
+        subpathDraws = false
         closepathPending = true
         if (!p0.equals(startPt)) {
           currentSeg = [p0, startPt]
@@ -666,6 +688,7 @@ function dashIterator(inner: () => PathEl | null, dashOffset: number, dashes: re
       currentSeg = points
       segRemaining = segArclen(currentSeg, DASH_ACCURACY)
       lastPt = points[points.length - 1]!
+      subpathDraws = true
       break
     }
     t = 0

@@ -237,6 +237,10 @@ export class WebGpuSurface implements PageSurface {
     const mainMs = performance.now() - started
     const drawn = reply
     void gpu.device.queue.onSubmittedWorkDone().then(() => {
+      // Released, lost or closed while the GPU ran it: nothing more is said for this page.
+      if (generation !== this.#generation) {
+        return
+      }
       this.#report(reading, drawn, {
         kind: 'sharp', width: region.width, height: region.height, zoom: scale, worker: drawn.stats, mainMs,
         gpuMs: performance.now() - started - mainMs, readbackMs: null, resized, heldBytes: this.#host.heldBytes(),

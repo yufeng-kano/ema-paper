@@ -21,7 +21,10 @@ type RegionRequest = Extract<RasterRequest, { type: 'region' }>
 export interface WebGpuRenderer extends PageRenderer {
   readonly kind: 'webgpu'
   readonly state: 'ready' | 'lost' | 'failed' | 'disposed'
-  /** `recovered`: a new device after a loss. `failed`: no new device, or the worker died; the document goes to Canvas 2D. */
+  /**
+   * `recovered`: a new device after a loss. `failed`: no new device, or the worker died; the document goes to Canvas 2D.
+   * `failed` is called at once when that happened before this call. Installs the developer hook.
+   */
   watch(handlers: { recovered(): void; failed(): void }): void
   /** Idempotent: ends the worker, destroys the device and every texture. */
   dispose(): void
@@ -86,7 +89,6 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
     worker.addEventListener('error', () => this.#fail('the raster worker stopped'))
     worker.addEventListener('messageerror', () => this.#fail('the raster worker stopped'))
     this.#watch(gpu.device)
-    ;(window as HookedWindow).__pdfWebgpu = this.#hook
   }
 
   surface(options: SurfaceOptions): WebGpuSurface {
@@ -97,6 +99,13 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
 
   watch(handlers: { recovered(): void; failed(): void }): void {
     this.#handlers = handlers
+    // Installed here, for the renderer the pages take, not at construction: an opening that was overtaken
+    // builds a renderer too, and its dispose would remove the live one's hook.
+    ;(window as HookedWindow).__pdfWebgpu = this.#hook
+    // A failure before the pages took the renderer (the worker script did not load, say) found no handlers.
+    if (this.state === 'failed') {
+      handlers.failed()
+    }
   }
 
   nextReading(): number {

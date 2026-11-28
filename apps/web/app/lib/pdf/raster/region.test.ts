@@ -240,6 +240,18 @@ describe('runRegion groups', () => {
   })
 })
 
+describe('runRegion strokes', () => {
+  it('divides the dashes by the larger of two stroke scales, as rescaleAndStroke does', () => {
+    // A dashed hairline along x under scale(1, 4): the scales are 1 across and 1/4 down, so [5] stays 5 device px,
+    // on from x 10 to 15, off to 20, on to 25. Device y 60.5, so row 60 is the line.
+    const line = new Float32Array([0, 10, 9.875, 1, 90, 9.875])
+    const scene = synthetic([[OPS.transform, [1, 0, 0, 4, 0, 0]], [OPS.setLineWidth, [0]], [OPS.setDash, [[5], 0]],
+      [OPS.constructPath, [OPS.stroke, [line], new Float32Array([10, 9.875, 90, 9.875])]]])
+    const pixels = composeList(draw(scene, 100, 100).list, [])
+    expect([12, 17, 22].map((x) => rgb(pixels, 100, x, 60))).toEqual([[0, 0, 0], WHITE, [0, 0, 0]])
+  })
+})
+
 describe('runRegion images', () => {
   const BLACK: Texture[] = [{ width: 10, height: 10, data: Uint8Array.from({ length: 400 }, (_, i) => (i % 4 === 3 ? 255 : 0)) }]
 
@@ -266,6 +278,37 @@ describe('runRegion images', () => {
     for (const [x, y] of [[39, 80], [60, 80], [50, 68], [50, 90]] as const) {
       expect(rgb(pixels, 100, x, y), `${x}, ${y}`).toEqual(WHITE)
     }
+  })
+
+  it('draws an image thinner than a device px one px wide or high, as drawImageAtIntegerCoords does', () => {
+    /** The columns of row y, or the rows of column x, that the image inks. */
+    const inked = (cm: Mat6, along: 'row' | 'column', at: number) => {
+      const pixels = composeList(draw(synthetic(image(cm), { img: [10, 10] }), 100, 100).list, [BLACK])
+      return Array.from({ length: 100 }, (_, k) => k)
+        .filter((k) => rgb(pixels, 100, along === 'row' ? k : at, along === 'row' ? at : k)[0] === 0)
+    }
+    // 0.3 px across, then 0.3 px down: device x 10.1..10.4, and device y 69.6..69.9.
+    expect(inked([0.3, 0, 0, 20, 10.1, 30.4], 'row', 60)).toEqual([10])
+    expect(inked([20, 0, 0, 0.3, 10.6, 30.1], 'column', 20)).toHaveLength(1)
+    // Quarter-turned, each way: device y 89.6..89.9, and device x 60.1..60.4.
+    expect(inked([0, 0.3, -20, 0, 60.4, 10.1], 'column', 50)).toHaveLength(1)
+    expect(inked([0, 20, -0.3, 0, 60.4, 10.4], 'row', 80)).toEqual([60])
+  })
+
+  it('gives an image its opacity rounded to a byte', () => {
+    const { list } = draw(synthetic([HALF, ...image([20, 0, 0, 20, 10, 30])], { img: [10, 10] }), 100, 100)
+    const texel = list.instances[4]! & PAINT_TEXEL_MASK
+    // 0.5 · 255 = 127.5. The second texel holds e, f, the opacity as a whole number, then the level.
+    expect(list.paints[4 * texel + 6]).toBe(128)
+  })
+
+  it('places a mask at its f32 device corner, as _createMaskCanvas does', () => {
+    // Device x 10.4999999..30.4999999: as f32, 10.5 and 30.5, so the mask's canvas sits at round(10.5) = 11, where
+    // the double corner would round to 10.
+    const mask: [number, unknown][] = [[OPS.save, null], [OPS.transform, [20, 0, 0, 20, 10.4999999, 30.4]],
+      [OPS.paintImageMaskXObject, [{ data: 'img', width: 10, height: 10 }]], [OPS.restore, null]]
+    const pixels = composeList(draw(synthetic(mask, { img: [10, 10] }), 100, 100).list, [BLACK])
+    expect([10, 11, 30, 31].map((x) => rgb(pixels, 100, x, 60))).toEqual([WHITE, [0, 0, 0], [0, 0, 0], WHITE])
   })
 
   it('smooths by devicePixelRatio, not by the target’s scale', () => {

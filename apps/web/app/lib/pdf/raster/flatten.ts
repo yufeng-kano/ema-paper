@@ -5,8 +5,10 @@
  * Apache-2.0 OR MIT, THIRD_PARTY_NOTICES § 8; with kurbo git 6bc7521 (unreleased, after 0.13.1) quadbez.rs 57-100
  * and 204-221, bezpath.rs 622-700, cubicbez.rs 87-106, 760-779, 818-826 and 993-1009, line.rs 162-185, § 9.
  * Changed: reads DrawOPS with the matrix applied while reading, and a drawing op with no current point starts a
- * subpath at its first point, as Path2D does; doubles, lines stored as f32; kurbo's scalar subdivision, not
- * flatten_simd's lanes; no SIMD; a NaN in any point read drops the path.
+ * subpath at its first point, as Path2D does; doubles, lines stored as f32; kurbo's scalar cubic algorithm (to_quads
+ * and estimate_subdiv), not flatten_simd's, whose quads (interpolated at their midpoints), cusp rule (sign bits) and
+ * point placement differ, so a cubic's lines differ from Vello's (lines and quads agree); no SIMD; a NaN in any
+ * point read drops the path.
  */
 import type { Mat6 } from '../scene/matrix.ts'
 import { DRAW_OPS } from '../scene/ops.ts'

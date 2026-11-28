@@ -9,7 +9,8 @@
  * `deriv`); line.rs 109-120 (`eval`, `subsegment`); bezpath.rs 1326-1356 (`PathSeg::tangents`); common.rs 190-290
  * (`solve_cubic`, `solve_quadratic`); vec2.rs and point.rs (the arithmetic used).
  * Changed: scalar TypeScript; results into a PathBuffer; the cubic is passed as 8 numbers; points and vectors are one
- * class; fused multiply-adds are a multiply and an add; Rust's NaN-ignoring min and max are written out; the
+ * class; fused multiply-adds are a multiply and an add (in `solveCubic` that rounding flips the subdivision of about
+ * 1% of offsets at knife edges, measured against kurbo); Rust's NaN-ignoring min and max are written out; the
  * single-point assertion throws in every build; the test-only counters are one exported object.
  */
 import type { PathBuffer } from './buffers.ts'

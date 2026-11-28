@@ -92,7 +92,9 @@ export function renderStrips(t: Tiles, lines: Lines, evenOdd: boolean, out: Stri
     for (let row = start; row < end; row += 1) {
       if (t.active[row] !== 0 && shouldFill(t.coarse[row]!)) {
         out.push(0, 4 * row, out.alphaCount, false)
-        out.alphas.fill(255, out.reserveAlphas(16), out.alphaCount)
+        // Reserved before `out.alphas` is read: the reservation may replace it with a larger copy.
+        const at = out.reserveAlphas(16)
+        out.alphas.fill(255, at, at + 16)
         out.push(viewportWidth, 4 * row, out.alphaCount, true)
       }
     }
@@ -104,7 +106,8 @@ export function renderStrips(t: Tiles, lines: Lines, evenOdd: boolean, out: Stri
     const coarse = t.coarse[y]!
     if (shouldFill(coarse) && !isLeftViewport) {
       out.push(0, 4 * y, out.alphaCount, false)
-      out.alphas.fill(255, out.reserveAlphas(16), out.alphaCount)
+      const at = out.reserveAlphas(16)
+      out.alphas.fill(255, at, at + 16)
     }
     for (let k = 0; k < 4; k += 1) {
       accumulatedWinding[k] = coarse + (isLeftViewport ? t.partial[4 * y + k]! : 0)

@@ -5,7 +5,7 @@ import { ClipCache, intersectStrips, type StripRun } from './clip.ts'
 import { composeList } from './compose.ts'
 import { ListBuilder } from './encode.ts'
 import { NO_SLOT } from './protocol.ts'
-import { renderStrips, Strips } from './strips.ts'
+import { renderStrips, SENTINEL_X, Strips } from './strips.ts'
 import { makeTiles, sortTiles, Tiles } from './tiles.ts'
 
 const WIDTH = 64
@@ -94,6 +94,21 @@ describe('the strip intersection', () => {
     expect(differences).toBe(0)
     // Most pairs meet (559 of 600 with this seed), so the product is tested, not the empty case.
     expect(met).toBeGreaterThan(500)
+  })
+
+  it('ends what it appends with Vello\'s sentinel, at the lower of the two runs\' last rows', () => {
+    // clip.rs 430-432 and 551-556: x 0xffff, y the smaller last strip row of the two times the tile height, and
+    // the coverage bytes' end. Here they meet only in rows 1 and 2, above that row.
+    const a = rasterise([...rectangle(2, 2, 10, 10), ...rectangle(30, 30, 40, 40)], false, new Strips())
+    const b = rasterise(rectangle(6, 6, 20, 20), false, new Strips())
+    const out = new Strips()
+    intersectStrips(a, b, out)
+    const rowOf = (run: StripRun, index: number) => (run.store.data[2 * index]! >>> 16) >> 2
+    const endRow = Math.min(rowOf(a, a.end - 1), rowOf(b, b.end - 1))
+    const appended = { store: out, start: 0, end: out.count }
+    expect(rowOf(appended, out.count - 2)).toBeLessThan(endRow)
+    expect([out.data[2 * (out.count - 1)]! & 0xffff, out.data[2 * (out.count - 1)]! >>> 16, out.data[2 * out.count - 1]])
+      .toEqual([SENTINEL_X, 4 * endRow, out.alphaCount])
   })
 
   it('appends nothing, not even a sentinel, when the two do not meet', () => {

@@ -5,7 +5,8 @@
  * Ported from Vello 0.4.0 (vello_common, git 570f0c4): tile.rs 45-206, 514-933, Apache-2.0 OR MIT,
  * Copyright 2025 the Vello Authors, THIRD_PARTY_NOTICES § 8.
  * Changed: typed arrays; one byte per row for the active set; one Float64Array key sort; Rust's NaN-ignoring
- * min/max and saturating casts written out; the arithmetic in doubles, not f32.
+ * min/max and saturating casts written out; the arithmetic in doubles, not f32, so where f32 lands exactly on a
+ * tile edge and doubles just short of it, a line can make one more tile, of zero coverage.
  */
 import type { Lines } from './buffers.ts'
 

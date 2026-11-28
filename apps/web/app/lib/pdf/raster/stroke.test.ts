@@ -263,6 +263,45 @@ describe('strokeToFill', () => {
     expect(tip(1.25 + 1e-12)).toBeCloseTo(25.75, 12)
   })
 
+  it('covers the stroke at a bevel, round or over-limit miter join after a segment shorter than half the width', () => {
+    // A 0.45 long first segment, then a turn of 60 degrees; width 8.3. A chord straight across the inner side, from
+    // the first segment's offset end to the next one's offset start, would leave a wedge of the second segment at
+    // winding 0.
+    const turn = Math.PI / 3
+    const points: Point[] = [[0, 0], [0.45, 0], [0.45 + 10 * Math.cos(turn), 10 * Math.sin(turn)]]
+    const path = [moveTo, ...points[0]!, lineTo, ...points[1]!, lineTo, ...points[2]!]
+    const halfWidth = 4.15
+    for (const sign of [1, -1]) {
+      const mirrored = path.map((v, k) => (k % 3 === 2 ? sign * v : v))
+      for (const join of [BEVEL, ROUND, MITER] as const) {
+        const edges = contours(stroke(mirrored, { width: 2 * halfWidth, join, miter: 1 })).flat()
+          .map((seg) => Array.from({ length: 65 }, (_, k) => bezier(seg, k / 64)))
+        const winding = ([x, y]: Point) => {
+          let w = 0
+          for (const polyline of edges) {
+            for (let k = 0; k + 1 < polyline.length; k += 1) {
+              const [x0, y0] = polyline[k]!
+              const [x1, y1] = polyline[k + 1]!
+              if ((y0 <= y) !== (y1 <= y) && x0 + ((y - y0) / (y1 - y0)) * (x1 - x0) > x) {
+                w += y1 > y0 ? 1 : -1
+              }
+            }
+          }
+          return w
+        }
+        // Points well inside the second segment's rectangle, its ends left out, must be painted.
+        const a = points[1]!
+        const along: Point = [Math.cos(turn), Math.sin(turn)]
+        for (let u = 0.1; u < 9.9; u += 0.1) {
+          for (let v = -halfWidth + 0.05; v < halfWidth - 0.05; v += 0.1) {
+            const p: Point = [a[0] + u * along[0] - v * along[1], sign * (a[1] + u * along[1] + v * along[0])]
+            expect(winding(p), `join ${join}, side ${sign}, at ${u.toFixed(1)} ${v.toFixed(2)}`).not.toBe(0)
+          }
+        }
+      }
+    }
+  })
+
   it('draws round joins and caps at half the width from their centre', () => {
     const join = outlinePoints(stroke([moveTo, 0, 0, lineTo, 20, 0, lineTo, 20, 20], { width: 4, join: ROUND }), 32)
     const corner = join.filter(([x, y]) => x > 20 && y < 0)
@@ -325,6 +364,25 @@ describe('strokeToFill', () => {
     expect(extents(stroke([moveTo, 0, 0, lineTo, 13, 0], { dash: [1, 2, 3] }))).toEqual([[3, 6], [7, 9], [12, 13], [0, 1]])
   })
 
+  it('starts the dashes along a curve where kurbo does, within 1e-6', () => {
+    // A quarter circle of radius 20 as a cubic, [3 2] from phase 1. kurbo git 6bc7521's dash() starts its dashes at
+    // these points; the first, from the curve's start, is played last. A butt-capped dash's outline closes across
+    // its start cap, so the middle of its closing segment is where the dash starts.
+    const k = (4 / 3) * (Math.SQRT2 - 1) * 20
+    const out = stroke([moveTo, 20, 0, curveTo, 20, k, k, 20, 0, 20], { width: 0.5, dash: [3, 2], phase: 1 })
+    const starts = contours(out).map((contour) => {
+      const [a, b] = contour.at(-1)!
+      return [(a![0] + b![0]) / 2, (a![1] + b![1]) / 2]
+    })
+    const kurbo = [[19.605219638468462, 3.973839156737121], [18.013757037441255, 8.699875244021673],
+      [15.298595289764247, 12.882964763935638], [11.636418755537331, 16.2682256770213],
+      [7.252103485893455, 18.644621625110698], [2.4145811780123436, 19.85573081116585], [20, 0]]
+    expect(starts).toHaveLength(kurbo.length)
+    starts.forEach(([x, y], i) => {
+      expect(Math.hypot(x! - kurbo[i]![0]!, y! - kurbo[i]![1]!), `dash ${i}`).toBeLessThan(1e-6)
+    })
+  })
+
   it('restarts the dash phase at each moveTo', () => {
     const out = stroke([moveTo, 0, 0, lineTo, 30, 0, moveTo, 0, 10, lineTo, 30, 10], { dash: [6, 3], phase: 2 })
     expect(extents(out)).toEqual([[7, 13], [16, 22], [25, 30], [0, 4], [7, 13], [16, 22], [25, 30], [0, 4]])
@@ -338,6 +396,20 @@ describe('strokeToFill', () => {
     expect(extents(out)).toEqual([[-1, 11]])
     // A dash longer than the perimeter strokes the closed path whole: its two sides, joined at the start.
     expect(contours(stroke(square, { width: 2, dash: [50, 5] }))).toHaveLength(2)
+  })
+
+  it('ignores a close that ends a dashed subpath with no segment', () => {
+    // kurbo plays the held-back dash from the wrong point there: after an open line, its first dash comes from
+    // the origin; alone, with round caps, two dots at the origin.
+    const data = (out: PathBuffer) => Array.from(out.data.subarray(0, out.length))
+    const line = [moveTo, 10, 10, lineTo, 20, 10]
+    const dashed = { width: 2, dash: [5] }
+    expect(extents(stroke(line, dashed))).toEqual([[10, 15]])
+    expect(data(stroke([...line, moveTo, 54, 52, closePath], dashed))).toEqual(data(stroke(line, dashed)))
+    expect(stroke([moveTo, 54, 52, closePath], { ...dashed, cap: ROUND }).length).toBe(0)
+    // A second close ends a subpath with no segment too.
+    const square = [moveTo, 0, 0, lineTo, 10, 0, lineTo, 10, 10, lineTo, 0, 10, closePath]
+    expect(data(stroke([...square, closePath], { width: 2, dash: [30, 5] }))).toEqual(data(stroke(square, { width: 2, dash: [30, 5] })))
   })
 
   it('strokes undashed a dash array pdf.js\'s canvas would refuse', () => {

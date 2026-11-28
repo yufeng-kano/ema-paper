@@ -221,6 +221,38 @@ describe('the strip renderer', () => {
     }
   })
 
+  it('keeps the solid strip at x = 0 whole when its coverage bytes grow the store', () => {
+    // A fresh store holds 16,384 coverage bytes; tall shapes crossing the target's left edge reserve the
+    // byte that grows it inside a solid strip, at some right edge or other. The last shape has no tiles in
+    // the target at all, so its rows are the culled background's.
+    const solidAtZero = (strips: Strips) => {
+      for (let i = 0; i < strips.count; i += 1) {
+        const xy = strips.data[2 * i]!
+        const at = strips.data[2 * i + 1]! & 0x7fff_ffff
+        if ((xy & 0xffff) === 0 && xy >>> 16 > 0 && !strips.alphas.subarray(at, at + 16).every((alpha) => alpha === 255)) {
+          return `strip at y ${xy >>> 16}`
+        }
+      }
+      return null
+    }
+    const shapes: [number, number, number, number][] = []
+    for (const top of [0, 0.5, 2]) {
+      for (let right = 4.5; right < 64; right += 1) {
+        shapes.push([top, right, 64, 2048])
+      }
+    }
+    shapes.push([0, 100, 64, 4104])
+    for (const [top, right, width, height] of shapes) {
+      const lines = polygonLines([[-10, top, right, top, right, height, -10, height]])
+      const tiles = new Tiles()
+      makeTiles(lines, width, height, tiles)
+      sortTiles(tiles)
+      const strips = new Strips()
+      renderStrips(tiles, lines, false, strips)
+      expect(solidAtZero(strips), `top ${top}, right ${right}`).toBeNull()
+    }
+  })
+
   it('ends its strips with one sentinel at the last strip’s row, and makes none for nothing', () => {
     const lines = polygonLines([[3, 5, 21, 5, 21, 14, 3, 14]])
     const tiles = new Tiles()

@@ -426,7 +426,7 @@ Stage 3 builds each page's scene and checks it against pdf.js's own Canvas 2D dr
 - **The console report.** Lines start with `[pdf webgpu]`: the device once; per page the reading (operator list, adapter time and slices, scene size, clone time, uploads), what was not drawn, and each job (its size, the worker's time, the main thread's time, the GPU's time and the memory held).
 - **The loss hook.** `__pdfWebgpu.loseDevice()` in the console loses the device on purpose.
 - **An expected 404.** With `useSystemFonts: false`, pdf.js may ask for a Liberation font the build does not ship (§ Licences); the 404 is harmless.
-- **The pixel check.** Outside text, a page agrees with pdf.js's Canvas 2D drawn with its text operators left out: at most 0.5% of pixels have no neighbour within 48 levels. The known differences are the dot of a zero-length subpath with a round cap, which the PDF asks for and Canvas 2D does not draw, and `pendingEOFill` (§ The page scene).
+- **The pixel check.** Outside text, a page agrees with pdf.js's Canvas 2D drawn with its text operators left out: at most 0.5% of pixels have no neighbour within 48 levels. The known differences are the dot of a zero-length subpath with a round cap, which the PDF asks for and Canvas 2D does not draw; the edge pixels where a stroke's outline overlaps itself, at its joins, where the strips add the coverage of the overlapping pieces (Vello's analytic coverage) and Canvas 2D takes their union, so such an edge can be up to twice as dark; and `pendingEOFill` (§ The page scene).
 
 ### The developer test list
 
