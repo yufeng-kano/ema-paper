@@ -16,7 +16,7 @@ import type { ImageTexture } from './frame'
 const RGBA_32BPP = 3
 
 export interface UploadSource { slot: number; object: unknown }
-/** `ms` and `longestSliceMs` are main-thread time, as the adapter's slices count it. */
+/** `ms` and `longestSliceMs` are the slices' wall time, as the adapter's slices count it: a resize awaited in a slice counts in it. */
 export interface Uploaded { textures: (ImageTexture | null)[]; ms: number; longestSliceMs: number; missing: number }
 
 /** Sliced by SLICE_MS on `clock`; resolves after the queue has run every copy; stops early (resolving what it has) when `signal` aborts. */

@@ -1,7 +1,7 @@
 /**
  * A filled path flattened into lines for the strip rasteriser (docs/pdf-viewer.md § Stage 4: the WebGPU core).
  *
- * Ported from Vello 0.4.0 (vello_common, git 570f0c4): flatten.rs 178-286, flatten_simd.rs 49-261 and 645-683,
+ * Ported from Vello 0.4.0 (vello_common, git 570f0c4): flatten.rs 16-18 and 178-286, flatten_simd.rs 49-261 and 645-683,
  * Apache-2.0 OR MIT, THIRD_PARTY_NOTICES § 8; with kurbo git 6bc7521 (unreleased, after 0.13.1) quadbez.rs 57-100
  * and 204-221, bezpath.rs 622-700, cubicbez.rs 87-106, 760-779, 818-826 and 993-1009, line.rs 162-185, § 9.
  * Changed: reads DrawOPS with the matrix applied while reading, and a drawing op with no current point starts a
@@ -12,9 +12,9 @@ import type { Mat6 } from '../scene/matrix.ts'
 import { DRAW_OPS } from '../scene/ops.ts'
 import type { Lines } from './buffers.ts'
 
-/** Device px; Vello's tolerance. */
-export const TOLERANCE = 0.25
 const SQRT_TOL = 0.5
+/** Device px; Vello's tolerance, derived from SQRT_TOL as Vello derives it, so the subdivision count follows it. */
+export const TOLERANCE = SQRT_TOL * SQRT_TOL
 const TOL_2 = TOLERANCE * TOLERANCE
 /** The share of the tolerance a cubic's quadratic approximation may use (kurbo bezpath.rs 555). */
 const TO_QUAD_TOL = 0.1
