@@ -36,16 +36,13 @@ addEventListener('message', (event: MessageEvent<unknown>) => {
       readings.delete(request.reading)
       return
     case 'region': {
-      const reading = readings.get(request.reading)
-      // Its page was dropped before the job began: the job is not run.
-      if (!reading) {
-        reply({ type: 'gone', job: request.job })
-        return
-      }
       const { width, height, transform, dpr } = request
       let message: RasterReply
       try {
-        message = { type: 'drawn', job: request.job, ...runRegion(reading.scene, reading.ocVisible, reading.inlineSizes, { width, height, transform, dpr }) }
+        // A job comes before its reading's drop or not at all: the viewer cancels a page's job before it drops
+        // the reading, and a job cancelled before it was posted is never posted. So the reading is here.
+        const { scene, ocVisible, inlineSizes } = readings.get(request.reading)!
+        message = { type: 'drawn', job: request.job, ...runRegion(scene, ocVisible, inlineSizes, { width, height, transform, dpr }) }
       } catch (error) {
         // The errors are the rasteriser's own invariant checks, which carry no PDF text.
         message = { type: 'failed', job: request.job, message: String(error) }

@@ -28,6 +28,7 @@ import {
   keepsBase,
   pageShare,
   sharpCap,
+  sharpDrawn,
   sharpRegion,
   sharpStyle,
   sharpTransform,
@@ -68,6 +69,8 @@ export class WebGpuSurface implements PageSurface {
   #drawnBase: { width: number; height: number; capped: boolean } | null = null
   #sharp: SharpCanvas | null = null
   #drawnSharp: SharpDrawn | null = null
+  /** The rect of the reading's last sharp job that failed, not asked for again while it would still serve the view. */
+  #failedSharp: SharpDrawn | null = null
   #painted = false
   #destroyed = false
 
@@ -190,6 +193,10 @@ export class WebGpuSurface implements PageSurface {
     if (!shouldRedrawSharp(this.#drawnSharp, view.visible, scale, dpr, box)) {
       return outcome
     }
+    // The same job would fail again; a zoom, a dpr change or a scroll past its rect asks anew.
+    if (this.#failedSharp && !shouldRedrawSharp(this.#failedSharp, view.visible, scale, dpr, box)) {
+      return outcome
+    }
     const share = pageShare(sharpCap(this.#limits.cap, window.screen, dpr), view.visible, this.#options.pane())
     const region = sharpRegion(view.visible, box, dpr, share, maxDim)
     if (!region) {
@@ -214,6 +221,7 @@ export class WebGpuSurface implements PageSurface {
       // A failed sharp redraw keeps the base: the page is still there, only less sharp.
       this.#job = null
       this.#releaseSharp()
+      this.#failedSharp = sharpDrawn(region, scale, dpr)
       this.#host.log(eventLine('job failed', `p${this.#page.pageNumber} sharp: ${error instanceof Error ? error.message : String(error)}`))
       return outcome
     }
@@ -232,8 +240,7 @@ export class WebGpuSurface implements PageSurface {
     }
     const resized = placeSharpCanvas(sharp, region.width, region.height, sharpStyle(region, box))
     drawSharp(gpu, sharp.context, reply.list, textures)
-    const s = region.scale
-    this.#drawnSharp = { left: region.x / s, top: region.y / s, width: region.width / s, height: region.height / s, scale, dpr }
+    this.#drawnSharp = sharpDrawn(region, scale, dpr)
     const mainMs = performance.now() - started
     const drawn = reply
     void gpu.device.queue.onSubmittedWorkDone().then(() => {
@@ -372,6 +379,8 @@ export class WebGpuSurface implements PageSurface {
   #forgetReading(): void {
     this.#abort?.abort()
     this.#abort = null
+    // release(), lose() and every new reading come through here, and each tries a failed sharp job again.
+    this.#failedSharp = null
     const reading = this.#reading
     if (!reading) {
       return

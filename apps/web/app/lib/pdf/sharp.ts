@@ -68,8 +68,14 @@ export function sharpRegion(visible: Rect, box: Size, dpr: number, share: number
   return { scale, x, y, width, height }
 }
 
-/** What a sharp canvas was drawn for: its rect in box CSS px, the viewer's zoom scale and the dpr. */
-export interface SharpDrawn extends Rect { scale: number; dpr: number }
+/** What a sharp canvas was drawn for: its rect in box CSS px, one of its px in box CSS px, the viewer's zoom scale and the dpr. */
+export interface SharpDrawn extends Rect { px: number; scale: number; dpr: number }
+
+/** The rect `region` covers in box CSS px, as drawn at the viewer's zoom `scale` and `dpr`. */
+export function sharpDrawn(region: SharpRegion, scale: number, dpr: number): SharpDrawn {
+  const s = region.scale
+  return { left: region.x / s, top: region.y / s, width: region.width / s, height: region.height / s, px: 1 / s, scale, dpr }
+}
 
 /** pdf.js PDFPageDetailView#shouldRenderDifferentArea (V 5209-5238), MOVEMENT_THRESHOLD 0.5. */
 export function shouldRedrawSharp(drawn: SharpDrawn | null, visible: Rect, scale: number, dpr: number, box: Size): boolean {
@@ -90,8 +96,13 @@ export function shouldRedrawSharp(drawn: SharpDrawn | null, visible: Rect, scale
   const padRight = right - visibleRight
   const padTop = visible.top - drawn.top
   const padBottom = bottom - visibleBottom
-  return (drawn.left > 0 && padRight / padLeft > ratio) || (right < box.width && padLeft / padRight > ratio)
-    || (drawn.top > 0 && padBottom / padTop > ratio) || (bottom < box.height && padTop / padBottom > ratio)
+  // The ratio recentres a margin, and an axis whose drawn side passes the visible side by under 3 sharp px has
+  // none: the outward snap adds under 2, and a 1 px margin cannot be split evenly. Skipping that axis keeps a
+  // region sharpRegion has just made for a view from being stale for that same view.
+  const across = drawn.width - visible.width >= 3 * drawn.px
+  const down = drawn.height - visible.height >= 3 * drawn.px
+  return (across && ((drawn.left > 0 && padRight / padLeft > ratio) || (right < box.width && padLeft / padRight > ratio)))
+    || (down && ((drawn.top > 0 && padBottom / padTop > ratio) || (bottom < box.height && padTop / padBottom > ratio)))
 }
 
 /** Page space (`scene.view`) to the base's backing px. */

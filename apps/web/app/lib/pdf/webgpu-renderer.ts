@@ -11,7 +11,7 @@ import { acquireGpu, watchDevice, type Gpu } from './gpu/device'
 import { createPipelines } from './gpu/pipelines'
 import { deviceLine, eventLine } from './gpu-report'
 import type { PageRenderer, SurfaceOptions } from './page-view'
-import { TimedOut, within } from './probe-draw'
+import { within } from './probe-draw'
 import { isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
 import { WebGpuSurface } from './webgpu-surface'
 
@@ -36,7 +36,7 @@ export interface SurfaceHost {
   readonly state: WebGpuRenderer['state']
   nextReading(): number
   post(request: RasterRequest): void
-  /** Posts a region job; `cancel` resolves `reply` to null at once. Rejects on 'failed'. */
+  /** Queues a region job, posted once the worker has answered the one before; `cancel` resolves `reply` to null at once. Rejects on 'failed'. */
   job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void }
   log(line: string): void
   /** The job line's `held`, summed over live surfaces. */
@@ -55,6 +55,10 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   readonly #worker: Worker
   readonly #surfaces = new Set<WebGpuSurface>()
   readonly #pending = new Map<number, { resolve(reply: DrawnReply | null): void; reject(error: Error): void }>()
+  /** Region jobs not yet posted, first in first out: the worker holds at most one job at a time. */
+  readonly #queue: RegionRequest[] = []
+  /** The job the worker holds, until it answers, and the answer its timeout waits for. */
+  #posted: { job: number; answered(): void } | null = null
   readonly #hook = { loseDevice: () => this.gpu.device.destroy() }
   #handlers: { recovered(): void; failed(): void } | null = null
   #readings = 0
@@ -72,6 +76,11 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
       if (!isRasterReply(reply)) {
         return
       }
+      if (reply.job === this.#posted?.job) {
+        this.#posted.answered()
+        this.#posted = null
+        this.#postNext()
+      }
       const pending = this.#pending.get(reply.job)
       // A job no longer pending was cancelled; its buffers are garbage.
       if (!pending) {
@@ -80,8 +89,6 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
       this.#pending.delete(reply.job)
       if (reply.type === 'drawn') {
         pending.resolve(reply)
-      } else if (reply.type === 'gone') {
-        pending.resolve(null)
       } else {
         pending.reject(new Error(reply.message))
       }
@@ -118,16 +125,9 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
 
   job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void } {
     const job = this.#jobs++
-    const answered = new Promise<DrawnReply | null>((resolve, reject) => this.#pending.set(job, { resolve, reject }))
-    this.post({ type: 'region', job, ...request })
-    // A worker that answers nothing for this long is dead, and so is the renderer.
-    const reply = within(answered).catch((error: unknown) => {
-      if (!(error instanceof TimedOut)) {
-        throw error
-      }
-      this.#fail('a raster job timed out')
-      return null
-    })
+    const reply = new Promise<DrawnReply | null>((resolve, reject) => this.#pending.set(job, { resolve, reject }))
+    this.#queue.push({ type: 'region', job, ...request })
+    this.#postNext()
     return { reply, cancel: () => this.#settle(job) }
   }
 
@@ -234,7 +234,30 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
     this.#handlers?.failed()
   }
 
+  /** Posts the oldest queued job once the worker has answered the one it holds. */
+  #postNext(): void {
+    if (this.#posted) {
+      return
+    }
+    const request = this.#queue.shift()
+    if (!request) {
+      return
+    }
+    const answered = new Promise<void>((resolve) => {
+      this.#posted = { job: request.job, answered: resolve }
+    })
+    this.post(request)
+    // Timed from the post, not the queueing: a worker that answers nothing for this long is dead, and so is the
+    // renderer. A cancelled job still runs to its end, so its answer is waited for too.
+    within(answered).catch(() => this.#fail('a raster job timed out'))
+  }
+
+  /** Resolves a job to null at once; one still queued is never posted. */
   #settle(job: number): void {
+    const queued = this.#queue.findIndex((request) => request.job === job)
+    if (queued >= 0) {
+      this.#queue.splice(queued, 1)
+    }
     const pending = this.#pending.get(job)
     if (pending) {
       this.#pending.delete(job)

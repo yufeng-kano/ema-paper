@@ -501,7 +501,8 @@ From stage 4; the adapter's part from stage 3.
 - **The main thread owns everything that touches pdf.js's display API or the GPU**: the one `PDFDocumentProxy`, as in stage 1, the adapter, the page scenes, the `GPUDevice`, every canvas and upload, and the frame's one submit.
 - **pdf.js's own worker** parses the file and builds operator lists, as in stage 1.
 - **One raster worker** turns a scene and a region into sparse strips and returns them as transferred buffers. It holds copies of the scenes of the pages in the render window and nothing else.
-  - It runs one job at a time and the viewer waits for each reply before it posts the next job. A job is never interrupted; the reply of a cancelled job is dropped, and a job whose page was dropped before it began is not run.
+  - It holds one job at a time: the viewer posts a job only once the worker has answered the one before, and the jobs waiting meanwhile are posted first in, first out. A job cancelled while it waits is never posted. A posted job is never interrupted, even when cancelled, and the reply of a cancelled job is dropped. A page's scene and its drop are posted at once.
+  - A job unanswered 8 s after it was posted means the raster worker has stopped (§ The fallback).
 - **The adapter runs on the main thread, in slices of about 8 ms** that yield with a `MessageChannel` post, under pdf.js's own 15 ms render slice. A slice ends after the op that crosses 8 ms, and trimming the finished scene has a slice of its own when the walk used the whole of the last one. Sending the operator list to a worker would cost the main thread a structured clone of up to 16 ms for the largest list measured, in one task that cannot be cut; the walk can. Stage 3 measured the walk in Node with `pnpm scene:check`: up to about 30 ms a page of a paper, in slices of up to about 13 ms when one op runs long. Stage 4 measures it in the browser.
 - **The scene copies pdf.js's buffers and never holds them**, since pdf.js caches a path's buffer per op.
 - **Images** are pdf.js's `ImageBitmap` or `VideoFrame` objects in `page.objs`, which `page.cleanup()` closes. They are uploaded as soon as the scene is built. Their object ids change on every reading.
@@ -534,7 +535,7 @@ From stage 4.
   - It is drawn when the page enters the render window and again when its backing changes, except that a base capped at both the old and the new zoom is kept and stretched by CSS, as pdf.js does with `onlyCssZoom`. A device loss keeps every base on screen.
 - **A visible page whose base is below the device's resolution also has one sharp canvas**, a WebGPU canvas at device resolution, or as near it as its share of the cap allows. It is stage 1's rule for a detail canvas.
   - Its part of the page is the visible part plus a margin, in whole device pixels (`sharp.ts`), bounded by pdf.js's cap at half its default area factor, and the cap is shared between the visible pages by their visible pixels.
-  - It is drawn again by pdf.js's detail-view rules once a scroll or a zoom has settled for 150 ms: the visible part has left the part it drew, the scale changed, or the margin has gone lopsided.
+  - It is drawn again by pdf.js's detail-view rules once a scroll or a zoom has settled for 150 ms: the visible part has left the part it drew, the scale changed, or the margin has gone lopsided. Across or down, a part that passes the visible part by under 3 of its pixels has no margin to go lopsided, so a part just drawn for a view always serves that view.
   - Its sides are rounded down to steps of 256 device pixels, never below the visible part, so it never holds more than its share and most redraws keep its size. A redraw resizes, moves and draws it in one task. A page that is no longer visible gives it up once the pane settles.
 - **During a pinch** both are stretched with CSS, as in stage 1.
 
@@ -559,9 +560,10 @@ From stage 3.
 - The renderer is chosen once, when a document opens, for the whole document. Until stage 7, a document opened without the developer switch is drawn by Canvas 2D.
 - From stage 4, Canvas 2D draws the whole document when:
   - the browser has no WebGPU, or gives no adapter or device. Safari has WebGPU from macOS 26 and iOS 26 on;
-  - or the device is lost and a new one cannot be had, or the raster worker stops.
+  - or the device is lost and a new one cannot be had, or lost a second time, or the raster worker stops.
 - A lost device keeps every base canvas on screen and asks once for a new device. One that comes back reads every page again and draws its sharp canvas; a base that still fits is kept. When none comes, or the raster worker stops, the whole document switches to Canvas 2D on the same open document, each page keeping its base until Canvas 2D has drawn its own.
-- A failed sharp redraw keeps the base; a failed base is the page's failure, with its Retry.
+- A GPU wait the renderer depends on (a base's read-back, the end of a page's uploads, the pipelines' error scope) that answers nothing within 8 s counts as a loss, since some browsers' lost devices answer nothing at all: the renderer destroys the device and the rule above runs. While the document opens, it means no device.
+- A failed sharp redraw keeps the base, and is not tried again until a zoom, a change of `devicePixelRatio`, a scroll past the part it was for, or the page's next reading; a failed base is the page's failure, with its Retry.
 - A page is never drawn half by each renderer, and no font, op or size sends a page to Canvas 2D. A feature the renderer does not draw yet is drawn as nothing and counted in the developer report.
 
 ## Safari
@@ -578,7 +580,7 @@ Safari 27.2 is WebKit 625.2.8. These rules come from that source and from WebKit
 - **No multisampling.** Safari 27.2 loses the device with it, transient attachments or not (WebKit bug 329089).
 - **A lost device may leave the page with no adapter** until it is reloaded (WebKit bug 331190). That is the second case of § The fallback.
 - **A texture view lives for the pass that uses it.** On iOS 27.2 a view that is kept makes the GPU process's memory grow without bound (WebKit bug 329399).
-- **A WebGPU canvas costs three surfaces of its full size**, about 12 bytes for each device pixel. Stage 7's memory budget counts them, and a page out of view gives its canvas up. The stage 1 viewer's Canvas 2D canvases have their own budget (§ Stage 1: the Canvas 2D viewer, *Render budget*).
+- **A WebGPU canvas costs three surfaces of its full size**, about 12 bytes for each device pixel. Stage 7's memory budget counts them, and a page out of view gives its canvas up. Until then, under WebGPU the total-canvas gate still estimates a page about to be drawn at its Canvas 2D backing, which only makes it release far pages earlier; stage 7 gives the gate the renderer's own figure. The stage 1 viewer's Canvas 2D canvases have their own budget (§ Stage 1: the Canvas 2D viewer, *Render budget*).
 - **A frame is few command buffers, all submitted.** A thousand command buffers made and never submitted lose the device.
 
 ## Room for editing

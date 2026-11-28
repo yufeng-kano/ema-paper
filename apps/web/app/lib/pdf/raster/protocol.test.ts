@@ -79,14 +79,15 @@ describe('the request guard', () => {
 describe('the reply guard', () => {
   it('accepts each reply', () => {
     expect(isRasterReply(drawnReply())).toBe(true)
-    expect(isRasterReply({ type: 'failed', job: 7, message: 'Error: too many tiles' })).toBe(true)
-    expect(isRasterReply({ type: 'gone', job: 0 })).toBe(true)
+    expect(isRasterReply({ type: 'failed', job: 0, message: 'Error: too many tiles' })).toBe(true)
   })
 
-  it('rejects a missing or wrong field', () => {
-    expect(isRasterReply({ type: 'gone' })).toBe(false)
-    expect(isRasterReply({ type: 'gone', job: -1 })).toBe(false)
+  it('rejects a missing or wrong field, and a reply the worker never sends', () => {
+    expect(isRasterReply({ type: 'failed', message: 'x' })).toBe(false)
+    expect(isRasterReply({ type: 'failed', job: -1, message: 'x' })).toBe(false)
     expect(isRasterReply({ type: 'failed', job: 7 })).toBe(false)
+    // The worker always holds the reading of the one job it runs, so there is no reply for a dropped one.
+    expect(isRasterReply({ type: 'gone', job: 0 })).toBe(false)
     expect(isRasterReply({ type: 'scene', job: 7 })).toBe(false)
     expect(isRasterReply({ ...drawnReply(), list: null })).toBe(false)
     expect(isRasterReply({ ...drawnReply(), notDrawn: [5, 1] })).toBe(false)
@@ -110,8 +111,7 @@ describe('what a reply transfers', () => {
     }
   })
 
-  it('is nothing for a failed or gone reply', () => {
+  it('is nothing for a failed reply', () => {
     expect(replyTransfer({ type: 'failed', job: 1, message: 'x' })).toEqual([])
-    expect(replyTransfer({ type: 'gone', job: 1 })).toEqual([])
   })
 })

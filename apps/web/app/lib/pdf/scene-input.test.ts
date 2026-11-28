@@ -48,6 +48,20 @@ describe('readPageInput', () => {
     await expect(reading).rejects.toThrow('left the render window')
   })
 
+  it('rejects when aborted while it waits for an operator list pdf.js has not delivered', async () => {
+    const controller = new AbortController()
+    const slow = { ...page([], objects({})), getOperatorList: () => new Promise<never>(() => {}) }
+    const reading = readPageInput(slow, 's', controller.signal)
+    controller.abort(new Error('left the render window'))
+    await expect(reading).rejects.toThrow('left the render window')
+  })
+
+  it('rejects at once for a signal aborted before it starts', async () => {
+    const controller = new AbortController()
+    controller.abort(new Error('left the render window'))
+    await expect(readPageInput(page([], objects({})), 's', controller.signal)).rejects.toThrow('left the render window')
+  })
+
   it('waits for an object that is not yet resolved', async () => {
     const objs = objects({})
     const reading = readPageInput(page([[OPS.paintImageXObject, ['img_p0_1', 8, 8]]], objs), 's', new AbortController().signal)

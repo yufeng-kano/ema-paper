@@ -5,6 +5,7 @@
  * is read back for the base 2D canvas, or the sharp canvas's current texture. One encoder, one pass and one
  * submit per draw.
  */
+import { TimedOut, within } from '../probe-draw'
 import { DATA_ROW_BYTES, DATA_TEXTURE_WIDTH, Filter, NO_SLOT, RUN_WORDS, type DrawList } from '../raster/protocol'
 import { readbackLayout, unpadRows } from './bytes'
 import type { Gpu } from './device'
@@ -100,7 +101,7 @@ function destroyAfterWork(device: GPUDevice, transient: readonly (GPUBuffer | GP
   device.queue.onSubmittedWorkDone().then(destroy, destroy)
 }
 
-/** Draws into a fresh rgba8unorm texture, copies it out in the same encoder, one submit, then maps: the straight RGBA. Null if the device was lost. */
+/** Draws into a fresh rgba8unorm texture, copies it out in the same encoder, one submit, then maps: the straight RGBA. Null if the device was lost or the map timed out. */
 export async function drawBase(gpu: Gpu, list: DrawList, images: readonly (ImageTexture | null)[]): Promise<ImageData | null> {
   const { device } = gpu
   const { width, height } = list
@@ -118,9 +119,14 @@ export async function drawBase(gpu: Gpu, list: DrawList, images: readonly (Image
   device.queue.submit([encoder.finish()])
   destroyAfterWork(device, transient)
   try {
-    await readback.mapAsync(GPUMapMode.READ)
-  } catch {
-    // Only a lost device rejects the map here; the caller keeps what it shows.
+    await within(readback.mapAsync(GPUMapMode.READ))
+  } catch (error) {
+    // Only a lost device rejects the map here, and on some browsers a lost device answers nothing at all. A map
+    // out of time is that loss, so the device is destroyed: the renderer's loss rule runs as for any other, and
+    // the caller keeps what it shows.
+    if (error instanceof TimedOut) {
+      device.destroy()
+    }
     readback.destroy()
     return null
   }

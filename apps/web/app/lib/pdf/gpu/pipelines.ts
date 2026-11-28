@@ -4,6 +4,7 @@
  * The render pipelines of the WebGPU core (docs/pdf-viewer.md § Stage 4: the WebGPU core): the strip
  * pipeline per target format, the mip pass, their bind group layouts, the two samplers and the blank image.
  */
+import { TimedOut, within } from '../probe-draw'
 import { MIP_WGSL, STRIP_WGSL } from './shaders'
 
 export interface Pipelines {
@@ -30,7 +31,7 @@ const stripVertex: GPUVertexBufferLayout = {
   attributes: [0, 1, 2, 3, 4].map((i) => ({ shaderLocation: i, offset: 4 * i, format: 'uint32' })),
 }
 
-/** Creates everything inside one validation error scope; rejects with the first error. */
+/** Creates everything inside one validation error scope; rejects with the first error, or when the scope does not answer within STEP_TIMEOUT_MS. */
 export async function createPipelines(device: GPUDevice, canvasFormat: GPUTextureFormat): Promise<Pipelines> {
   const { FRAGMENT, VERTEX } = GPUShaderStage
   device.pushErrorScope('validation')
@@ -81,7 +82,13 @@ export async function createPipelines(device: GPUDevice, canvasFormat: GPUTextur
   ] as const
   // A new texture is zero-filled, so this one is transparent without a write.
   const blank = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING })
-  const error = await device.popErrorScope()
+  let error: GPUError | null
+  try {
+    error = await within(device.popErrorScope())
+  } catch (reason) {
+    // A device lost while it is made may answer nothing at all; the caller's reason then reads "timed out".
+    throw reason instanceof TimedOut ? new Error('timed out') : reason
+  }
   if (error) {
     throw new Error(error.message)
   }

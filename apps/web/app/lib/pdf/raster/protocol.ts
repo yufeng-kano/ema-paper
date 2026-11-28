@@ -67,8 +67,6 @@ export type RasterReply =
   /** `notDrawn` is pairs of (row, NotDrawn). Every typed array here is transferred. */
   | { type: 'drawn'; job: number; list: DrawList; notDrawn: Int32Array<ArrayBuffer>; stats: RegionStats }
   | { type: 'failed'; job: number; message: string }
-  /** The reading was dropped before the job ran. */
-  | { type: 'gone'; job: number }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
@@ -118,8 +116,6 @@ export function isRasterReply(value: unknown): value is RasterReply {
     }
     case 'failed':
       return typeof value.message === 'string'
-    case 'gone':
-      return true
     default:
       return false
   }

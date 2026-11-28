@@ -9,6 +9,7 @@ import {
   keepsBase,
   pageShare,
   sharpCap,
+  sharpDrawn,
   sharpRegion,
   sharpStyle,
   sharpTransform,
@@ -29,10 +30,24 @@ function random(seed: number): () => number {
 
 const apply = (m: readonly number[], x: number, y: number) => [m[0]! * x + m[2]! * y + m[4]!, m[1]! * x + m[3]! * y + m[5]!]
 
+/** The 5,000 seeded views the region and the redraw rule are both held to. */
+function seededViews() {
+  const next = random(5_000)
+  return Array.from({ length: 5000 }, () => {
+    const box = { width: Math.round(200 + next() * 12_000), height: Math.round(200 + next() * 16_000) }
+    const width = 1 + next() * Math.min(box.width - 1, 2000)
+    const height = 1 + next() * Math.min(box.height - 1, 1500)
+    const visible = { left: next() * (box.width - width), top: next() * (box.height - height), width, height }
+    const dpr = [1, 1.5, 2, 3, 1 + 2 * next()][Math.floor(next() * 5)]!
+    const share = Math.floor(next() * 12_000_000) + 1
+    return { box, visible, dpr, share }
+  })
+}
+
 describe('when the sharp canvas is drawn again (pdf.js shouldRenderDifferentArea)', () => {
   const box = { width: 2000, height: 3000 }
   // 100 px of margin on every side of the visible part.
-  const drawn: SharpDrawn = { left: 500, top: 600, width: 400, height: 400, scale: 4, dpr: 2 }
+  const drawn: SharpDrawn = { left: 500, top: 600, width: 400, height: 400, px: 0.5, scale: 4, dpr: 2 }
   const centred = { left: 600, top: 700, width: 200, height: 200 }
 
   it('always draws a first one, and again on a scale or dpr change', () => {
@@ -68,8 +83,27 @@ describe('when the sharp canvas is drawn again (pdf.js shouldRenderDifferentArea
   })
 
   it('stays false when the drawn rect and the visible part are the whole page (every pad zero)', () => {
-    const page: SharpDrawn = { left: 0, top: 0, ...box, scale: 4, dpr: 2 }
+    const page: SharpDrawn = { left: 0, top: 0, ...box, px: 0.5, scale: 4, dpr: 2 }
     expect(shouldRedrawSharp(page, { left: 0, top: 0, ...box }, 4, 2, box)).toBe(false)
+  })
+
+  it('keeps a region with no margin across, whose pads are only the outward snap (dpr 3, 450 %, a 1540 x 1100 pane)', () => {
+    const pane = { width: 1540, height: 1100 }
+    const page = { width: 3672, height: 4752 }
+    const visible = { left: 838.325, top: 1000, ...pane }
+    const cap = sharpCap(DESKTOP_CANVAS_CAP, { availWidth: 1540, availHeight: 1100 }, 3)
+    const region = sharpRegion(visible, page, 3, pageShare(cap, visible, pane), 8192)!
+    expect([region.x, region.width]).toEqual([2514, 4621])
+    const drawn = sharpDrawn(region, 4.5, 3)
+    expect(visible.left - drawn.left).toBeCloseTo(0.325, 9)
+    expect(drawn.left + drawn.width - (visible.left + visible.width)).toBeCloseTo(0.008, 3)
+    expect(shouldRedrawSharp(drawn, visible, 4.5, 3, page)).toBe(false)
+  })
+
+  it('never finds a region sharpRegion has just made stale for the same view, over the 5,000 seeded views', () => {
+    const stale = seededViews().filter(({ box, visible, dpr, share }) =>
+      shouldRedrawSharp(sharpDrawn(sharpRegion(visible, box, dpr, share, 8192)!, 2, dpr), visible, 2, dpr, box))
+    expect(stale).toEqual([])
   })
 })
 
@@ -112,14 +146,7 @@ describe('the sharp region', () => {
   })
 
   it('holds the snapped visible part inside the page, in whole px, within the share, over 5,000 seeded inputs', () => {
-    const next = random(5_000)
-    for (let trial = 0; trial < 5000; trial++) {
-      const box = { width: Math.round(200 + next() * 12_000), height: Math.round(200 + next() * 16_000) }
-      const width = 1 + next() * Math.min(box.width - 1, 2000)
-      const height = 1 + next() * Math.min(box.height - 1, 1500)
-      const visible = { left: next() * (box.width - width), top: next() * (box.height - height), width, height }
-      const dpr = [1, 1.5, 2, 3, 1 + 2 * next()][Math.floor(next() * 5)]!
-      const share = Math.floor(next() * 12_000_000) + 1
+    for (const { box, visible, dpr, share } of seededViews()) {
       const region = sharpRegion(visible, box, dpr, share, 8192)!
       const { scale, x, y } = region
       const pageWidth = Math.ceil(box.width * scale)

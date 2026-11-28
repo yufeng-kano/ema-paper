@@ -89,31 +89,35 @@ export function documentStamp(fingerprint: string, pdfjsVersion: string, rendere
 }
 
 /**
- * Rejects with the signal's reason as soon as it aborts, even while it waits for an object: when the
- * page is cleaned up, pdf.js drops a pending object's callbacks without calling either
- * (`PDFPageProxy.cleanup` and `PDFObjects.clear`, build/pdf.mjs 16876-16897, 14618-14625), so a wait on
- * the object alone might never end.
+ * Rejects with the signal's reason as soon as it aborts, whatever it waits for. pdf.js cannot cancel an
+ * operator list, which may take seconds on a scanned page, and when the page is cleaned up it drops a
+ * pending object's callbacks without calling either (`PDFPageProxy.cleanup` and `PDFObjects.clear`,
+ * build/pdf.mjs 16876-16897, 14618-14625), so a wait on either alone might never end.
  */
 export async function readPageInput(page: PdfPage, stamp: string, signal?: AbortSignal): Promise<PageReading> {
-  const list = await page.getOperatorList({ intent: 'display' })
-  signal?.throwIfAborted()
+  const untilAborted = <T>(promise: Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason)
+      return
+    }
+    const abort = () => reject(signal!.reason)
+    signal?.addEventListener('abort', abort, { once: true })
+    promise.then((value) => {
+      signal?.removeEventListener('abort', abort)
+      resolve(value)
+    }, (reason: unknown) => {
+      signal?.removeEventListener('abort', abort)
+      reject(reason)
+    })
+  })
+
+  const list = await untilAborted(page.getOperatorList({ intent: 'display' }))
 
   // `g_` ids are document-wide, in `commonObjs`; the rest are the page's own (build/pdf.mjs 10019-10026).
   const resolved = async (id: string): Promise<unknown> => {
     const objs = id.startsWith('g_') ? page.commonObjs : page.objs
     if (objs.has(id)) return objs.get(id)
-    signal?.throwIfAborted()
-    return new Promise((resolve, reject) => {
-      const abort = () => reject(signal!.reason)
-      signal?.addEventListener('abort', abort, { once: true })
-      objs.get(id, (value) => {
-        signal?.removeEventListener('abort', abort)
-        resolve(value)
-      }, (reason) => {
-        signal?.removeEventListener('abort', abort)
-        reject(reason)
-      })
-    })
+    return untilAborted(new Promise((resolve, reject) => objs.get(id, resolve, reject)))
   }
 
   const fonts = new Map<string, FontInput | string>()

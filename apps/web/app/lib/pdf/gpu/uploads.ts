@@ -5,6 +5,7 @@
  * premultiplied with its whole mip chain, uploaded in slices of the main thread. One route per kind of
  * object pdf.js delivers: a bitmap is copied by the queue, an inline image's pixels are written.
  */
+import { TimedOut, within } from '../probe-draw'
 import { MAX_TEXTURE_SIDE } from '../raster/protocol'
 import { mipLevelCount, textureSize } from '../raster/sampling'
 import { SLICE_MS, type SliceClock } from '../scene/slice'
@@ -19,7 +20,10 @@ export interface UploadSource { slot: number; object: unknown }
 /** `ms` and `longestSliceMs` are the slices' wall time, as the adapter's slices count it: a resize awaited in a slice counts in it. */
 export interface Uploaded { textures: (ImageTexture | null)[]; ms: number; longestSliceMs: number; missing: number }
 
-/** Sliced by SLICE_MS on `clock`; resolves after the queue has run every copy; stops early (resolving what it has) when `signal` aborts. */
+/**
+ * Sliced by SLICE_MS on `clock`; resolves after the queue has run every copy; stops early (resolving what it has)
+ * when `signal` aborts, or when the queue does not answer within STEP_TIMEOUT_MS, which destroys the device.
+ */
 export async function uploadImages(gpu: Gpu, sources: readonly UploadSource[], slots: number, clock: SliceClock,
   signal: AbortSignal): Promise<Uploaded> {
   const { device, pipelines } = gpu
@@ -104,7 +108,16 @@ export async function uploadImages(gpu: Gpu, sources: readonly UploadSource[], s
       await clock.yield()
     }
   }
-  await device.queue.onSubmittedWorkDone()
+  try {
+    await within(device.queue.onSubmittedWorkDone())
+  } catch (error) {
+    if (!(error instanceof TimedOut)) {
+      throw error
+    }
+    // A queue that answers nothing for this long has lost its device. The device is destroyed so the
+    // renderer's loss rule runs; that loss drops the reading, and with it what is resolved here.
+    device.destroy()
+  }
   for (const bitmap of resized) {
     bitmap.close()
   }
