@@ -100,6 +100,17 @@ describe('when the sharp canvas is drawn again (pdf.js shouldRenderDifferentArea
     expect(shouldRedrawSharp(drawn, visible, 4.5, 3, page)).toBe(false)
   })
 
+  it('keeps a region whose scale is bound by the canvas limit, wherever the view sits between pixels', () => {
+    const page = { width: 9000, height: 3000 }
+    for (let step = 0; step < 100; step += 1) {
+      const visible = { left: 1000 + step / 100, top: 500 + step / 100, width: 5000, height: 1200 }
+      const region = sharpRegion(visible, page, 2, 1e9, 8192)!
+      expect(region.scale).toBe(8191 / 5000)
+      expect(region.width).toBeLessThanOrEqual(8192)
+      expect(shouldRedrawSharp(sharpDrawn(region, 2, 2), visible, 2, 2, page)).toBe(false)
+    }
+  })
+
   it('never finds a region sharpRegion has just made stale for the same view, over the 5,000 seeded views', () => {
     const stale = seededViews().filter(({ box, visible, dpr, share }) =>
       shouldRedrawSharp(sharpDrawn(sharpRegion(visible, box, dpr, share, 8192)!, 2, dpr), visible, 2, dpr, box))

@@ -48,7 +48,8 @@ export function sharpRegion(visible: Rect, box: Size, dpr: number, share: number
   }
   // r: how far the share lets the region grow past the visible part at device resolution (r < 1: it cannot).
   const r = Math.sqrt(share / (visible.width * visible.height * dpr * dpr))
-  const scale = Math.min(dpr * Math.min(1, r), maxDim / visible.width, maxDim / visible.height)
+  // One px short of maxDim, because the outward snap below may add a px to the shown part.
+  const scale = Math.min(dpr * Math.min(1, r), (maxDim - 1) / visible.width, (maxDim - 1) / visible.height)
   // The page in sharp px may pass maxDim (a page 10560 px tall at 500%); only the canvas may not.
   const pageWidth = Math.ceil(box.width * scale)
   const pageHeight = Math.ceil(box.height * scale)

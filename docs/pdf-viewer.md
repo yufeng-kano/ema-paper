@@ -505,7 +505,8 @@ From stage 4; the adapter's part from stage 3.
   - A job unanswered 8 s after it was posted means the raster worker has stopped (§ The fallback).
 - **The adapter runs on the main thread, in slices of about 8 ms** that yield with a `MessageChannel` post, under pdf.js's own 15 ms render slice. A slice ends after the op that crosses 8 ms, and trimming the finished scene has a slice of its own when the walk used the whole of the last one. Sending the operator list to a worker would cost the main thread a structured clone of up to 16 ms for the largest list measured, in one task that cannot be cut; the walk can. Stage 3 measured the walk in Node with `pnpm scene:check`: up to about 30 ms a page of a paper, in slices of up to about 13 ms when one op runs long. Stage 4 measures it in the browser.
 - **The scene copies pdf.js's buffers and never holds them**, since pdf.js caches a path's buffer per op.
-- **Images** are pdf.js's `ImageBitmap` or `VideoFrame` objects in `page.objs`, which `page.cleanup()` closes. They are uploaded as soon as the scene is built. Their object ids change on every reading.
+- **Images** are pdf.js's `ImageBitmap` or `VideoFrame` objects in `page.objs`, which `page.cleanup()` closes. They are uploaded as soon as the scene is built, and the reading cleans the page up once the GPU has run the uploads. Their object ids change on every reading.
+  - A page released before its reading has had the page whole from pdf.js is not cleaned up: pdf.js would run that cleanup as the operator list lands and empty `page.objs` under the page's next reading, which shares the list. The page's objects stay until that next reading cleans up, or until the document closes.
 
 ### The page scene
 
@@ -563,7 +564,7 @@ From stage 3.
   - or the device is lost and a new one cannot be had, or lost a second time, or the raster worker stops.
 - A lost device keeps every base canvas on screen and asks once for a new device. One that comes back reads every page again and draws its sharp canvas; a base that still fits is kept. When none comes, or the raster worker stops, the whole document switches to Canvas 2D on the same open document, each page keeping its base until Canvas 2D has drawn its own.
 - A GPU wait the renderer depends on (a base's read-back, the end of a page's uploads, the pipelines' error scope) that answers nothing within 8 s counts as a loss, since some browsers' lost devices answer nothing at all: the renderer destroys the device and the rule above runs. While the document opens, it means no device.
-- A failed sharp redraw keeps the base, and is not tried again until a zoom, a change of `devicePixelRatio`, a scroll past the part it was for, or the page's next reading; a failed base is the page's failure, with its Retry.
+- A failed sharp redraw keeps the base, and is not tried again while the part it was for would still serve the view by § Canvases' redraw rules: a zoom, a change of `devicePixelRatio`, a scroll that leaves that part or makes its margin lopsided, or the page's next reading tries it again. A failed base is the page's failure, with its Retry.
 - A page is never drawn half by each renderer, and no font, op or size sends a page to Canvas 2D. A feature the renderer does not draw yet is drawn as nothing and counted in the developer report.
 
 ## Safari

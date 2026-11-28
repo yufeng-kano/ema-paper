@@ -71,6 +71,12 @@ export class WebGpuSurface implements PageSurface {
   #drawnSharp: SharpDrawn | null = null
   /** The rect of the reading's last sharp job that failed, not asked for again while it would still serve the view. */
   #failedSharp: SharpDrawn | null = null
+  /**
+   * From asking pdf.js for the page until a reading has had it whole. pdf.js runs a cleanup asked
+   * for meanwhile as the operator list lands, emptying `page.objs` under a later reading that
+   * shares the list, so `release` leaves the cleanup to that reading.
+   */
+  #inputPending = false
   #painted = false
   #destroyed = false
 
@@ -274,7 +280,9 @@ export class WebGpuSurface implements PageSurface {
     this.#drawnBase = null
     this.#painted = false
     this.#releaseSharp()
-    this.#page.cleanup()
+    if (!this.#inputPending) {
+      this.#page.cleanup()
+    }
   }
 
   takeBase(): HTMLCanvasElement | null {
@@ -312,7 +320,10 @@ export class WebGpuSurface implements PageSurface {
     const clock = messageChannelClock()
     try {
       const opListStarted = performance.now()
+      // Left set when the read is cut short: what pdf.js is still sending belongs to the page's next reading.
+      this.#inputPending = true
       const input = await readPageInput(this.#page, documentStamp(proxy.fingerprints[0] ?? '', pdfjs.version, 'webgpu'), abort.signal)
+      this.#inputPending = false
       const opListMs = performance.now() - opListStarted
       if (generation !== this.#generation) {
         return null
