@@ -12,7 +12,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "fixtures:oplists": "node scripts/capture-oplists.ts",
-    "scene:check": "node scripts/check-scene.ts"
+    "scene:check": "node scripts/check-scene.ts",
+    "raster:hashes": "node scripts/raster-hashes.ts"
   },
   "dependencies": {
     "@tiptap/core": "3.32.0",

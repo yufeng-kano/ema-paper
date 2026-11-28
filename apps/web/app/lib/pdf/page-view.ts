@@ -1,19 +1,20 @@
 /**
  * One page's layers in the Original view (docs/pdf-viewer.md § Stage 1: the Canvas 2D viewer,
- * *Render budget*, *Text*, *Links*): the base canvas, a capped page's detail canvas, the text
- * layer and the link layer, inside the page's content layer that the viewer provides.
+ * *Render budget*, *Text*, *Links*): the text layer and the link layer, inside the page's content
+ * layer that the viewer provides, and its drawing half, Canvas 2D or WebGPU as the document was
+ * opened (§ Stage 4: the WebGPU core).
  *
  * The viewer owns the page box, its size and the custom properties the layers are laid out
  * with (`--scale-factor` on the pane, `--user-unit` and `--total-scale-factor` on the page),
- * and decides when a page draws and when it lets go of its canvases. This class does the
- * drawing: a zoom is CSS until `draw` is called at the new scale, and the text and link layers
- * are built once and never again.
+ * and decides when a page draws and when it lets go of its canvases. A zoom is CSS until `draw`
+ * is called at the new scale, and the text and link layers are built once and never again.
  */
 
-import type { PageViewport, PDFPageProxy, RenderTask, TextLayer } from 'pdfjs-dist'
+import type { PageViewport, PDFPageProxy, TextLayer } from 'pdfjs-dist'
 import type { TextContent } from 'pdfjs-dist/types/src/display/api'
-import { backingSize, containsRect, detailCanvas, type CanvasLimits } from './budget'
-import { CSS_UNITS, type Rect } from './layout'
+import type { CanvasLimits } from './budget'
+import { isCancel } from './canvas-surface'
+import { CSS_UNITS, type Rect, type Size } from './layout'
 import { externalUrl, linkBoxes, namedActionPage } from './links'
 import { pdfFailure, type PdfDestination, type PdfDocumentHandle } from './pdfjs'
 import { bindTextLayer } from './text-selection'
@@ -36,43 +37,53 @@ export interface PageViewOptions {
   labels: PageViewLabels
   /** An internal link or a named action was followed. */
   onNavigate(target: PdfDestination): void
-  /** The device pixels this page's canvases hold changed (a swap, a release). */
-  onPixels?(pixels: number): void
+  /** The renderer the document was opened with, which makes the page's drawing half. */
+  renderer: PageRenderer
+  /** The pane's CSS size, for the sharp canvas's share of the cap. */
+  pane(): Size
 }
 
-/** `drawn`: a canvas was swapped in. `unchanged`: nothing needed drawing. `cancelled`: a later
- *  call, a `cancel`, a `release` or a `destroy` stopped it, which is not an error. */
+/** `drawn`: a canvas was swapped in or redrawn. `unchanged`: nothing needed drawing. `cancelled`: a
+ *  later call, a `cancel`, a `release` or a `destroy` stopped it, which is not an error. */
 export type DrawOutcome = 'drawn' | 'unchanged' | 'cancelled'
 
-/** What the base canvas was last drawn for. */
-interface BaseState {
-  scale: number
-  dpr: number
-  width: number
-  height: number
-  capped: boolean
+/** What the pane shows of the page: `visible` in box CSS px, already clipped to the box; `settled`: the pane has been still for SETTLE_MS. */
+export interface DrawView { visible: Rect | null; settled: boolean }
+
+export interface SurfaceOptions {
+  /** The page's content layer (`.pdf-page-content`). */
+  host: HTMLElement
+  page: PDFPageProxy
+  document: PdfDocumentHandle
+  /** `canvasLimits(navigator)`, read once per document in `reset`. */
+  limits: CanvasLimits
+  /** The pane's CSS size, for the sharp canvas's share of the cap. */
+  pane(): Size
+  /** A base canvas already on screen, which the surface shows until its own first base replaces it. */
+  base?: HTMLCanvasElement
 }
 
-function isCancel(error: unknown): boolean {
-  const name = typeof error === 'object' && error !== null ? (error as { name?: unknown }).name : undefined
-  return name === 'RenderingCancelledException' || name === 'AbortException'
+/** The drawing half of a page; the text and link layers stay in `PageView`. */
+export interface PageSurface {
+  /** A base canvas shows. */
+  readonly painted: boolean
+  /** Device pixels the surface's canvases hold, for the total budget. */
+  readonly pixels: number
+  /** Rejects with a `PdfFailure` when the page cannot be drawn. */
+  draw(scale: number, dpr: number, view: DrawView): Promise<DrawOutcome>
+  /** Stops work in flight; what shows stays. */
+  cancel(): void
+  /** Frees every canvas and the page's drawing data; the page shows white until the next draw. */
+  release(): void
+  /** Hands the base canvas over, still in the DOM, for a surface of another renderer. */
+  takeBase(): HTMLCanvasElement | null
+  /** Release, and no more draws. */
+  destroy(): void
 }
 
-function newCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas')
-  canvas.className = 'pdf-canvas'
-  // The page's accessible content is its text layer and links; the picture says nothing more.
-  canvas.setAttribute('aria-hidden', 'true')
-  return canvas
-}
-
-/** Lets a canvas's memory go now rather than when the collector gets to it, as pdf.js does. */
-function zero(canvas: HTMLCanvasElement | null): void {
-  if (canvas) {
-    canvas.width = 0
-    canvas.height = 0
-    canvas.remove()
-  }
+export interface PageRenderer {
+  readonly kind: 'canvas2d' | 'webgpu'
+  surface(options: SurfaceOptions): PageSurface
 }
 
 export class PageView {
@@ -81,16 +92,7 @@ export class PageView {
   readonly #options: PageViewOptions
   readonly #host: HTMLElement
   readonly #page: PDFPageProxy
-  #base: HTMLCanvasElement | null = null
-  #baseState: BaseState | null = null
-  #detail: HTMLCanvasElement | null = null
-  /** The part of the page the detail canvas covers, for the base it was drawn over. */
-  #detailRect: Rect | null = null
-  #detailFor: BaseState | null = null
-  #tasks = new Set<RenderTask>()
-  /** Bumped by every `draw`, `cancel` and `release`, so a draw that resumes late knows. */
-  #generation = 0
-  #painted = false
+  #surface: PageSurface
   #destroyed = false
   #layers: Layers | null = null
   #textReady: Promise<void> | null = null
@@ -100,16 +102,18 @@ export class PageView {
     this.#host = options.host
     this.#page = options.page
     this.pageNumber = options.page.pageNumber
+    const { host, page, document, limits, pane } = options
+    this.#surface = options.renderer.surface({ host, page, document, limits, pane })
   }
 
   /** Whether a base canvas shows (the page is no longer a blank placeholder). */
   get painted(): boolean {
-    return this.#painted
+    return this.#surface.painted
   }
 
   /** Device pixels the page's canvases hold now, for the total budget. */
   get pixels(): number {
-    return (this.#base ? this.#base.width * this.#base.height : 0) + (this.#detail ? this.#detail.width * this.#detail.height : 0)
+    return this.#surface.pixels
   }
 
   /**
@@ -122,16 +126,14 @@ export class PageView {
   }
 
   /**
-   * Draws what the page needs at `scale` (1 = 100%) and `dpr`, sized to the host's client box:
-   * the base canvas when the scale, the resolution or the box changed (into a fresh canvas
-   * swapped in when done, so the old, stretched picture stays meanwhile), then, on a capped
-   * page, the detail canvas over `visible` (the part in view, in CSS px from the content
-   * layer's top left; `layout.visibleRect`'s rect is close enough) when the part it last drew
-   * no longer covers it. Calling it again with nothing new is cheap and draws nothing, so the
-   * viewer can call it after every settle. A newer call cancels an older one still running.
-   * Rejects with a `PdfFailure` for a failure other than a cancel.
+   * Draws what the page needs at `scale` (1 = 100%) and `dpr`, sized to the host's client box,
+   * by the page's drawing half: `view.visible` is the part in view, in CSS px from the content
+   * layer's top left (`layout.visibleRect`'s rect is close enough). Calling it again with nothing
+   * new is cheap and draws nothing, so the viewer can call it after every settle. A newer call
+   * cancels an older one still running. Rejects with a `PdfFailure` for a failure other than a
+   * cancel.
    */
-  async draw(scale: number, dpr: number, visible: Rect | null): Promise<DrawOutcome> {
+  async draw(scale: number, dpr: number, view: DrawView): Promise<DrawOutcome> {
     if (this.#destroyed) {
       return 'cancelled'
     }
@@ -140,115 +142,31 @@ export class PageView {
     if (width === 0 || height === 0) {
       return 'unchanged'
     }
-    this.cancel()
-    const generation = this.#generation
     const viewport = this.#page.getViewport({ scale: scale * CSS_UNITS })
     this.#buildLayers(viewport)
-    const { cap, maxDim } = this.#options.limits
-    let outcome: DrawOutcome = 'unchanged'
-
-    const drawn = this.#baseState
-    const current =
-      drawn && drawn.scale === scale && drawn.dpr === dpr && drawn.width === width && drawn.height === height ? drawn : null
-    let state = current
-    if (!state) {
-      const backing = backingSize(width, height, dpr, cap, maxDim)
-      const canvas = newCanvas()
-      canvas.width = backing.width
-      canvas.height = backing.height
-      // The viewport is in unrounded px and the box in whole ones: stretch the one over the
-      // other, so the picture fills the canvas exactly whatever the rounding.
-      const transform = [backing.width / viewport.width, 0, 0, backing.height / viewport.height, 0, 0]
-      if (!(await this.#render(canvas, viewport, transform, generation))) {
-        return 'cancelled'
-      }
-      if (this.#base) {
-        this.#base.replaceWith(canvas)
-        zero(this.#base)
-      } else {
-        this.#host.prepend(canvas)
-      }
-      this.#base = canvas
-      state = { scale, dpr, width, height, capped: backing.capped }
-      this.#baseState = state
-      if (!state.capped) {
-        zero(this.#detail)
-        this.#detail = null
-        this.#detailRect = null
-        this.#detailFor = null
-      }
-      this.#painted = true
-      outcome = 'drawn'
-      this.#options.onPixels?.(this.pixels)
-    }
-
-    const part = visible && clip(visible, width, height)
-    if (state.capped && part && (this.#detailFor !== state || !this.#detailRect || !containsRect(this.#detailRect, part))) {
-      const detail = detailCanvas(part, { width, height }, dpr, cap, maxDim)
-      if (detail) {
-        const canvas = newCanvas()
-        canvas.classList.add('pdf-canvas-detail')
-        canvas.width = detail.backing.width
-        canvas.height = detail.backing.height
-        // `detail.transform` maps CSS px to the detail's backing px; the viewport's px are not
-        // quite CSS px (see above), so its scale takes their ratio too.
-        const [sx, , , sy, dx, dy] = detail.transform
-        const transform = [(sx * width) / viewport.width, 0, 0, (sy * height) / viewport.height, dx, dy]
-        if (!(await this.#render(canvas, viewport, transform, generation))) {
-          return 'cancelled'
-        }
-        Object.assign(canvas.style, {
-          left: `${(100 * detail.left) / width}%`,
-          top: `${(100 * detail.top) / height}%`,
-          width: `${(100 * detail.width) / width}%`,
-          height: `${(100 * detail.height) / height}%`,
-        })
-        if (this.#detail) {
-          this.#detail.replaceWith(canvas)
-          zero(this.#detail)
-        } else if (this.#base) {
-          this.#base.after(canvas)
-        }
-        this.#detail = canvas
-        this.#detailRect = { left: detail.left, top: detail.top, width: detail.width, height: detail.height }
-        this.#detailFor = state
-        outcome = 'drawn'
-        this.#options.onPixels?.(this.pixels)
-      }
-    }
-    return outcome
+    return this.#surface.draw(scale, dpr, { visible: view.visible && clip(view.visible, width, height), settled: view.settled })
   }
 
   /** Stops any draw in progress; what shows stays. */
   cancel(): void {
-    this.#generation++
-    for (const task of this.#tasks) {
-      task.cancel()
-    }
-    this.#tasks.clear()
+    this.#surface.cancel()
   }
 
   /**
    * Gives the canvases' memory back, for the total budget or as the page leaves the render
-   * window: cancels any draw, sets each canvas's size to 0, removes it and lets pdf.js free the
-   * page's drawing data. The text and link layers stay. The page is a white placeholder again
-   * until its next `draw`.
+   * window. The text and link layers stay. The page is a white placeholder again until its next
+   * `draw`.
    */
   release(): void {
-    this.cancel()
-    const had = this.pixels > 0
-    zero(this.#base)
-    zero(this.#detail)
-    this.#base = null
-    this.#detail = null
-    this.#baseState = null
-    this.#detailRect = null
-    this.#detailFor = null
-    this.#painted = false
-    this.#page.cleanup()
-    if (had) {
-      this.#options.onPixels?.(0)
-    }
+    this.#surface.release()
+  }
+
+  /** Hands the page to another renderer's drawing half, which shows the old base until it draws its own. */
+  useRenderer(next: PageRenderer): void {
+    const base = this.#surface.takeBase()
+    this.#surface.destroy()
+    const { host, page, document, limits, pane } = this.#options
+    this.#surface = next.surface({ host, page, document, limits, pane, base: base ?? undefined })
   }
 
   /**
@@ -260,7 +178,7 @@ export class PageView {
     if (this.#destroyed) {
       return
     }
-    this.release()
+    this.#surface.destroy()
     this.#destroyed = true
     if (this.#layers) {
       this.#layers.textLayer?.cancel()
@@ -269,28 +187,6 @@ export class PageView {
       this.#layers.links.remove()
       this.#layers = null
     }
-  }
-
-  /** Renders into `canvas`; false when the render was cancelled or overtaken. */
-  async #render(canvas: HTMLCanvasElement, viewport: PageViewport, transform: number[], generation: number): Promise<boolean> {
-    const task = this.#page.render({ canvas, viewport, transform })
-    this.#tasks.add(task)
-    try {
-      await task.promise
-    } catch (error) {
-      zero(canvas)
-      if (isCancel(error) || generation !== this.#generation) {
-        return false
-      }
-      throw pdfFailure(error)
-    } finally {
-      this.#tasks.delete(task)
-    }
-    if (generation !== this.#generation || this.#destroyed) {
-      zero(canvas)
-      return false
-    }
-    return true
   }
 
   /** The text and link layers, started on the first draw and kept from then on. */

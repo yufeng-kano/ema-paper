@@ -12,6 +12,7 @@
 
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import { destinationFraction, parseExplicitDestination, type ExplicitDestination } from './links'
+import type { RendererOpenOptions } from './renderer'
 import { supportsModernPdfjs } from './support'
 
 /** The pdf.js module, either build: the legacy entry re-exports the modern one's types. */
@@ -150,6 +151,8 @@ export interface OpenPdfOptions {
   assetBase: string
   /** Called for each ask; a destroy while it is open settles the opening as a cancel. */
   onPassword(request: PdfPasswordRequest): void
+  /** `openOptions` of the renderer switch: none without it. */
+  rendererOptions?: RendererOpenOptions
 }
 
 export interface PdfOpening {
@@ -217,6 +220,7 @@ export function openPdf(options: OpenPdfOptions): PdfOpening {
       enableXfa: false,
       disableWorkerRendering: true,
       verbosity: pdfjs.VerbosityLevel.ERRORS,
+      ...options.rendererOptions,
     })
     task.onPassword = (update: (password: string | Error) => void, reason: number) => {
       let answered = false
