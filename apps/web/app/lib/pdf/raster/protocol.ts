@@ -31,19 +31,19 @@ export const Filter = { Nearest: 0, Linear: 1 } as const
 export const NotDrawn = { Text: 1, Shading: 2, Tiling: 3, Blend: 4, SoftMask: 5, TextClip: 6, GroupLayer: 7, Transfer: 8 } as const
 export type NotDrawn = (typeof NotDrawn)[keyof typeof NotDrawn]
 
-/** What the GPU side draws into one target, all in that target's pixels. Buffers are transferred. */
+/** What the GPU side draws into one target, all in that target's pixels. Each array has an ArrayBuffer of its own, which the reply transfers (postMessage refuses a buffer listed twice). */
 export interface DrawList {
   /** The target's size in device px, 1..MAX_TEXTURE_SIDE each. */
   width: number
   height: number
   /** INSTANCE_WORDS per instance, in paint order. */
-  instances: Uint32Array
+  instances: Uint32Array<ArrayBuffer>
   /** The alpha texture's bytes: whole DATA_ROW_BYTES rows, at least one. */
-  alphas: Uint8Array
+  alphas: Uint8Array<ArrayBuffer>
   /** The paint texture's words: 4 per texel, whole rows of DATA_TEXTURE_WIDTH texels, at least one. */
-  paints: Uint32Array
+  paints: Uint32Array<ArrayBuffer>
   /** RUN_WORDS per run: first instance, count, slot (NO_SLOT or a texture slot), filter. */
-  runs: Uint32Array
+  runs: Uint32Array<ArrayBuffer>
 }
 
 /** The worker's own figures for one job, for the console report. */
@@ -65,7 +65,7 @@ export type RasterRequest =
 
 export type RasterReply =
   /** `notDrawn` is pairs of (row, NotDrawn). Every typed array here is transferred. */
-  | { type: 'drawn'; job: number; list: DrawList; notDrawn: Int32Array; stats: RegionStats }
+  | { type: 'drawn'; job: number; list: DrawList; notDrawn: Int32Array<ArrayBuffer>; stats: RegionStats }
   | { type: 'failed'; job: number; message: string }
   /** The reading was dropped before the job ran. */
   | { type: 'gone'; job: number }
@@ -131,6 +131,5 @@ export function replyTransfer(reply: RasterReply): ArrayBuffer[] {
     return []
   }
   const { instances, alphas, paints, runs } = reply.list
-  // The worker allocates each array on its own, never on a SharedArrayBuffer (the site is not cross-origin isolated).
-  return [instances, alphas, paints, runs, reply.notDrawn].map((array) => array.buffer as ArrayBuffer)
+  return [instances.buffer, alphas.buffer, paints.buffer, runs.buffer, reply.notDrawn.buffer]
 }

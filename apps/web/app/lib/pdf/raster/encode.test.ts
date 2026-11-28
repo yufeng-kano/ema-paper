@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { div255, ListBuilder, premulRgba8 } from './encode.ts'
+import { dataRows, div255, ListBuilder, premulRgba8 } from './encode.ts'
 import {
   DATA_ROW_BYTES, DATA_TEXTURE_WIDTH, Filter, INSTANCE_WORDS, MAX_DATA_ROWS, NO_SLOT, PAINT_TYPE_SHIFT, PaintType, RUN_WORDS,
 } from './protocol.ts'
@@ -128,15 +128,13 @@ describe('the draw list builder', () => {
     expect(buffers.size).toBe(8)
   })
 
-  it(`refuses a list whose coverage bytes need more than ${MAX_DATA_ROWS} texture rows`, () => {
-    // One row of strips across 8192 px holds 32 KiB of coverage; 8193 of them pass 256 MiB by one row's worth.
-    const strips = stripsOf([[0, 0, 2048, false]])
-    const builder = new ListBuilder(8192, 4)
-    for (let i = 0; i < 8192; i += 1) {
-      builder.strips(strips, 0, strips.count, 0, 0, NO_SLOT, 0)
-    }
-    builder.strips(strips, 0, strips.count, 0, 0, NO_SLOT, 0)
-    expect(() => builder.finish()).toThrow(/texture rows/)
+  it(`sizes data textures in whole rows and refuses more than ${MAX_DATA_ROWS}`, () => {
+    // `finish` sizes both data textures by this rule; reaching the limit through it would take 256 MiB of coverage.
+    expect(dataRows(0)).toBe(1)
+    expect(dataRows(DATA_ROW_BYTES)).toBe(1)
+    expect(dataRows(DATA_ROW_BYTES + 1)).toBe(2)
+    expect(dataRows(MAX_DATA_ROWS * DATA_ROW_BYTES)).toBe(MAX_DATA_ROWS)
+    expect(() => dataRows(MAX_DATA_ROWS * DATA_ROW_BYTES + 1)).toThrow(/texture rows/)
   })
 })
 

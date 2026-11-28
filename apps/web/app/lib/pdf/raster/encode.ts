@@ -30,6 +30,15 @@ export function premulRgba8(rgb: number, alpha: number): number {
   return (r | g << 8 | b << 16 | a8 << 24) >>> 0
 }
 
+/** The rows of a data texture that holds `bytes`: whole DATA_ROW_BYTES rows, at least one. Throws above MAX_DATA_ROWS. */
+export function dataRows(bytes: number): number {
+  const rows = Math.max(1, Math.ceil(bytes / DATA_ROW_BYTES))
+  if (rows > MAX_DATA_ROWS) {
+    throw new Error(`the draw list needs ${rows} data texture rows, more than ${MAX_DATA_ROWS}`)
+  }
+  return rows
+}
+
 /** Grows by doubling: instances, alpha bytes, paint words, runs. `finish` returns exactly sized, fresh arrays. */
 export class ListBuilder {
   #width: number
@@ -139,11 +148,9 @@ export class ListBuilder {
   }
 
   finish(): DrawList {
-    const alphaRows = Math.max(1, Math.ceil(this.#alphaCount / DATA_ROW_BYTES))
-    const paintRows = Math.max(1, Math.ceil(this.#paintCount / DATA_TEXTURE_WIDTH))
-    if (alphaRows > MAX_DATA_ROWS || paintRows > MAX_DATA_ROWS) {
-      throw new Error(`the draw list needs ${Math.max(alphaRows, paintRows)} data texture rows, more than ${MAX_DATA_ROWS}`)
-    }
+    const alphaRows = dataRows(this.#alphaCount)
+    // A paint texel is 16 bytes.
+    const paintRows = dataRows(16 * this.#paintCount)
     const alphas = new Uint8Array(alphaRows * DATA_ROW_BYTES)
     alphas.set(this.#alphas.subarray(0, this.#alphaCount))
     const paints = new Uint32Array(paintRows * 4 * DATA_TEXTURE_WIDTH)

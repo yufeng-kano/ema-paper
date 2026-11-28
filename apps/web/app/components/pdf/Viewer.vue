@@ -69,7 +69,7 @@ const { t, locale } = useI18n()
 const { apple } = useShortcuts()
 const { liveText, announce } = useStatusNote()
 const apiError = useApiError()
-const { status, prompt, failure, handle, firstPage, open, submitPassword } = usePdfDocument()
+const { status, prompt, failure, handle, firstPage, renderer, open, submitPassword } = usePdfDocument()
 
 const root = ref<HTMLElement | null>(null)
 const pane = ref<HTMLElement | null>(null)
@@ -237,7 +237,7 @@ async function opened() {
   if (!file || !first) {
     return
   }
-  pages.reset(first)
+  pages.reset(first, renderer.value)
   readPane()
   const size = { width: first.width, height: first.height }
   const opening = openingZoom({ phone: props.phone, pane: paneSize.value, page: size }, props.initial?.zoom ?? null)

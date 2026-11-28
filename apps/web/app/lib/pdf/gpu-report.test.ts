@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import { deviceLine, eventLine, jobLine, notDrawnLine, readLine } from './gpu-report'
+import { NotDrawn } from './raster/protocol'
+import { NoteReason } from './scene/scene'
+
+const worker = { ms: 61.4, rows: 576, tiles: 41_000, strips: 30_000, instances: 38_620, alphaBytes: 1_952_000 }
+
+describe('the console lines', () => {
+  it('name the device once', () => {
+    expect(deviceLine({ vendor: 'apple', architecture: 'metal-3', fallback: false, format: 'bgra8unorm', maxTexture: 8192, adapterMs: 3.04, deviceMs: 12.4 }))
+      .toBe('[pdf webgpu] device apple metal-3, fallback no, format bgra8unorm, max texture 8192, adapter 3 ms, device 12 ms')
+    expect(deviceLine({ vendor: '', architecture: '', fallback: true, format: 'rgba8unorm', maxTexture: 8192, adapterMs: 0.25, deviceMs: 9.96 }))
+      .toBe('[pdf webgpu] device unknown, fallback yes, format rgba8unorm, max texture 8192, adapter 0.3 ms, device 10 ms')
+  })
+
+  it('give a page’s reading', () => {
+    expect(readLine(3, {
+      opListMs: 41.2, adaptMs: 22, slices: 4, longestSliceMs: 9.04, sceneBytes: 355_200,
+      cloneMs: 0.19, images: 30, uploadMs: 31.4, longestUploadSliceMs: 9, missing: 0,
+    })).toBe('[pdf webgpu] read p3: op list 41 ms, adapt 22 ms in 4 slices (longest 9 ms), scene 355 KB, clone 0.2 ms, '
+      + '30 images in 31 ms (longest slice 9 ms), 0 missing')
+    expect(readLine(1, {
+      opListMs: 2, adaptMs: 1, slices: 1, longestSliceMs: 1, sceneBytes: 4_000,
+      cloneMs: 0, images: 1, uploadMs: 3, longestUploadSliceMs: 3, missing: 1,
+    })).toBe('[pdf webgpu] read p1: op list 2 ms, adapt 1 ms in 1 slice (longest 1 ms), scene 4 KB, clone 0 ms, '
+      + '1 image in 3 ms (longest slice 3 ms), 1 missing')
+  })
+
+  it('count what was not drawn in enum order, then the scene’s notes, and say nothing when both are empty', () => {
+    const notDrawn = Int32Array.of(40, NotDrawn.GroupLayer, 3, NotDrawn.Text, 9, NotDrawn.Text, 52, NotDrawn.GroupLayer, 60, NotDrawn.Text)
+    expect(notDrawnLine(3, notDrawn, Uint8Array.of(NoteReason.ImageMissing)))
+      .toBe('[pdf webgpu] not drawn p3: Text 3, GroupLayer 2; notes: ImageMissing 1')
+    expect(notDrawnLine(2, Int32Array.of(7, NotDrawn.Transfer, 5, NotDrawn.Shading), new Uint8Array(0)))
+      .toBe('[pdf webgpu] not drawn p2: Shading 1, Transfer 1')
+    expect(notDrawnLine(4, new Int32Array(0), Uint8Array.of(NoteReason.UnexpectedOp, NoteReason.FontFailed, NoteReason.UnexpectedOp)))
+      .toBe('[pdf webgpu] not drawn p4: notes: FontFailed 1, UnexpectedOp 2')
+    expect(notDrawnLine(1, new Int32Array(0), new Uint8Array(0))).toBeNull()
+  })
+
+  it('give each job, with the base’s read-back and a resized sharp canvas', () => {
+    expect(jobLine(3, {
+      kind: 'sharp', width: 3840, height: 2304, zoom: 5, worker, mainMs: 2.13, gpuMs: 9.2, readbackMs: null, resized: true,
+      heldBytes: 131_400_000,
+    })).toBe('[pdf webgpu] job p3 sharp 3840x2304 at 500%: worker 61 ms (38620 instances, 1952 KB alphas), main 2.1 ms, '
+      + 'gpu 9.2 ms, resized; held 131 MB')
+    expect(jobLine(12, {
+      kind: 'base', width: 1230, height: 1590, zoom: 1.25, worker, mainMs: 0.84, gpuMs: 14, readbackMs: 3.33, resized: false,
+      heldBytes: 7_822_800,
+    })).toBe('[pdf webgpu] job p12 base 1230x1590 at 125%: worker 61 ms (38620 instances, 1952 KB alphas), main 0.8 ms, '
+      + 'gpu 14 ms, read-back 3.3 ms; held 7.8 MB')
+  })
+
+  it('give each event with its detail', () => {
+    expect(eventLine('lost', 'unknown')).toBe('[pdf webgpu] lost: unknown')
+    expect(eventLine('recovered', '240 ms')).toBe('[pdf webgpu] recovered: 240 ms')
+    expect(eventLine('canvas 2d', 'no adapter after a loss')).toBe('[pdf webgpu] canvas 2d: no adapter after a loss')
+  })
+})

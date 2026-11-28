@@ -1,0 +1,268 @@
+/// <reference types="@webgpu/types" />
+
+/**
+ * The WebGPU renderer of one document (docs/pdf-viewer.md § Stage 4: the WebGPU core, § The fallback):
+ * the device, the raster worker, the jobs between them, and the one rule for a lost device and for a
+ * failure. Loaded only through the dynamic import under the developer switch.
+ */
+
+import { MAX_CANVAS_DIM } from './budget'
+import { acquireGpu, watchDevice, type Gpu } from './gpu/device'
+import { createPipelines } from './gpu/pipelines'
+import { deviceLine, eventLine } from './gpu-report'
+import type { PageRenderer, SurfaceOptions } from './page-view'
+import { TimedOut, within } from './probe-draw'
+import { isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
+import { WebGpuSurface } from './webgpu-surface'
+
+type DrawnReply = Extract<RasterReply, { type: 'drawn' }>
+type RegionRequest = Extract<RasterRequest, { type: 'region' }>
+
+export interface WebGpuRenderer extends PageRenderer {
+  readonly kind: 'webgpu'
+  readonly state: 'ready' | 'lost' | 'failed' | 'disposed'
+  /** `recovered`: a new device after a loss. `failed`: no new device, or the worker died; the document goes to Canvas 2D. */
+  watch(handlers: { recovered(): void; failed(): void }): void
+  /** Idempotent: ends the worker, destroys the device and every texture. */
+  dispose(): void
+}
+
+/** What a page's surface asks of its renderer. */
+export interface SurfaceHost {
+  readonly gpu: Gpu
+  readonly state: WebGpuRenderer['state']
+  nextReading(): number
+  post(request: RasterRequest): void
+  /** Posts a region job; `cancel` resolves `reply` to null at once. Rejects on 'failed'. */
+  job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void }
+  log(line: string): void
+  /** The job line's `held`, summed over live surfaces. */
+  heldBytes(): number
+  /** A destroyed surface leaves the renderer's set. */
+  forget(surface: WebGpuSurface): void
+}
+
+/** The developer hook, typed here rather than on the global `Window`, since only the switch installs it. */
+type HookedWindow = Window & { __pdfWebgpu?: { loseDevice(): void } }
+
+class Renderer implements WebGpuRenderer, SurfaceHost {
+  readonly kind = 'webgpu'
+  state: WebGpuRenderer['state'] = 'ready'
+  gpu: Gpu
+  readonly #worker: Worker
+  readonly #surfaces = new Set<WebGpuSurface>()
+  readonly #pending = new Map<number, { resolve(reply: DrawnReply | null): void; reject(error: Error): void }>()
+  readonly #hook = { loseDevice: () => this.gpu.device.destroy() }
+  #handlers: { recovered(): void; failed(): void } | null = null
+  #readings = 0
+  #jobs = 0
+  /** Set while the renderer destroys its own device, which is no loss. */
+  #closing = false
+  #lostOnce = false
+  #gpuErrors = 0
+
+  constructor(gpu: Gpu, worker: Worker) {
+    this.gpu = gpu
+    this.#worker = worker
+    worker.addEventListener('message', (event: MessageEvent<unknown>) => {
+      const reply = event.data
+      if (!isRasterReply(reply)) {
+        return
+      }
+      const pending = this.#pending.get(reply.job)
+      // A job no longer pending was cancelled; its buffers are garbage.
+      if (!pending) {
+        return
+      }
+      this.#pending.delete(reply.job)
+      if (reply.type === 'drawn') {
+        pending.resolve(reply)
+      } else if (reply.type === 'gone') {
+        pending.resolve(null)
+      } else {
+        pending.reject(new Error(reply.message))
+      }
+    })
+    worker.addEventListener('error', () => this.#fail('the raster worker stopped'))
+    worker.addEventListener('messageerror', () => this.#fail('the raster worker stopped'))
+    this.#watch(gpu.device)
+    ;(window as HookedWindow).__pdfWebgpu = this.#hook
+  }
+
+  surface(options: SurfaceOptions): WebGpuSurface {
+    const surface = new WebGpuSurface(this, options)
+    this.#surfaces.add(surface)
+    return surface
+  }
+
+  watch(handlers: { recovered(): void; failed(): void }): void {
+    this.#handlers = handlers
+  }
+
+  nextReading(): number {
+    return this.#readings++
+  }
+
+  post(request: RasterRequest): void {
+    this.#worker.postMessage(request)
+  }
+
+  job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void } {
+    const job = this.#jobs++
+    const answered = new Promise<DrawnReply | null>((resolve, reject) => this.#pending.set(job, { resolve, reject }))
+    this.post({ type: 'region', job, ...request })
+    // A worker that answers nothing for this long is dead, and so is the renderer.
+    const reply = within(answered).catch((error: unknown) => {
+      if (!(error instanceof TimedOut)) {
+        throw error
+      }
+      this.#fail('a raster job timed out')
+      return null
+    })
+    return { reply, cancel: () => this.#settle(job) }
+  }
+
+  log(line: string): void {
+    console.info(line)
+  }
+
+  heldBytes(): number {
+    let bytes = 0
+    for (const surface of this.#surfaces) {
+      bytes += surface.heldBytes
+    }
+    return bytes
+  }
+
+  forget(surface: WebGpuSurface): void {
+    this.#surfaces.delete(surface)
+  }
+
+  dispose(): void {
+    if (this.state === 'disposed') {
+      return
+    }
+    this.#closing = true
+    this.#settleAll()
+    this.#worker.terminate()
+    for (const surface of this.#surfaces) {
+      surface.lose()
+    }
+    this.gpu.device.destroy()
+    this.state = 'disposed'
+    const hooked = window as HookedWindow
+    if (hooked.__pdfWebgpu === this.#hook) {
+      delete hooked.__pdfWebgpu
+    }
+  }
+
+  #watch(device: GPUDevice): void {
+    watchDevice(device, () => this.#closing, (reason) => void this.#lost(reason), () => {
+      // Printed once: a broken pass repeats its error on every frame.
+      if (this.#gpuErrors++ === 0) {
+        this.log(eventLine('gpu errors', 'an uncaptured WebGPU error; later ones are not printed'))
+      }
+    })
+  }
+
+  /** Bases stay on screen; one new device is asked for, once per document. */
+  async #lost(reason: string): Promise<void> {
+    if (this.state !== 'ready') {
+      return
+    }
+    this.log(eventLine('lost', reason))
+    if (this.#lostOnce) {
+      this.#fail('a second device loss')
+      return
+    }
+    this.#lostOnce = true
+    this.state = 'lost'
+    for (const surface of this.#surfaces) {
+      surface.lose()
+    }
+    const started = performance.now()
+    const acquired = await acquireGpu()
+    if ('reason' in acquired) {
+      this.#fail(`${acquired.reason} after a loss`)
+      return
+    }
+    const { device } = acquired
+    const format = navigator.gpu.getPreferredCanvasFormat()
+    let pipelines
+    try {
+      pipelines = await createPipelines(device, format)
+    } catch (error) {
+      device.destroy()
+      this.#fail(`no pipelines after a loss: ${error instanceof Error ? error.message : String(error)}`)
+      return
+    }
+    // Disposed or failed while the device was asked for.
+    if (this.state !== 'lost') {
+      device.destroy()
+      return
+    }
+    this.gpu = { device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D) }
+    this.#watch(device)
+    this.state = 'ready'
+    this.log(eventLine('recovered', `${Math.round(performance.now() - started)} ms`))
+    this.#handlers?.recovered()
+  }
+
+  /** The document goes to Canvas 2D on the same open document; every base stays on screen until then. */
+  #fail(reason: string): void {
+    if (this.state === 'failed' || this.state === 'disposed') {
+      return
+    }
+    this.state = 'failed'
+    this.#closing = true
+    this.log(eventLine('canvas 2d', reason))
+    this.#settleAll()
+    this.#worker.terminate()
+    for (const surface of this.#surfaces) {
+      surface.lose()
+    }
+    this.gpu.device.destroy()
+    this.#handlers?.failed()
+  }
+
+  #settle(job: number): void {
+    const pending = this.#pending.get(job)
+    if (pending) {
+      this.#pending.delete(job)
+      pending.resolve(null)
+    }
+  }
+
+  #settleAll(): void {
+    for (const job of [...this.#pending.keys()]) {
+      this.#settle(job)
+    }
+  }
+}
+
+/** The device, its pipelines and the raster worker; a reason when any of them is not to be had. Never rejects. */
+export async function createWebGpuRenderer(): Promise<WebGpuRenderer | { reason: string }> {
+  const acquired = await acquireGpu()
+  if ('reason' in acquired) {
+    return acquired
+  }
+  const { device, info } = acquired
+  const format = navigator.gpu.getPreferredCanvasFormat()
+  let pipelines
+  try {
+    pipelines = await createPipelines(device, format)
+  } catch (error) {
+    device.destroy()
+    return { reason: `no pipelines: ${error instanceof Error ? error.message : String(error)}` }
+  }
+  let worker: Worker
+  try {
+    worker = new Worker(new URL('./raster.worker.ts', import.meta.url), { type: 'module' })
+  } catch (error) {
+    device.destroy()
+    return { reason: `no raster worker: ${error instanceof Error ? error.name : String(error)}` }
+  }
+  const renderer = new Renderer({ device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D) }, worker)
+  renderer.log(deviceLine(info))
+  return renderer
+}

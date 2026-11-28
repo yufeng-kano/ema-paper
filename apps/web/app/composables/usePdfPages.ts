@@ -1,6 +1,7 @@
 import type { Ref, ShallowRef } from 'vue'
 import { ApiRequestError } from '~/lib/api'
 import { backingSize, canvasLimits, canvasesToRelease, type CanvasLimits, type LiveCanvas } from '~/lib/pdf/budget'
+import { canvasRenderer } from '~/lib/pdf/canvas-surface'
 import { classifyPageError, type PageErrorKind } from '~/lib/pdf/errors'
 import {
   pagesToMeasure,
@@ -13,8 +14,9 @@ import {
   type PageSizeChange,
   type Size,
 } from '~/lib/pdf/layout'
-import { PageView } from '~/lib/pdf/page-view'
+import { PageView, type PageRenderer } from '~/lib/pdf/page-view'
 import type { PdfDestination, PdfDocumentHandle, PdfPageInfo } from '~/lib/pdf/pdfjs'
+import type { WebGpuRenderer } from '~/lib/pdf/webgpu-renderer'
 
 /** A page not drawn this long after it came into the render window shows a spinner. */
 const SPINNER_DELAY_MS = 400
@@ -76,6 +78,8 @@ export function usePdfPages(options: PdfPagesOptions) {
   let windowPages = new Set<number>()
   let pendingSizes: PageSizeChange[] = []
   let limits: CanvasLimits | null = null
+  /** The document's renderer, chosen once when it opened; Canvas 2D from a WebGPU failure on. */
+  let renderer: PageRenderer = canvasRenderer
   let pumping = false
   let pumpAgain = false
 
@@ -109,8 +113,11 @@ export function usePdfPages(options: PdfPagesOptions) {
     return infos.get(index)?.userUnit ?? 1
   }
 
-  /** Drops every page and its layers; `first` starts a document, with page 1 already read. */
-  function reset(first: PdfPageInfo | null) {
+  /**
+   * Drops every page and its layers; `first` starts a document, with page 1 already read, drawn
+   * by `gpu` when the document was opened with one.
+   */
+  function reset(first: PdfPageInfo | null, gpu: WebGpuRenderer | null = null) {
     for (const view of views.values()) {
       view.destroy()
     }
@@ -127,9 +134,32 @@ export function usePdfPages(options: PdfPagesOptions) {
     windowPages = new Set()
     pendingSizes = []
     drawn.value = false
+    renderer = gpu ?? canvasRenderer
     if (first) {
       infos.set(0, first)
       limits = canvasLimits(navigator)
+      gpu?.watch({
+        recovered() {
+          if (renderer !== gpu) {
+            return
+          }
+          // Every page reads again; a base that still fits is kept, so only the sharp canvases are redrawn.
+          drawnFor.clear()
+          options.schedule()
+        },
+        failed() {
+          if (renderer !== gpu) {
+            return
+          }
+          // The same open document, now drawn by Canvas 2D; each page keeps its base until Canvas 2D has drawn its own.
+          renderer = canvasRenderer
+          for (const view of views.values()) {
+            view.useRenderer(canvasRenderer)
+          }
+          drawnFor.clear()
+          options.schedule()
+        },
+      })
     }
   }
 
@@ -331,7 +361,16 @@ export function usePdfPages(options: PdfPagesOptions) {
     }
     let view = views.get(index)
     if (!view) {
-      view = new PageView({ host, document: opened, page: info.page, limits, labels, onNavigate: options.onNavigate })
+      view = new PageView({
+        host,
+        document: opened,
+        page: info.page,
+        limits,
+        labels,
+        onNavigate: options.onNavigate,
+        renderer,
+        pane: () => options.paneSize.value,
+      })
       views.set(index, view)
     }
     const dpr = window.devicePixelRatio || 1
@@ -358,12 +397,10 @@ export function usePdfPages(options: PdfPagesOptions) {
         drawnFor.delete(canvas.index)
       }
     }
-    // A capped page's detail canvas is drawn once the pane has settled.
-    const part = options.settled()
-      ? visibleRect(column, index, { left: el.scrollLeft, top: el.scrollTop }, options.paneSize.value)
-      : null
+    // A capped page's detail or sharp canvas is drawn once the pane has settled.
+    const visible = visibleRect(column, index, { left: el.scrollLeft, top: el.scrollTop }, options.paneSize.value)
     try {
-      const outcome = await view.draw(column.scale, dpr, part)
+      const outcome = await view.draw(column.scale, dpr, { visible, settled: options.settled() })
       if (outcome === 'cancelled' || !view.painted) {
         return
       }

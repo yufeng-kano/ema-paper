@@ -213,13 +213,13 @@ export function intersectStrips(a: StripRun, b: StripRun, out: Strips): void {
  */
 export class ClipCache {
   #scene: PageScene
-  #raster: (pathStart: number, pathEnd: number, xform: number, evenOdd: boolean, out: Strips) => StripRun | null
+  #raster: (pathOffset: number, pathLength: number, xform: number, evenOdd: boolean, out: Strips) => StripRun | null
   #runs = new Map<number, StripRun | null>()
   #store = new Strips()
   #own = new Strips()
 
-  /** `raster` appends the strips of a path range under a scene matrix to `out`, null when there are none. */
-  constructor(scene: PageScene, raster: (pathStart: number, pathEnd: number, xform: number, evenOdd: boolean, out: Strips) => StripRun | null) {
+  /** `raster` appends the strips of a path (its offset and length in `pathData`, as a clip node holds them) under a scene matrix to `out`, null when there are none. */
+  constructor(scene: PageScene, raster: (pathOffset: number, pathLength: number, xform: number, evenOdd: boolean, out: Strips) => StripRun | null) {
     this.#scene = scene
     this.#raster = raster
   }

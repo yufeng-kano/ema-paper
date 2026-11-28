@@ -20,12 +20,12 @@ function fmax(a: number, b: number): number {
 }
 
 /** Rust's f64::min: a NaN operand gives the other one. */
-function fmin(a: number, b: number): number {
+export function fmin(a: number, b: number): number {
   return a < b || Number.isNaN(b) ? a : b
 }
 
 /** Rust's f64::copysign for the signs this file meets (a NaN sign reads as positive). */
-function copysign(magnitude: number, sign: number): number {
+export function copysign(magnitude: number, sign: number): number {
   return sign < 0 || Object.is(sign, -0) ? -Math.abs(magnitude) : Math.abs(magnitude)
 }
 
@@ -41,7 +41,13 @@ export function signum(x: number): number {
 export class Vec2 {
   static readonly ZERO = new Vec2(0, 0)
 
-  constructor(readonly x: number, readonly y: number) {}
+  readonly x: number
+  readonly y: number
+
+  constructor(x: number, y: number) {
+    this.x = x
+    this.y = y
+  }
 
   add(o: Vec2): Vec2 {
     return new Vec2(this.x + o.x, this.y + o.y)
@@ -106,7 +112,13 @@ export class Vec2 {
 }
 
 export class Line {
-  constructor(readonly p0: Vec2, readonly p1: Vec2) {}
+  readonly p0: Vec2
+  readonly p1: Vec2
+
+  constructor(p0: Vec2, p1: Vec2) {
+    this.p0 = p0
+    this.p1 = p1
+  }
 
   eval(t: number): Vec2 {
     return this.p0.lerp(this.p1, t)
@@ -118,7 +130,15 @@ export class Line {
 }
 
 export class QuadBez {
-  constructor(readonly p0: Vec2, readonly p1: Vec2, readonly p2: Vec2) {}
+  readonly p0: Vec2
+  readonly p1: Vec2
+  readonly p2: Vec2
+
+  constructor(p0: Vec2, p1: Vec2, p2: Vec2) {
+    this.p0 = p0
+    this.p1 = p1
+    this.p2 = p2
+  }
 
   eval(t: number): Vec2 {
     const mt = 1 - t
@@ -131,7 +151,17 @@ export class QuadBez {
 }
 
 export class CubicBez {
-  constructor(readonly p0: Vec2, readonly p1: Vec2, readonly p2: Vec2, readonly p3: Vec2) {}
+  readonly p0: Vec2
+  readonly p1: Vec2
+  readonly p2: Vec2
+  readonly p3: Vec2
+
+  constructor(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2) {
+    this.p0 = p0
+    this.p1 = p1
+    this.p2 = p2
+    this.p3 = p3
+  }
 
   eval(t: number): Vec2 {
     const mt = 1 - t
@@ -666,8 +696,17 @@ export class CubicOffset {
   /** Whether the offset has a stub smoothed over rather than fitted, by end, then by side; see `endCusp`. */
   readonly smoothedStub: [[boolean, boolean], [boolean, boolean]] = [[false, false], [false, false]]
 
+  readonly c: CubicBez
+  readonly d: number
+  readonly tolerance: number
+  readonly tips: readonly [number, number]
+
   /** `c` has been regularized; `d` is side 0's distance; `tips` are NaN where the curve has fewer than two. */
-  constructor(readonly c: CubicBez, readonly d: number, readonly tolerance: number, readonly tips: readonly [number, number]) {
+  constructor(c: CubicBez, d: number, tolerance: number, tips: readonly [number, number]) {
+    this.c = c
+    this.d = d
+    this.tolerance = tolerance
+    this.tips = tips
     const q = c.deriv()
     const d2 = 2 * d
     const p1xp0 = q.p1.cross(q.p0)
@@ -1425,7 +1464,7 @@ const FALLBACK_MAX_CUSP_RATIO = 64
  * (s³ times the cusp value); it is within `limit` when |A s E - s² E + K d B² / 2| <= limit |s² E|, and the slip
  * within `maxSlip` when B² <= maxSlip² s². One square root per sample, no division.
  */
-export class Samples {
+class Samples {
   readonly aS: number[] = []
   readonly s2: number[] = []
   readonly s3: number[] = []
