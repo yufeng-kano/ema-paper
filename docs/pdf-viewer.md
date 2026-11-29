@@ -30,7 +30,7 @@ Where the Original view sits in the result viewer is [web.md](./web.md) § Resul
 
 ## Stages
 
-The viewer is built in stages, each delivered on its own. The code is at stage 4.
+The viewer is built in stages, each delivered on its own. The code is at stage 5.
 
 | Stage | What it delivers |
 |-------|------------------|
@@ -39,7 +39,7 @@ The viewer is built in stages, each delivered on its own. The code is at stage 4
 | 2 | Find in the original, and a jump from a figure to its box on the page |
 | 3 | The adapter and the page scene, compared in Node with pdf.js's Canvas 2D renderer, drawing nothing |
 | 4 | The WebGPU renderer's core: fills, strokes, clips and images |
-| 5 | Text from a glyph atlas |
+| 5 | Text: glyphs with an outline filled as paths, glyphs without one drawn with fillText, text clips and Type 3 glyphs |
 | 6 | Shadings, patterns, transparency groups and blend modes |
 | 7 | The WebGPU renderer's memory budget, WebGPU as the default, the device check removed |
 
@@ -159,8 +159,8 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
   - Where the device has none, it takes the CSS generic family of its kind, such as `sans-serif`.
   - A document opened under the switch is opened with `disableFontFace: true` and `useSystemFonts: false`, whichever renderer then draws it (§ Stage 4: the WebGPU core).
     - Glyph outlines then reach the display side as `commonObjs["<loadedName>_path_<fontChar>"]`.
-    - A base-14 font is drawn from the Foxit files.
-    - Only a font that is neither embedded nor base-14 has no outline. The renderer draws it with `fillText` in pdf.js's own CSS font string (§ The WebGPU renderer, *Text*).
+    - Times, Courier, Symbol and ZapfDingbats that are not embedded are drawn from the Foxit files.
+    - Every other font that is not embedded has no outline: the Helvetica family and Arial too, since pdf.js would take Liberation for them and the build does not serve it (§ Licences). The renderer draws such a font with `fillText` in pdf.js's own CSS font string (§ The WebGPU renderer, *Text*).
 
 ### Links
 
@@ -422,7 +422,7 @@ Stage 3 builds each page's scene and checks it against pdf.js's own Canvas 2D dr
 `?pdfRenderer=webgpu` on the files page opens the document with `disableFontFace: true` and `useSystemFonts: false`, so pdf.js hands over glyph outlines as stage 3's scene check read them, and asks for a WebGPU device while the file opens. With a device the whole document is drawn by WebGPU; without one it is drawn by Canvas 2D with the same options, and the console says why. Without the switch nothing of the WebGPU renderer is loaded and no device is asked for.
 
 - **What it draws.** Fills and strokes in a solid colour (dashes, joins, caps, the one-pixel minimum width), clips, images and image masks with pdf.js's placement, smoothing and pre-halving, constant alpha, optional content, forms, annotation appearances, and groups that need no layer: a group at alpha 1, and a translucent group with one object in it.
-- **What it draws as nothing, and counts.** Text and text clips (stage 5); shadings, patterns, groups that need a layer, soft masks, blend modes and transfer functions (stage 6). A soft mask's content, a transparent paint and a group at alpha 0 draw nothing and are not counted.
+- **What it draws as nothing, and counts.** Text and text clips, which stage 5 draws (§ Stage 5: text); shadings, patterns, groups that need a layer, soft masks, blend modes and transfer functions (stage 6). A soft mask's content, a transparent paint and a group at alpha 0 draw nothing and are not counted.
 - **The console report.** Lines start with `[pdf webgpu]`: the device once; per page the reading (operator list, adapter time and slices, scene size, clone time, uploads), what was not drawn, and each job (its size, the worker's time, the main thread's time, the GPU's time and the memory held).
 - **The loss hook.** `__pdfWebgpu.loseDevice()` in the console loses the device on purpose.
 - **An expected 404.** With `useSystemFonts: false`, pdf.js may ask for a Liberation font the build does not ship (§ Licences); the 404 is harmless.
