@@ -661,7 +661,7 @@ class Walk implements Stepper {
     const inPlace = (!group.needsIsolation || !group.isolated && !group.hasSoftMask) && !group.knockout
       && !group.isGray && this.#knockout === 0 && outer.fillAlpha === 1 && outer.blend === 0 && outer.mask === -1
     const flags = (group.isolated ? Flag.Isolated : 0) | (group.knockout ? Flag.Knockout : 0)
-      | (group.needsIsolation ? Flag.NeedsIsolation : 0) | (group.isGray ? Flag.Gray : 0)
+      | (group.needsIsolation ? Flag.NeedsIsolation : 0) | (group.isGray ? Flag.Gray : 0) | (group.hasSoftMask ? Flag.HasSoftMask : 0)
     const init: RowInit = { flags, clip: outer.clip, xform: this.#ctmId(outer), comp: this.#comp(outer) }
     let row: number
     if (group.smask) {
@@ -703,6 +703,7 @@ class Walk implements Stepper {
       const record: TilingRecord = {
         cell: -1,
         xform: b.xform(matrix ? multiply(this.#base, Array.from(matrix) as Mat6) : this.#base),
+        matrix: matrix ? b.xform(Array.from(matrix) as Mat6) : -1,
         bbox: [bbox[0]!, bbox[1]!, bbox[2]!, bbox[3]!],
         xstep,
         ystep,

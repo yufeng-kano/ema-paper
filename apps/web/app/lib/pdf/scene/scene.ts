@@ -1,8 +1,9 @@
 /**
  * The page scene: one page's objects as a structure of typed arrays, built once per reading of its
  * operator list (docs/pdf-viewer.md § The WebGPU renderer, *The page scene*). Every kind, pool and
- * flag the later stages draw from is here from stage 3, so the layout never changes under them, with two
- * exceptions, which stage 5 adds as version 2: `comps.inherit` and `obj.fontSize`.
+ * flag the later stages draw from is here from stage 3, so the layout never changes under them, with four
+ * exceptions: stage 5 adds `comps.inherit` and `obj.fontSize` as version 2, and stage 6 adds `Flag.HasSoftMask` and
+ * `TilingRecord.matrix` as version 3.
  *
  * Rows are in paint order and form a pre-order tree: a container's children follow it, and `end` is
  * one past its last descendant. Rows `[0, treeEnd)` are the page; the rows after are the out-of-tree
@@ -18,7 +19,7 @@ import { ClipInterner, grow, type Column } from './clips.ts'
 import { EMPTY_BOX, union, type Box4, type Mat6 } from './matrix.ts'
 import { OP_NAMES } from './ops.ts'
 
-export const SCENE_VERSION = 2
+export const SCENE_VERSION = 3
 
 export const Kind = {
   Path: 1,
@@ -56,6 +57,8 @@ export const Flag = {
   NeedsIsolation: 1 << 12,
   Gray: 1 << 13,
   Inline: 1 << 14,
+  /** On a Group or SoftMask row: pdf.js's group carries `hasSoftMask`, which its in-place test reads (build/pdf.mjs 11622). */
+  HasSoftMask: 1 << 15,
 } as const
 
 export const GlyphFlag = { Accent: 1, Rotated: 2, Space: 4, NotInFont: 8 } as const
@@ -175,6 +178,8 @@ export interface ImageRecord { id: string; width: number; height: number; pdfWid
 export interface TilingRecord {
   cell: number
   xform: number
+  /** The xform id of the pattern's own `/Matrix`, or -1: pdf.js scales the cell by its SVD apart from the base transform's (build/pdf.mjs 9386-9391). */
+  matrix: number
   bbox: Box4
   xstep: number
   ystep: number

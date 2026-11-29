@@ -12,7 +12,7 @@ import { backingSize, type CanvasLimits } from './budget'
 import { newCanvas, zero } from './canvas-surface'
 import { CANVAS_BYTES_PER_PIXEL, textureBytes } from './gpu/bytes'
 import { createSharpCanvas, placeSharpCanvas, releaseSharpCanvas, type SharpCanvas } from './gpu/canvas'
-import { drawBase, drawSharp, type ImageTexture } from './gpu/frame'
+import { drawBase, drawSharp, layersIdle, type ImageTexture } from './gpu/frame'
 import { uploadImages, type UploadSource } from './gpu/uploads'
 import { eventLine, jobLine, notDrawnLine, readLine, type JobFigures, type ReadFigures } from './gpu-report'
 import type { Size } from './layout'
@@ -155,6 +155,14 @@ export class WebGpuSurface implements PageSurface {
         return 'cancelled'
       }
       this.#job = null
+      // One job with layers on the GPU at a time; drawBase runs in the task this resolves in, so no other waiter
+      // draws between.
+      if (reply.list.layers.length > 0) {
+        await layersIdle(this.#host.gpu)
+        if (generation !== this.#generation) {
+          return 'cancelled'
+        }
+      }
       const gpu = this.#host.gpu
       const started = performance.now()
       const drawing = drawBase(gpu, reply.list, textures)
@@ -236,6 +244,12 @@ export class WebGpuSurface implements PageSurface {
       return 'cancelled'
     }
     this.#job = null
+    if (reply.list.layers.length > 0) {
+      await layersIdle(this.#host.gpu)
+      if (generation !== this.#generation) {
+        return 'cancelled'
+      }
+    }
     // From here to the submit in one task, so the canvas is resized, moved and drawn in the same frame.
     const gpu = this.#host.gpu
     const started = performance.now()

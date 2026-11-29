@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dataRows, div255, ListBuilder, premulRgba8 } from './encode.ts'
 import {
-  DATA_ROW_BYTES, DATA_TEXTURE_WIDTH, Filter, INSTANCE_WORDS, MAX_DATA_ROWS, NO_SLOT, PAINT_TYPE_SHIFT, PaintType, RUN_WORDS,
+  DATA_ROW_BYTES, DATA_TEXTURE_WIDTH, INSTANCE_WORDS, MAX_DATA_ROWS, MESH_WORDS, PAINT_TYPE_SHIFT, PaintType,
 } from './protocol.ts'
 import { SENTINEL_X, Strips } from './strips.ts'
 
@@ -28,40 +28,60 @@ function instancesOf(words: Uint32Array): number[][] {
   return out
 }
 
+const NONE = new Uint32Array(0)
+
 describe('the draw list builder', () => {
-  it('makes one instance per alpha segment and per filled gap, dense = width and dense = 0', () => {
+  it('makes one instance per alpha segment and per filled gap, writes the comp, and returns the range and its box', () => {
     // A strip of 2 tiles at x 8, then a filled gap to a strip of 1 tile at x 24, in the row at y 4.
     const strips = stripsOf([[8, 4, 2, false], [24, 4, 1, true]])
-    const builder = new ListBuilder(64, 16)
-    builder.strips(strips, 0, strips.count, 0x1122_3344, 0, NO_SLOT, Filter.Nearest)
-    const { instances } = builder.finish()
-    expect(instancesOf(instances)).toEqual([
-      [8 | 4 << 16, 8 | 8 << 16, 0, 0x1122_3344, 0, 0],
-      [16 | 4 << 16, 8, 0, 0x1122_3344, 0, 0],
-      [24 | 4 << 16, 4 | 4 << 16, 8, 0x1122_3344, 0, 0],
+    const builder = new ListBuilder()
+    expect(builder.strips(strips, 0, strips.count, 0x1122_3344, 0, 17, 64, 16)).toEqual({ first: 0, count: 3, box: [8, 4, 28, 8] })
+    // A second call continues the instances: its range starts where the first ended.
+    expect(builder.strips(strips, 0, 2, 0x55, 0, 0, 64, 16)).toEqual({ first: 3, count: 2, box: [8, 4, 24, 8] })
+    expect(builder.strips(new Strips(), 0, 0, 0, 0, 0, 64, 16)).toBeNull()
+    expect(instancesOf(builder.finish(NONE, NONE, 64, 16).instances)).toEqual([
+      [8 | 4 << 16, 8 | 8 << 16, 0, 0x1122_3344, 0, 17],
+      [16 | 4 << 16, 8, 0, 0x1122_3344, 0, 17],
+      [24 | 4 << 16, 4 | 4 << 16, 8, 0x1122_3344, 0, 17],
+      [8 | 4 << 16, 8 | 8 << 16, 12, 0x55, 0, 0],
+      [16 | 4 << 16, 8, 0, 0x55, 0, 0],
     ])
   })
 
-  it('clips the instances to the target’s tiles, and gives an image paint each instance’s own position', () => {
+  it('clips each call to the frame size it is given, not to one size of its own', () => {
     const strips = stripsOf([[8, 4, 2, false], [24, 4, 1, true], [0, 16, 1, false]])
+    const builder = new ListBuilder()
     // 18 px wide: 5 tile columns, the last one in part; 3 tile rows, so the row at y 16 is outside.
-    const builder = new ListBuilder(18, 12)
-    const paint = PaintType.Image << PAINT_TYPE_SHIFT | 6
-    builder.strips(strips, 0, strips.count, 0x1122_3344, paint, 0, Filter.Linear)
-    expect(instancesOf(builder.finish().instances)).toEqual([
-      [8 | 4 << 16, 8 | 8 << 16, 0, 8 | 4 << 16, paint, 0],
-      [16 | 4 << 16, 4, 0, 16 | 4 << 16, paint, 0],
+    expect(builder.strips(strips, 0, strips.count, 0x1122_3344, 0, 0, 18, 12)!.box).toEqual([8, 4, 20, 8])
+    // A 64 × 32 frame next: everything is inside it.
+    expect(builder.strips(strips, 0, strips.count, 0x1122_3344, 0, 0, 64, 32)!.count).toBe(4)
+    expect(instancesOf(builder.finish(NONE, NONE, 64, 32).instances).map((instance) => instance[0])).toEqual([
+      8 | 4 << 16, 16 | 4 << 16, 8 | 4 << 16, 16 | 4 << 16, 24 | 4 << 16, 0 | 16 << 16,
     ])
+  })
+
+  it('gives an image and a mask paint each instance’s own position, a gradient 0 and a solid its colour', () => {
+    const strips = stripsOf([[8, 4, 2, false], [24, 4, 1, true]])
+    const payloads = (type: number) => {
+      const builder = new ListBuilder()
+      builder.strips(strips, 0, strips.count, 0x1122_3344, type << PAINT_TYPE_SHIFT | 6, 0, 64, 16)
+      return instancesOf(builder.finish(NONE, NONE, 64, 16).instances).map((instance) => instance[3])
+    }
+    expect(payloads(PaintType.Image)).toEqual([8 | 4 << 16, 16 | 4 << 16, 24 | 4 << 16])
+    expect(payloads(PaintType.Mask)).toEqual([8 | 4 << 16, 16 | 4 << 16, 24 | 4 << 16])
+    expect(payloads(PaintType.LinearGradient)).toEqual([0, 0, 0])
+    expect(payloads(PaintType.RadialGradient)).toEqual([0, 0, 0])
+    expect(payloads(PaintType.Solid)).toEqual([0x1122_3344, 0x1122_3344, 0x1122_3344])
   })
 
   it('copies the coverage bytes so that the shader’s addressing finds each again', () => {
     const tiles = [3, 2, 2000, 2000, 200]
     const strips = stripsOf([[0, 0, 3, false], [20, 0, 2, false], [8, 8, 2000, false], [0, 12, 2000, false], [0, 16, 200, false]], 7)
-    const builder = new ListBuilder(8192, 20)
+    const builder = new ListBuilder()
     // The first strip alone first, so that the second copy of its bytes lands at other columns than its source.
-    builder.strips(strips, 0, 2, 0, 0, NO_SLOT, 0)
-    builder.strips(strips, 0, strips.count, 0, 0, NO_SLOT, 0)
-    const { instances, alphas } = builder.finish()
+    builder.strips(strips, 0, 2, 0, 0, 0, 8192, 20)
+    builder.strips(strips, 0, strips.count, 0, 0, 0, 8192, 20)
+    const { instances, alphas } = builder.finish(NONE, NONE, 8192, 20)
     // Over 4096 tiles of bytes: the second texture row is in use.
     expect(alphas.length).toBe(2 * DATA_ROW_BYTES)
     const texels = new Uint32Array(alphas.buffer)
@@ -82,29 +102,11 @@ describe('the draw list builder', () => {
     }
   })
 
-  it('breaks runs exactly where the texture slot or the filter changes, never for an empty call', () => {
-    const strips = stripsOf([[0, 0, 1, false]])
-    const empty = new Strips()
-    const builder = new ListBuilder(64, 64)
-    const image = PaintType.Image << PAINT_TYPE_SHIFT
-    const calls: [number, number, number][] = [
-      [0, NO_SLOT, 0], [0, NO_SLOT, 0], [image, 0, Filter.Nearest], [image, 0, Filter.Nearest], [image, 0, Filter.Linear],
-      [image, 1, Filter.Linear], [0, NO_SLOT, 0],
-    ]
-    for (const [paint, slot, filter] of calls) {
-      builder.strips(strips, 0, strips.count, 0, paint, slot, filter)
-      builder.strips(empty, 0, 0, 0, paint, 2, filter)
-    }
-    const { runs } = builder.finish()
-    expect(Array.from(runs)).toEqual([0, 2, NO_SLOT, 0, 2, 2, 0, 0, 4, 1, 0, 1, 5, 1, 1, 1, 6, 1, NO_SLOT, 0])
-    expect(runs.length % RUN_WORDS).toBe(0)
-  })
-
-  it('lays out a paint as two texels: the UV map’s f32 bits, then e, f, z and the level', () => {
-    const builder = new ListBuilder(64, 64)
+  it('lays out an image paint as two texels: the UV map’s f32 bits, then e, f, z and the level', () => {
+    const builder = new ListBuilder()
     expect(builder.imagePaint([0.5, -0.25, 1 / 3, 2, -7.125, 0.1], 0x8040_20ff, 0)).toBe(0)
     expect(builder.imagePaint([1, 0, 0, 1, 0, 0], 200, 3)).toBe(2)
-    const { paints } = builder.finish()
+    const { paints } = builder.finish(NONE, NONE, 8, 8)
     const floats = new Float32Array(paints.buffer)
     expect(Array.from(floats.subarray(0, 6))).toEqual([0.5, -0.25, Math.fround(1 / 3), 2, -7.125, Math.fround(0.1)])
     expect(paints[6]).toBe(0x8040_20ff)
@@ -113,18 +115,92 @@ describe('the draw list builder', () => {
     expect(floats[15]).toBe(3)
   })
 
-  it('pads both data textures to whole rows, at least one, in fresh arrays of their own', () => {
-    const builder = new ListBuilder(8, 8)
-    const first = builder.finish()
+  it('lays out a gradient as four texels and its stops: offsets as f32 bits, colours r low, the count in texel 3', () => {
+    const builder = new ListBuilder()
+    builder.imagePaint([1, 0, 0, 1, 0, 0], 255, 0)
+    const stops = [{ t: 0, rgba: 0xff00_00ff }, { t: 0.1, rgba: 0 }, { t: 1, rgba: 0xff33_2211 }]
+    expect(builder.gradientPaint([0.25, 0.5, -1 / 3, 2, 10, -20], 128, 3 | 4, 0.7, -1, 0.3, stops)).toBe(2)
+    // Two stops a texel: three stops take two texels, so the next record starts at 2 + 4 + 2.
+    expect(builder.imagePaint([1, 0, 0, 1, 0, 0], 255, 0)).toBe(8)
+    const { paints } = builder.finish(NONE, NONE, 8, 8)
+    const floats = new Float32Array(paints.buffer)
+    const at = 4 * 2
+    expect(Array.from(floats.subarray(at, at + 6))).toEqual([0.25, 0.5, Math.fround(-1 / 3), 2, 10, -20])
+    expect([paints[at + 6], paints[at + 7], paints[at + 8]]).toEqual([128, 6, 3 | 4])
+    expect(Array.from(floats.subarray(at + 9, at + 12))).toEqual([Math.fround(0.7), -1, Math.fround(0.3)])
+    expect(Array.from(paints.subarray(at + 12, at + 16))).toEqual([3, 0, 0, 0])
+    expect([floats[24], paints[25], floats[26], paints[27], floats[28], paints[29]])
+      .toEqual([0, 0xff00_00ff, Math.fround(0.1), 0, 1, 0xff33_2211])
+    expect([paints[30], paints[31]]).toEqual([0, 0])
+  })
+
+  it('writes a transfer table as 64 texels, word i = R[i] | G[i] << 8 | B[i] << 16 | A[i] << 24, once per id', () => {
+    // Two entries of scene.transfers: 1024 bytes each, R, G, B and A maps of 256.
+    const transfers = new Uint8Array(2048)
+    for (let i = 0; i < 256; i += 1) {
+      transfers[1024 + i] = 255 - i
+      transfers[1024 + 256 + i] = i >> 1
+      transfers[1024 + 512 + i] = (3 * i) & 0xff
+      transfers[1024 + 768 + i] = i
+    }
+    const builder = new ListBuilder()
+    builder.imagePaint([1, 0, 0, 1, 0, 0], 255, 0)
+    expect(builder.table(transfers, 1)).toBe(2)
+    expect(builder.table(transfers, 0)).toBe(66)
+    // The same id again is the same table, with nothing appended.
+    expect(builder.table(transfers, 1)).toBe(2)
+    expect(builder.imagePaint([1, 0, 0, 1, 0, 0], 255, 0)).toBe(130)
+    const { paints } = builder.finish(NONE, NONE, 8, 8)
+    for (const i of [0, 1, 100, 255]) {
+      expect(paints[8 + i]).toBe(((255 - i) | (i >> 1) << 8 | ((3 * i) & 0xff) << 16 | i << 24) >>> 0)
+      expect(paints[4 * 66 + i]).toBe(0)
+    }
+  })
+
+  it('writes a comp pair: kind | oob << 8 | mode << 16, BC with r low, the origin and scale as f32, the tables plus one', () => {
+    const builder = new ListBuilder()
+    expect(builder.comp(2 | 4, 200, 9, 0x33_66e6, 10.5, -3.25, 0.5, 7, -1)).toBe(0)
+    expect(builder.comp(1, 0, 0, 0, 0, 0, 1, -1, 130)).toBe(2)
+    const { paints } = builder.finish(NONE, NONE, 8, 8)
+    const floats = new Float32Array(paints.buffer)
+    expect(paints[0]).toBe(6 | 200 << 8 | 9 << 16)
+    // BC [0.2 0.4 0.9] as 0x3366e6: r 0x33 in the low byte, a 255 in the high one.
+    expect(paints[1]).toBe(0xffe6_6633)
+    expect([floats[2], floats[3], floats[4]]).toEqual([10.5, -3.25, 0.5])
+    expect([paints[5], paints[6], paints[7]]).toEqual([8, 0, 0])
+    expect([paints[13], paints[14], paints[15]]).toEqual([0, 131, 0])
+  })
+
+  it('writes mesh vertices as f32 x and y and rgba8 with a = 255, and returns the first index', () => {
+    const builder = new ListBuilder()
+    expect(builder.vertices([1.5, -2.25, 3 / 256, 4], [10, 20, 30, 0, 200, 100, 50, 7], 2)).toBe(0)
+    expect(builder.vertices(new Float64Array([0.1, 0.2]), new Uint8Array([1, 2, 3, 4]), 1)).toBe(2)
+    const { mesh } = builder.finish(NONE, NONE, 8, 8)
+    expect(mesh.length).toBe(3 * MESH_WORDS)
+    const floats = new Float32Array(mesh.buffer)
+    expect([floats[0], floats[1], mesh[2]]).toEqual([1.5, -2.25, 0xff1e_140a])
+    expect([floats[3], floats[4], mesh[5]]).toEqual([3 / 256, 4, 0xff32_64c8])
+    expect([floats[6], floats[7], mesh[8]]).toEqual([Math.fround(0.1), Math.fround(0.2), 0xff03_0201])
+  })
+
+  it('pads both data textures to whole rows, at least one, and passes the stream’s arrays and the size through', () => {
+    const builder = new ListBuilder()
+    const commands = Uint32Array.of(1, 0xffff_ffff, 0, 0, 0, 0, 0, 0)
+    const layers = Uint32Array.of(3, 4)
+    const first = builder.finish(commands, layers, 8, 9)
     expect(first.alphas.length).toBe(DATA_ROW_BYTES)
     expect(first.paints.length).toBe(4 * DATA_TEXTURE_WIDTH)
     expect(first.instances.length).toBe(0)
-    expect(first.runs.length).toBe(0)
-    builder.strips(stripsOf([[0, 0, 1, false]]), 0, 2, 0, 0, NO_SLOT, 0)
-    const second = builder.finish()
+    expect(first.mesh.length).toBe(0)
+    expect([first.width, first.height]).toEqual([8, 9])
+    expect(first.commands).toBe(commands)
+    expect(first.layers).toBe(layers)
+    builder.strips(stripsOf([[0, 0, 1, false]]), 0, 2, 0, 0, 0, 8, 8)
+    const second = builder.finish(NONE, NONE, 8, 8)
     expect(second.instances.length).toBe(INSTANCE_WORDS)
     expect(second.alphas.length).toBe(DATA_ROW_BYTES)
-    const buffers = new Set([first, second].flatMap((list) => [list.instances, list.alphas, list.paints, list.runs].map((array) => array.buffer)))
+    const buffers = new Set([first, second].flatMap((list) => [list.instances, list.alphas, list.paints, list.mesh]
+      .map((array) => array.buffer)))
     expect(buffers.size).toBe(8)
   })
 

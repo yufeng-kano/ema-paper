@@ -749,8 +749,10 @@ describe('every stored page against pdf.js’s own drawing of it', () => {
   // Exceptions where the largest path's cells are all inside other rows' too: paths.p1's strokes are
   // grown for a miter limit of 10 and cover each other, and on text.p1 every fill is under a text clip,
   // which marks the page (`gridFromScene`); glyphs.p0's one path is beside its mode 7 clip's image, which the
-  // clip marks as the page.
-  const overlapping = new Set(['paths.p1', 'text.p1', 'glyphs.p0'])
+  // clip marks as the page. groups.p7's largest path is its hidden mask's fill, under a form in hidden
+  // optional content, which neither side reads; shadings.p5's one path lies inside the clip of its mask's
+  // radial `sh`, which covers it.
+  const overlapping = new Set(['paths.p1', 'text.p1', 'glyphs.p0', 'groups.p7', 'shadings.p5'])
   it('fails when the largest path is lost', () => {
     let pages = 0
     for (const name of fixtures.keys()) {
@@ -761,7 +763,7 @@ describe('every stored page against pdf.js’s own drawing of it', () => {
       expect(grid().canvasOnly, name).toBeGreaterThan(0)
       pages++
     }
-    expect(pages).toBe(13)
+    expect(pages).toBe(25)
   })
 
   it('fails when one glyph loses its Unicode', () => {

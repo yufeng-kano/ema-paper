@@ -1,0 +1,31 @@
+{
+"format": 2,
+"pdfjs": "6.5.438",
+"document": "groups",
+"page": 6,
+"ops": {"dependency":1,"setLineWidth":2,"setLineCap":3,"setLineJoin":4,"setMiterLimit":5,"setDash":6,"setRenderingIntent":7,"setFlatness":8,"setGState":9,"save":10,"restore":11,"transform":12,"moveTo":13,"lineTo":14,"curveTo":15,"curveTo2":16,"curveTo3":17,"closePath":18,"rectangle":19,"stroke":20,"closeStroke":21,"fill":22,"eoFill":23,"fillStroke":24,"eoFillStroke":25,"closeFillStroke":26,"closeEOFillStroke":27,"endPath":28,"clip":29,"eoClip":30,"beginText":31,"endText":32,"setCharSpacing":33,"setWordSpacing":34,"setHScale":35,"setLeading":36,"setFont":37,"setTextRenderingMode":38,"setTextRise":39,"moveText":40,"setLeadingMoveText":41,"setTextMatrix":42,"nextLine":43,"showText":44,"showSpacedText":45,"nextLineShowText":46,"nextLineSetSpacingShowText":47,"setCharWidth":48,"setCharWidthAndBounds":49,"setStrokeColorSpace":50,"setFillColorSpace":51,"setStrokeColor":52,"setStrokeColorN":53,"setFillColor":54,"setFillColorN":55,"setStrokeGray":56,"setFillGray":57,"setStrokeRGBColor":58,"setFillRGBColor":59,"setStrokeCMYKColor":60,"setFillCMYKColor":61,"shadingFill":62,"beginInlineImage":63,"beginImageData":64,"endInlineImage":65,"paintXObject":66,"markPoint":67,"markPointProps":68,"beginMarkedContent":69,"beginMarkedContentProps":70,"endMarkedContent":71,"beginCompat":72,"endCompat":73,"paintFormXObjectBegin":74,"paintFormXObjectEnd":75,"beginGroup":76,"endGroup":77,"beginAnnotation":80,"endAnnotation":81,"paintImageMaskXObject":83,"paintImageMaskXObjectGroup":84,"paintImageXObject":85,"paintInlineImageXObject":86,"paintInlineImageXObjectGroup":87,"paintImageXObjectRepeat":88,"paintImageMaskXObjectRepeat":89,"paintSolidColorImageMask":90,"constructPath":91,"setStrokeTransparent":92,"setFillTransparent":93,"rawFillPath":94},
+"view": {"width":240,"height":240,"transform":[1,0,0,-1,0,240]},
+"fnArray": [10,9,59,91,10,12,1,85,11,55,91,11],
+"argsArray": [
+null,
+[[["TR",[{"$t":"u8","b64":"//79/Pv6+fj39vX08/Lx8O/u7ezr6uno5+bl5OPi4eDf3t3c29rZ2NfW1dTT0tHQz87NzMvKycjHxsXEw8LBwL+9vbu7ubm3t7W1s7Oxsa+vra2rq6mpp6elpaOjoaGfn52dm5uZmZeXlZWTk5GRj4+NjYuLiYmHh4WFg4OBgX9+fXx7enl4d3Z1dHNycXBvbm1sa2ppaGdmZWRjYmFgX15dXFtaWVhXVlVUU1JRUE9OTUxLSklIR0ZFRENCQUA/Pj08Ozo5ODc2NTQzMjEwLy4tLCsqKSgnJiUkIyIhIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEAAA=="}]]]],
+["#e64c1a"],
+[22,[{"$t":"f32","b64":"AAAAAAAAIEEAACBDAACAPwAAZkMAACBDAACAPwAAZkMAAGZDAACAPwAAIEEAAGZDAACAQA=="}],{"$t":"f32","b64":"AAAgQQAAIEMAAGZDAABmQw=="}],
+null,
+[100,0,0,100,10,40],
+["g_d4_img_p6_1"],
+["g_d4_img_p6_1",4,4],
+null,
+["Shading","pattern_p6_2",null],
+[22,[{"$t":"f32","b64":"AAAAAAAA8EIAACBCAACAPwAAZkMAACBCAACAPwAAZkMAAAxDAACAPwAA8EIAAAxDAACAQA=="}],{"$t":"f32","b64":"AADwQgAAIEIAAGZDAAAMQw=="}],
+null
+],
+"fonts": {},
+"glyphBounds": {},
+"glyphPaths": {},
+"images": {"g_d4_img_p6_1":{"width":4,"height":4,"interpolate":false}},
+"shadings": {"pattern_p6_2":["RadialAxial","axial",null,[[0,"#ff0000"],[1,"#0000ff"]],[20,0],[220,0],null,null]},
+"text": [],
+"ocVisible": [],
+"canvas": {"width":240,"height":240,"boxes":{"$t":"ab","b64":"Cgr21goK9tYKCvZWCgr2VgpqdtYKanbWCmp21gpqdtYKanbWgGr21oBq9tYKCvbW"}}
+}

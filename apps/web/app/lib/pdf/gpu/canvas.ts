@@ -8,7 +8,7 @@ import type { Gpu } from './device'
 
 export interface SharpCanvas { canvas: HTMLCanvasElement; context: GPUCanvasContext }
 
-/** A `canvas.pdf-canvas.pdf-canvas-detail`, aria-hidden, configured { device, format, alphaMode: 'opaque', usage: RENDER_ATTACHMENT }. */
+/** A `canvas.pdf-canvas.pdf-canvas-detail`, aria-hidden, configured { device, format, alphaMode: 'opaque', usage: RENDER_ATTACHMENT | COPY_SRC }. */
 export function createSharpCanvas(gpu: Gpu): SharpCanvas {
   const canvas = document.createElement('canvas')
   // The Canvas 2D viewer's class names, so the page's styles place it as they place its detail canvas.
@@ -19,8 +19,14 @@ export function createSharpCanvas(gpu: Gpu): SharpCanvas {
   if (!context) {
     throw new Error('no WebGPU canvas context')
   }
-  // A page is white paper; a visible canvas is never read back.
-  context.configure({ device: gpu.device, format: gpu.format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT })
+  // A page is white paper; a visible canvas is never read back, but a blend or knockout backdrop at the top of the
+  // page copies from it, in the task that draws it.
+  context.configure({
+    device: gpu.device,
+    format: gpu.format,
+    alphaMode: 'opaque',
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+  })
   return { canvas, context }
 }
 

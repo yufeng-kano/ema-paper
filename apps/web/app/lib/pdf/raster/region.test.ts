@@ -11,7 +11,7 @@ import { composeList, mipChain, patternTexture, type Texture } from './compose.t
 import { premulRgba8 } from './encode.ts'
 import { GlyphStore, glyphSlots, packGlyphs } from './glyphs.ts'
 import { boxPainter, missingPlacement } from './missing.ts'
-import { Filter, INSTANCE_WORDS, NotDrawn, PAINT_TEXEL_MASK, type GlyphPainter } from './protocol.ts'
+import { COMMAND_WORDS, Filter, INSTANCE_WORDS, NotDrawn, PAINT_TEXEL_MASK, type GlyphPainter } from './protocol.ts'
 import { runRegion } from './region.ts'
 import { textureSize } from './sampling.ts'
 import type { StrokeParams } from './stroke.ts'
@@ -149,17 +149,33 @@ describe('runRegion on the stored fixture pages', () => {
   })
 
   it('records what it does not draw, per page', () => {
-    const { Shading, Tiling, Blend, SoftMask, GroupLayer } = NotDrawn
+    const { Shading, Tiling, Blend, SoftMask, GroupLayer, Transfer } = NotDrawn
+    const each = (rows: number[], reason: number) => rows.flatMap((row) => [row, reason])
     // The text pages draw all their text; glyphs.p0 draws all but its translucent group around two glyphs.
     const expected: Record<string, number[]> = {
       'groups.p0': [0, GroupLayer, 4, GroupLayer],
       'groups.p1': [2, Blend],
       'groups.p2': [4, SoftMask, 8, SoftMask, 13, SoftMask],
+      'groups.p3': [1, GroupLayer],
+      'groups.p4': each([2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44], Blend),
+      'groups.p5': [4, SoftMask, 5, SoftMask, 6, SoftMask],
+      'groups.p6': [0, Transfer, 1, Transfer, 2, Transfer],
+      'groups.p7': [9, SoftMask],
+      'groups.p8': [2, GroupLayer, 9, SoftMask],
+      'groups.p9': each([1, 2, 3, 4, 5, 6], Blend),
+      'groups.p10': each([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], Blend),
+      'groups.p11': [1, GroupLayer],
+      'groups.p12': [1, GroupLayer],
       'shadings.p0': [0, Shading, 1, Shading],
       'shadings.p1': [0, Shading, 1, Shading],
       'shadings.p2': [0, Shading, 1, Shading],
       'shadings.p3': [0, Tiling, 1, Tiling],
       'shadings.p4': [1, Shading, 2, Tiling],
+      'shadings.p5': [4, SoftMask, 5, SoftMask],
+      'shadings.p6': [0, Tiling],
+      'shadings.p7': [0, Shading, 1, Tiling],
+      'shadings.p8': [0, Shading, 1, Shading, 2, Shading],
+      'shadings.p9': [0, Shading],
       'glyphs.p0': [4, GroupLayer],
     }
     for (const p of PAGES) {
@@ -343,8 +359,9 @@ describe('runRegion images', () => {
   it('smooths by devicePixelRatio, not by the target’s scale', () => {
     const scene = synthetic(image([100, 0, 0, 100, 0, 0]), { img: [100, 100] })
     // Two device px per image px: within 2 · 96 / 72, beyond 1 · 96 / 72.
-    expect(draw(scene, 200, 200, [2, 0, 0, 2, 0, 0], 2).list.runs[3]).toBe(Filter.Linear)
-    expect(draw(scene, 200, 200, [2, 0, 0, 2, 0, 0], 1).list.runs[3]).toBe(Filter.Nearest)
+    // The first Draw's filter word, after the target's Frame.
+    expect(draw(scene, 200, 200, [2, 0, 0, 2, 0, 0], 2).list.commands[COMMAND_WORDS + 4]).toBe(Filter.Linear)
+    expect(draw(scene, 200, 200, [2, 0, 0, 2, 0, 0], 1).list.commands[COMMAND_WORDS + 4]).toBe(Filter.Nearest)
   })
 
   it('samples the mip level of the less minified axis', () => {

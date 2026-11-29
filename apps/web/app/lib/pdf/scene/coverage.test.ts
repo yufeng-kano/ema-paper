@@ -48,8 +48,9 @@ describe('the op coverage table', () => {
 })
 
 describe('the renderer’s stage', () => {
-  it('is 5: a scene of text, text clips and Type 3 glyphs has nothing pending', () => {
-    expect(RENDERER_STAGE).toBe(5)
+  it('is 6: no feature is pending, and a scene of text, text clips and Type 3 glyphs has nothing pending', () => {
+    expect(RENDERER_STAGE).toBe(6)
+    expect(Object.values(Feature).filter((f) => FEATURE_STAGE[f] > RENDERER_STAGE)).toEqual([])
     const b = new SceneBuilder(0, 's', { width: 100, height: 100 })
     for (const kind of ['outline', 'missing', 'type3'] as const) {
       const font = b.font({ loadedName: kind, kind, css: null, vertical: false, remeasure: false,

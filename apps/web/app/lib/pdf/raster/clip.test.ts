@@ -5,6 +5,7 @@ import { ClipCache, intersectStrips, PASS, type StripRun } from './clip.ts'
 import { composeList } from './compose.ts'
 import { ListBuilder } from './encode.ts'
 import { NO_SLOT } from './protocol.ts'
+import { Stream } from './stream.ts'
 import { renderStrips, SENTINEL_X, Strips } from './strips.ts'
 import { makeTiles, sortTiles, Tiles } from './tiles.ts'
 
@@ -42,9 +43,14 @@ function rasterise(polygons: readonly (readonly number[])[], evenOdd: boolean, s
 
 /** A run's coverage per pixel, drawn in opaque black over white. */
 function coverage(run: StripRun): Uint8Array {
-  const builder = new ListBuilder(WIDTH, HEIGHT)
-  builder.strips(run.store, run.start, run.end, 0xff00_0000, 0, NO_SLOT, 0)
-  const rgba = composeList(builder.finish(), [])
+  const builder = new ListBuilder()
+  const stream = new Stream(WIDTH, HEIGHT)
+  const added = builder.strips(run.store, run.start, run.end, 0xff00_0000, 0, 0, WIDTH, HEIGHT)
+  if (added !== null) {
+    stream.draw(added.first, added.count, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, added.box, false)
+  }
+  const { commands, layers } = stream.finish()
+  const rgba = composeList(builder.finish(commands, layers, WIDTH, HEIGHT), [])
   const out = new Uint8Array(WIDTH * HEIGHT)
   for (let i = 0; i < out.length; i += 1) {
     out[i] = 255 - rgba[4 * i]!

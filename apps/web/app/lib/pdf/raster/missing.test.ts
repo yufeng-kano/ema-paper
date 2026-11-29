@@ -4,6 +4,7 @@ import { composeList } from './compose.ts'
 import { ListBuilder } from './encode.ts'
 import { boxPainter, coverageStrips, fontString, inkBox, MAX_FONT_PX, MIN_FONT_PX, missingPlacement } from './missing.ts'
 import { Filter, NO_SLOT, type GlyphMetrics, type GlyphPainter } from './protocol.ts'
+import { Stream } from './stream.ts'
 import { SENTINEL_X, Strips } from './strips.ts'
 
 const CSS = 'normal normal "g_d0_f1", sans-serif'
@@ -246,9 +247,14 @@ describe('a glyph with no outline: its coverage as strips', () => {
 
   /** The target's coverage after the run is drawn in black over white. */
   function drawn(strips: Strips, start: number, end: number): Uint8Array {
-    const builder = new ListBuilder(WIDTH, HEIGHT)
-    builder.strips(strips, start, end, BLACK, 0, NO_SLOT, Filter.Nearest)
-    const pixels = composeList(builder.finish(), [])
+    const builder = new ListBuilder()
+    const stream = new Stream(WIDTH, HEIGHT)
+    const added = builder.strips(strips, start, end, BLACK, 0, 0, WIDTH, HEIGHT)
+    if (added !== null) {
+      stream.draw(added.first, added.count, NO_SLOT, Filter.Nearest, NO_SLOT, 0, NO_SLOT, added.box, false)
+    }
+    const { commands, layers } = stream.finish()
+    const pixels = composeList(builder.finish(commands, layers, WIDTH, HEIGHT), [])
     return Uint8Array.from({ length: WIDTH * HEIGHT }, (_, i) => 255 - pixels[4 * i]!)
   }
 
