@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FontInput } from './adapter.ts'
 import { IDENTITY, type Box4, type Mat6 } from './matrix.ts'
+import { OPS } from './ops.ts'
 import { GlyphFlag, SceneBuilder, type FontRecord } from './scene.ts'
 import { initialState, setFont, type GState } from './state.ts'
 import { missingFontCss, placeGlyphs, type GlyphBounds } from './text.ts'
@@ -203,10 +204,39 @@ describe('placing glyphs', () => {
     expect(Array.from(glyphs.code, (id) => strings[id])).toEqual(['a', 'b'])
     // `b` has no procedure: not drawn, still advanced.
     expect(Array.from(glyphs.flags)).toEqual([0, GlyphFlag.NotInFont])
-    expect(run.procs).toEqual(['a', 'b'])
+    expect(run.procs).toEqual([{ id: 'a', name: 'a' }, { id: 'b', name: 'b' }])
     expect(run.xform).toEqual([0.01, 0, 0, 0.01, 0, 0])
     expect(run.box).toEqual([1, 2, 6, 9])
     expect(s.text.x).toBe(10)
+  })
+
+  it('names a Type 3 procedure that shows text by the text state and line width it runs in, any other by its id', () => {
+    const font = record({ kind: 'type3' })
+    const procs = new Map([['a', { fnArray: [OPS.constructPath], argsArray: [null] }],
+      ['t', { fnArray: [OPS.beginText, OPS.showText, OPS.endText], argsArray: [null, null, null] }]])
+    const input = { ...INPUT, isType3Font: true, type3Procs: procs }
+    const items = [glyph('a', { operatorListId: 'a' }), glyph('t', { operatorListId: 't' }), glyph('t', { operatorListId: 't' })]
+    const names = (change: (s: GState) => void) => {
+      const s = state()
+      change(s)
+      const { glyphs, strings, run } = place(items, s, font, input, () => null)
+      expect(run.procs.map(({ id }) => id)).toEqual(['a', 't'])
+      return Array.from(glyphs.code, (id) => strings[id]!)
+    }
+    const plain = names(() => {})
+    expect(plain[0]).toBe('a')
+    expect(plain[1]).not.toBe('t')
+    expect(plain[2]).toBe(plain[1])
+    // Each field pdf.js carries into the procedure names its own copy; the rest of the state does not.
+    for (const change of [(s: GState) => { s.text.hScale = 0.5 }, (s: GState) => { s.text.mode = 1 },
+      (s: GState) => { s.text.charSpacing = 2 }, (s: GState) => { s.text.wordSpacing = 2 }, (s: GState) => { s.text.leading = -3 },
+      (s: GState) => { s.text.rise = 1 }, (s: GState) => { setFont(s.text, 1, 10) }, (s: GState) => { setFont(s.text, 0, -12) },
+      (s: GState) => { s.lineWidth = 3 }]) {
+      const changed = names(change)
+      expect(changed[0], String(change)).toBe('a')
+      expect(changed[1], String(change)).not.toBe(plain[1])
+    }
+    expect(names((s) => { s.text.x = 40; s.fillAlpha = 0.5 })).toEqual(plain)
   })
 
   it('moves a Type 3 run by a TJ number in thousandths of the size, against the writing direction', () => {
@@ -239,5 +269,11 @@ describe('the CSS font of a font with no outline', () => {
     expect(missingFontCss({ ...INPUT, loadedName: 'Arial', bold: true, black: true, fallbackName: 'sans-serif' }))
       .toBe('normal 900 "Arial", sans-serif')
     expect(missingFontCss({ ...INPUT, loadedName: '', fallbackName: 'serif' })).toBe('normal normal "sans-serif", serif')
+  })
+
+  it('escapes a quote or a backslash in the family, which pdf.js keeps from the font’s name', () => {
+    // BaseFont /Ari#22al#5Cx: the string stays one CSS string, so the canvas never rejects the font it is given.
+    expect(missingFontCss({ ...INPUT, loadedName: 'Ari"al\\x', fallbackName: 'sans-serif' }))
+      .toBe('normal normal "Ari\\"al\\\\x", sans-serif')
   })
 })

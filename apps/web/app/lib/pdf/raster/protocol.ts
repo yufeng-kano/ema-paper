@@ -1,9 +1,10 @@
 /**
  * The messages between the viewer and the raster worker, and the draw list the worker hands the GPU
- * side (docs/pdf-viewer.md § Stage 4: the WebGPU core). Shared by the worker, the renderer and the tests.
+ * side (docs/pdf-viewer.md § Stage 4: the WebGPU core, § Stage 5: text). Shared by the worker, the renderer and the tests.
  */
 import type { Mat6 } from '../scene/matrix.ts'
 import { SCENE_VERSION, type PageScene } from '../scene/scene.ts'
+import type { StrokeParams } from './stroke.ts'
 
 /** A strip instance is Vello's 24-byte `GpuStrip`: 6 u32 words. */
 export const INSTANCE_WORDS = 6
@@ -27,8 +28,8 @@ export const PAINT_TYPE_SHIFT = 26
 export const PAINT_TEXEL_MASK = 0x00ff_ffff
 export const Filter = { Nearest: 0, Linear: 1 } as const
 
-/** Why a row of the page tree is drawn as nothing in stage 4 (docs/pdf-viewer.md § Stage 4). */
-export const NotDrawn = { Text: 1, Shading: 2, Tiling: 3, Blend: 4, SoftMask: 5, TextClip: 6, GroupLayer: 7, Transfer: 8 } as const
+/** Why a row of the page tree is drawn as nothing (docs/pdf-viewer.md § Stage 4, § Stage 5). A value is never reused. */
+export const NotDrawn = { Shading: 2, Tiling: 3, Blend: 4, SoftMask: 5, GroupLayer: 7, Transfer: 8 } as const
 export type NotDrawn = (typeof NotDrawn)[keyof typeof NotDrawn]
 
 /** What the GPU side draws into one target, all in that target's pixels. Each array has an ArrayBuffer of its own, which the reply transfers (postMessage refuses a buffer listed twice). */
@@ -54,14 +55,49 @@ export interface RegionStats {
   strips: number
   instances: number
   alphaBytes: number
+  /**
+   * Glyphs drawn, of every kind: an outline glyph with a slot and a paint, a glyph with no outline that passed its
+   * cull, each glyph of an invented font's run, and each Type 3 glyph whose procedure was walked.
+   */
+  glyphs: number
 }
 
+/**
+ * The outlines of a page's glyphs that the worker does not hold yet, posted at most once per reading and just
+ * before its `scene`. Outline k is paths[offsets[k], offsets[k + 1]), in pdf.js's DrawOPS encoding, in em units
+ * with the font matrix applied, y up. `ids` are commonObjs ids, `<loadedName>_path_<fontChar>`. Both arrays are
+ * transferred.
+ */
+export interface GlyphsRequest { type: 'glyphs'; ids: string[]; offsets: Uint32Array<ArrayBuffer>; paths: Float32Array<ArrayBuffer> }
+
 export type RasterRequest =
+  | GlyphsRequest
   /** Posted once per reading; a structured clone, not a transfer. */
   | { type: 'scene'; reading: number; scene: PageScene; ocVisible: Uint8Array; inlineSizes: Uint32Array }
   /** `transform` maps page space (scene.view) to the target's px; `dpr` is devicePixelRatio, for smoothing. */
   | { type: 'region'; job: number; reading: number; width: number; height: number; transform: Mat6; dpr: number }
   | { type: 'drop'; reading: number }
+
+/** A text's extent as the painter's canvas measures it, in font px at the size asked: measureText's `width` and its `actualBoundingBox*` values. */
+export interface GlyphMetrics { width: number; left: number; right: number; ascent: number; descent: number }
+
+/**
+ * Draws text the way the raster worker's OffscreenCanvas does (docs/pdf-viewer.md § The WebGPU renderer, *Text*).
+ * The worker's own painter is the only one in the app; `raster/missing.ts` has the stand-in that tests and hashes use.
+ */
+export interface GlyphPainter {
+  /** pdf.js `isFontSubpixelAAEnabled` (B 11223-11238), probed on this painter's canvas. */
+  readonly aa: boolean
+  /** `css` is a scene font's string without its size (scene/text.ts `missingFontCss`). */
+  measure(text: string, css: string, size: number): GlyphMetrics
+  /**
+   * `m` maps font px (the text's origin at 0, y down, at `size` px) to target px; `box` is [x, y, w, h] in whole
+   * target px. Fills when `stroke` is null, else strokes, in an opaque colour, and returns w·h coverage bytes
+   * (row-major). The array is the painter's and is valid until its next call.
+   */
+  draw(text: string, css: string, size: number, m: Readonly<Mat6>, box: readonly [number, number, number, number],
+    stroke: StrokeParams | null): Uint8Array
+}
 
 export type RasterReply =
   /** `notDrawn` is pairs of (row, NotDrawn). Every typed array here is transferred. */
@@ -80,9 +116,19 @@ function isSide(value: unknown): boolean {
   return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= MAX_TEXTURE_SIDE
 }
 
-/** Shape only: the scene's contents are never read here. */
+/** Shape only: the scene's contents are never read here, and the order of a glyphs request's offsets is GlyphStore.add's to check. */
 export function isRasterRequest(value: unknown): value is RasterRequest {
-  if (!isRecord(value) || !isId(value.reading)) {
+  if (!isRecord(value)) {
+    return false
+  }
+  // A glyphs request belongs to the document, not to a reading, so it is checked before `reading` is.
+  if (value.type === 'glyphs') {
+    const { ids, offsets, paths } = value
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string')
+      && offsets instanceof Uint32Array && paths instanceof Float32Array
+      && offsets.length === ids.length + 1 && offsets[ids.length] === paths.length
+  }
+  if (!isId(value.reading)) {
     return false
   }
   switch (value.type) {

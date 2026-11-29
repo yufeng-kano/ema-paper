@@ -13,13 +13,17 @@ function regionRequest() {
   return { type: 'region', job: 7, reading: 3, width: 800, height: 600, transform: [2, 0, 0, 2, 0, 0], dpr: 2 }
 }
 
+function glyphsRequest() {
+  return { type: 'glyphs', ids: ['g_d0_f1_path_A', 'g_d0_f1_path_B'], offsets: Uint32Array.of(0, 3, 7), paths: new Float32Array(7) }
+}
+
 function list(): DrawList {
   return { width: 4, height: 4, instances: new Uint32Array(6), alphas: new Uint8Array(65_536), paints: new Uint32Array(16_384), runs: new Uint32Array(4) }
 }
 
 function drawnReply(): Extract<RasterReply, { type: 'drawn' }> {
   return { type: 'drawn', job: 7, list: list(), notDrawn: new Int32Array([5, 1]),
-    stats: { ms: 1, rows: 2, tiles: 3, strips: 4, instances: 1, alphaBytes: 16 } }
+    stats: { ms: 1, rows: 2, tiles: 3, strips: 4, instances: 1, alphaBytes: 16, glyphs: 2 } }
 }
 
 describe('the request guard', () => {
@@ -63,6 +67,32 @@ describe('the request guard', () => {
     ]
     for (const change of bad) {
       expect(isRasterRequest({ ...regionRequest(), ...change }), JSON.stringify(change)).toBe(false)
+    }
+  })
+
+  it('accepts a glyphs request, which needs no reading and ignores one', () => {
+    expect(isRasterRequest(glyphsRequest())).toBe(true)
+    expect(isRasterRequest({ ...glyphsRequest(), reading: 3 })).toBe(true)
+    expect(isRasterRequest({ ...glyphsRequest(), reading: -1 })).toBe(true)
+    expect(isRasterRequest({ type: 'glyphs', ids: [], offsets: Uint32Array.of(0), paths: new Float32Array(0) })).toBe(true)
+  })
+
+  it('rejects a glyphs request whose offsets do not frame its paths, or whose arrays are of another type', () => {
+    const bad = [
+      { offsets: Uint32Array.of(0, 3) },
+      { offsets: Uint32Array.of(0, 3, 7, 7) },
+      { offsets: Uint32Array.of(0, 3, 6) },
+      { paths: new Float32Array(8) },
+      { paths: new Float64Array(7) },
+      { paths: Array.from({ length: 7 }, () => 0) },
+      { offsets: Int32Array.of(0, 3, 7) },
+      { offsets: [0, 3, 7] },
+      { ids: ['g_d0_f1_path_A', 2] },
+      { ids: 'g_d0_f1_path_A' },
+      { ids: undefined },
+    ]
+    for (const [i, change] of bad.entries()) {
+      expect(isRasterRequest({ ...glyphsRequest(), ...change }), `case ${i}`).toBe(false)
     }
   })
 

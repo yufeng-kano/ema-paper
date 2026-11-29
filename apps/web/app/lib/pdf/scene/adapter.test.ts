@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { adaptPage, type FontInput, type PageInput } from './adapter.ts'
 import { decodeFixture, fixtureInput } from './fixture.ts'
 import { OPS } from './ops.ts'
-import { BLEND_MODES, ClipKind, Flag, isContainer, Kind, kindName, NoteReason, PaintKind, StyleInherit,
-  type PageScene } from './scene.ts'
+import { BLEND_MODES, ClipKind, CompInherit, Flag, GlyphFlag, isContainer, Kind, kindName, NoteReason, PaintKind,
+  StyleInherit, type PageScene } from './scene.ts'
 
 /** A US Letter page at scale 1: pdf.js's viewport flips y. */
 const VIEW = { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] as [number, number, number, number, number, number] }
@@ -334,6 +334,25 @@ describe('text', () => {
     expect(scene.fonts[0]).toMatchObject({ loadedName: 'F1', kind: 'outline', css: null })
   })
 
+  it('keeps each run’s font size as setFont leaves it, the Tf size made positive, whatever the matrices', () => {
+    const scene = adapt(page([
+      [OPS.transform, [2, 0, 0, 2, 0, 0]],
+      [OPS.setFont, ['F1', -12.75]],
+      [OPS.beginText, null],
+      [OPS.setTextMatrix, [new Float32Array([3, 0, 0, 3, 72, 300])]],
+      [OPS.setHScale, [150]],
+      [OPS.showText, [[glyph('H', 600)]]],
+      [OPS.setGState, [[['Font', ['F1', 30]]]]],
+      [OPS.showText, [[glyph('i', 300)]]],
+      [OPS.endText, null],
+      rect(OPS.fill, 0, 0, 10, 10),
+    ], { font: () => OUTLINE }))
+    // The device em of the first run is 12.75 × 6 down and × 9 across; the canvas font of a glyph with no outline is
+    // at the Tf size alone (build/pdf.mjs 11088-11110). A row that is not text has none.
+    expect(Array.from(scene.obj.kind)).toEqual([Kind.Text, Kind.Text, Kind.Path])
+    expect(Array.from(scene.obj.fontSize)).toEqual([12.75, 30, 0])
+  })
+
   it('turns text in mode 7 into a clip at endText', () => {
     const scene = adapt(page([
       [OPS.setFont, ['F1', 10]],
@@ -486,6 +505,106 @@ describe('text', () => {
     expect(box(scene, 5)).toEqual([10, 772, 20, 782])
   })
 
+  it('boxes a Type 3 glyph that shows text as its clip, the whole plane under none, as it boxes a shading', () => {
+    const shows = [[OPS.beginText, null], [OPS.setFont, ['F1', 900]], [OPS.showText, [[glyph('A', 600)]]], [OPS.endText, null]] as const
+    const proc = (...ops: (readonly [number, unknown])[]) => ({ fnArray: ops.map(([fn]) => fn), argsArray: ops.map(([, args]) => args) })
+    const procs = new Map([
+      ['text', proc([OPS.setCharWidth, [1000, 0]], ...shows)],
+      ['bounded', proc([OPS.setCharWidthAndBounds, [1000, 0, 100, 100, 900, 900]], ...shows)],
+    ])
+    const type3: FontInput = { ...OUTLINE, loadedName: 'T3', isType3Font: true, type3Procs: procs }
+    const ops: [number, unknown][] = [[OPS.setFont, ['T3', 1000]]]
+    for (const id of procs.keys()) ops.push([OPS.beginText, null], [OPS.showText, [[glyph(id, 1000, { operatorListId: id })]]], [OPS.endText, null])
+    const scene = adapt(page(ops, { font: (name) => (name === 'T3' ? type3 : OUTLINE) }))
+    // Text in a glyph is not looked into: a procedure that shows nothing else would otherwise box nothing, and its
+    // row be culled everywhere.
+    expect(box(scene, 0)).toEqual([-Infinity, -Infinity, Infinity, Infinity])
+    expect(box(scene, 1)).toEqual([100, 792 - 900, 900, 792 - 100])
+  })
+
+  it('adapts a Type 3 procedure that shows text once per text state it is shown in, and starts it in that state', () => {
+    const procs = new Map([
+      ['txt', { fnArray: [OPS.setCharWidth, OPS.beginText, OPS.setFont, OPS.moveText, OPS.showText, OPS.endText],
+        argsArray: [[1000, 0], null, ['F1', 900], [50, 100], [[glyph('A', 600)]], null] }],
+      ['sq', { fnArray: [OPS.setCharWidth, OPS.constructPath], argsArray: [[1000, 0], rect(OPS.fill, 0, 0, 500, 500)[1]] }],
+    ])
+    const type3: FontInput = { ...OUTLINE, loadedName: 'T3', isType3Font: true, type3Procs: procs }
+    const both = [OPS.showText, [['txt', 'sq'].map((id) => glyph(id, 1000, { operatorListId: id }))]] as [number, unknown]
+    const scene = adapt(page([
+      [OPS.setFont, ['T3', 100]],
+      [OPS.beginText, null],
+      both,
+      [OPS.setHScale, [50]],
+      [OPS.setTextRenderingMode, [1]],
+      [OPS.setLineWidth, [3]],
+      both,
+      [OPS.endText, null],
+    ], { font: (name) => (name === 'T3' ? type3 : OUTLINE) }))
+    expectWellFormed(scene)
+    expect(notes(scene)).toEqual([])
+    const { kind, d0, d1, flags, style } = scene.obj
+    const t3 = scene.fonts.findIndex((f) => f.kind === 'type3')
+    const procRow = (g: number) => scene.fonts[t3]!.procs[scene.strings[scene.glyphs.code[g]!]!]!
+    // Rows 0 and 1 show txt and sq; the path-only sq is one copy, txt one per state.
+    expect([procRow(d0[0]!) !== procRow(d0[1]!), procRow(d0[0]! + 1) === procRow(d0[1]! + 1)]).toEqual([true, true])
+    expect(Array.from(kind).filter((k) => k === Kind.Type3Glyph)).toHaveLength(3)
+    expect(d1[0]).toBe(2)
+    // The text inside each copy: filled at Tz 100, then stroked at Tz 50 with the text's line width in em units.
+    const inner = (g: number) => procRow(g) + 1
+    const [first, second] = [inner(d0[0]!), inner(d0[1]!)]
+    expect([kind[first], kind[second]]).toEqual([Kind.Text, Kind.Text])
+    expect(xform(scene, first).map((v) => v + 0)).toEqual([900, 0, 0, 900, 0, 0])
+    expect(xform(scene, second).map((v) => v + 0)).toEqual([450, 0, 0, 900, 0, 0])
+    expect([flags[first]! & (Flag.Fill | Flag.Stroke), flags[second]! & (Flag.Fill | Flag.Stroke)]).toEqual([Flag.Fill, Flag.Stroke])
+    expect(scene.styles.width[style[second]!]).toBeCloseTo(3 / 900, 9)
+    expect(scene.styles.inherit[style[second]!]! & StyleInherit.Width).toBe(0)
+    // The copies keep the glyph's operatorListId as their own.
+    expect(scene.strings[d1[procRow(d0[1]!)]!]).toBe('txt')
+  })
+
+  it('draws a Type 3 run in every mode but 3, and adds it to no clip, as showType3Text', () => {
+    const procs = new Map([['sq', { fnArray: [OPS.setCharWidth, OPS.constructPath], argsArray: [[1000, 0], rect(OPS.fill, 0, 0, 500, 500)[1]] }]])
+    const type3: FontInput = { ...OUTLINE, loadedName: 'T3', isType3Font: true, type3Procs: procs }
+    const scene = adapt(page([
+      [OPS.setFont, ['T3', 100]],
+      [OPS.setTextRenderingMode, [7]],
+      [OPS.beginText, null],
+      [OPS.showText, [[glyph('sq', 1000, { operatorListId: 'sq' })]]],
+      [OPS.endText, null],
+      rect(OPS.fill, 0, 0, 100, 100),
+    ], { font: () => type3 }))
+    expect(scene.obj.flags[0]! & (Flag.Fill | Flag.ClipOnly | Flag.Invisible)).toBe(Flag.Fill)
+    expect(Array.from(scene.clips.kind)).not.toContain(ClipKind.Text)
+  })
+
+  it('strokes text one device pixel wide after a text matrix of scale 0, as pdf.js does', () => {
+    const scene = adapt(page([
+      [OPS.setLineWidth, [2]],
+      [OPS.setFont, ['F1', 10]],
+      [OPS.setTextRenderingMode, [1]],
+      [OPS.beginText, null],
+      [OPS.setTextMatrix, [new Float32Array([0, 0, 0, 0, 0, 0])]],
+      [OPS.showText, [[glyph('X', 500)]]],
+      [OPS.endText, null],
+    ], { font: () => OUTLINE }))
+    expect(scene.styles.width[scene.obj.style[0]!]).toBe(0)
+  })
+
+  it('gives a text clip of a run in optional content the whole plane as its box, so it narrows no later row', () => {
+    const oc = [OPS.beginMarkedContentProps, ['OC', { type: 'OCG', id: '5R' }]] as [number, unknown]
+    const shown = [OPS.showText, [[glyph('X', 500)]]] as [number, unknown]
+    const after = rect(OPS.fill, 0, 0, 100, 100)
+    // The text object in the optional content, and the optional content in the text object.
+    for (const ops of [[oc, [OPS.beginText, null], shown, [OPS.endText, null], [OPS.endMarkedContent, null], after],
+      [[OPS.beginText, null], oc, shown, [OPS.endMarkedContent, null], [OPS.endText, null], after]] as [number, unknown][][]) {
+      const scene = adapt(page([[OPS.setFont, ['F1', 10]], [OPS.setTextRenderingMode, [7]], ...ops], { font: () => OUTLINE }))
+      const row = scene.count - 1
+      expect(scene.clips.kind[scene.obj.clip[row]!]).toBe(ClipKind.Text)
+      // Hidden, pdf.js clips nothing there; the box is the rectangle's whole, not the glyph's 5 × 7 pt.
+      expect(box(scene, row)).toEqual([0, 692, 100, 792])
+    }
+  })
+
   it('boxes a Type 3 glyph without an image pdf.js could not decode, which paints nothing', () => {
     const procs = new Map(['img_p0_1', 'img_p0_2'].map((id) => [id, { fnArray: [OPS.setCharWidth, OPS.save, OPS.transform,
       OPS.paintImageXObject, OPS.restore, OPS.constructPath], argsArray: [[1000, 0], null, [1000, 0, 0, 1000, 0, 0], [id, 1, 1], null,
@@ -509,16 +628,34 @@ describe('images', () => {
 })
 
 describe('missing inputs', () => {
-  it('note a run of a font pdf.js cannot use, which it draws as one string in a CSS font', () => {
+  it('keep a run of a font pdf.js made up, which it draws as one string in a CSS font, unnoted, and invisible at size 0', () => {
     const invalid: FontInput = { ...OUTLINE, loadedName: 'Arial', isInvalidPDFjsFont: true, fallbackName: 'sans-serif' }
     const scene = adapt(page([
       [OPS.setFont, ['g_d0_f1', 10]],
       [OPS.beginText, null],
+      [OPS.setTextRenderingMode, [3]],
       [OPS.showText, [[glyph('A', 500)]]],
+      [OPS.setFont, ['g_d0_f1', 0]],
+      [OPS.showText, [[glyph('B', 500)]]],
       [OPS.endText, null],
     ], { font: () => invalid }))
     expect(scene.fonts[0]).toMatchObject({ kind: 'invalid', css: 'normal normal "Arial", sans-serif' })
-    expect(notes(scene)).toEqual([[0, NoteReason.InvalidFont]])
+    expect(notes(scene)).toEqual([])
+    // pdf.js fills an invented font's run whatever the mode, but returns at size 0 before it gets there
+    // (build/pdf.mjs 11263-11267, 11314).
+    expect(Array.from(scene.obj.flags.subarray(0, 2), (f) => f & (Flag.Fill | Flag.Invisible | Flag.NotDrawn)))
+      .toEqual([Flag.Fill, Flag.Invisible])
+    // In mode 7 too it is filled, and pdf.js returns before it would add a glyph to the clip.
+    const clipMode = adapt(page([
+      [OPS.setFont, ['g_d0_f1', 10]],
+      [OPS.setTextRenderingMode, [7]],
+      [OPS.beginText, null],
+      [OPS.showText, [[glyph('A', 500)]]],
+      [OPS.endText, null],
+      rect(OPS.fill, 0, 0, 100, 100),
+    ], { font: () => invalid }))
+    expect(clipMode.obj.flags[0]! & (Flag.Fill | Flag.ClipOnly)).toBe(Flag.Fill)
+    expect(Array.from(clipMode.clips.kind)).not.toContain(ClipKind.Text)
   })
 
   it('make rows marked not drawn, with the reason, and go on', () => {
@@ -684,6 +821,9 @@ const WRITTEN: Record<string, [tree: Record<string, number>, outOfTree?: Record<
   'structure.p3': [{}],
   // Paths that end in `n` paint nothing.
   'structure.p4': [{}],
+  // The Type 3 run, two translucent groups of one run each, the mode 7 run, the image it clips and the
+  // rectangle after it; glyph `a` (d1) and `b` (d0) each fill one path, and `c` has no procedure.
+  'glyphs.p0': [{ Text: 4, Group: 2, Form: 2, Image: 1, Path: 1 }, { Type3Glyph: 2, Path: 2 }],
 }
 
 function kinds(scene: PageScene, from: number, to: number): Record<string, number> {
@@ -795,6 +935,45 @@ describe('what the stored pages carry', () => {
       { paintType: 2, rgb: 0x009900, bbox: [0, 0, 20, 20], xstep: 20, ystep: 20 },
     ])
     expect(scene.tilings.map((t) => scene.obj.kind[t.cell])).toEqual([Kind.TilingCell, Kind.TilingCell])
+  })
+
+  it('text.p2: a d1 procedure’s rows inherit the text’s alpha, and a d0 one’s, after pdf.js’s inserted gs, do not', () => {
+    const scene = stored('text.p2')
+    const inherit = (row: number) => scene.comps.inherit[scene.obj.comp[row]!]
+    const type3 = scene.fonts.findIndex((font) => font.kind === 'type3')
+    // Glyph `a` is the d0 procedure, `b` the d1 one (scripts/pdf-fixtures/documents.ts).
+    const [d0, d1] = ['a', 'b'].map((name) => {
+      const glyph = scene.glyphs.unicode.findIndex((id, g) => scene.glyphs.font[g] === type3 && scene.strings[id] === name)
+      return scene.fonts[type3]!.procs[scene.strings[scene.glyphs.code[glyph]!]!]!
+    })
+    for (let row = d0! + 1; row < scene.obj.end[d0!]!; row++) expect(inherit(row), `row ${row}`).toBe(0)
+    for (let row = d1! + 1; row < scene.obj.end[d1!]!; row++) {
+      expect(inherit(row), `row ${row}`).toBe(CompInherit.FillAlpha | CompInherit.StrokeAlpha)
+    }
+  })
+
+  it('every stored page: no row outside a Type 3 glyph inherits an alpha, the page tree and tiling cells included', () => {
+    for (const name of fixtures.keys()) {
+      const scene = stored(name)
+      const { kind, parent, comp } = scene.obj
+      for (let row = 0; row < scene.count; row++) {
+        let top = row
+        while (parent[top]! >= 0) top = parent[top]!
+        if (kind[top] !== Kind.Type3Glyph) expect(scene.comps.inherit[comp[row]!], `${name} row ${row}`).toBe(0)
+      }
+    }
+  })
+
+  it('glyphs.p0: a Type 3 run with a missing procedure is drawn, its missing glyph NotInFont', () => {
+    const scene = stored('glyphs.p0')
+    const run = rowsOf(scene, Kind.Text).find((row) => scene.fonts[scene.glyphs.font[scene.obj.d0[row]!]!]!.kind === 'type3')!
+    expect(notes(scene)).toEqual([])
+    expect(scene.obj.flags[run]! & (Flag.NotDrawn | Flag.Fill)).toBe(Flag.Fill)
+    const glyphs = Array.from({ length: scene.obj.d1[run]! }, (_, k) => scene.obj.d0[run]! + k)
+    expect(glyphs.map((g) => [scene.strings[scene.glyphs.unicode[g]!], scene.glyphs.flags[g]! & GlyphFlag.NotInFont]))
+      .toEqual([['a', 0], ['b', 0], ['c', GlyphFlag.NotInFont]])
+    // The run is shown at ca 0.5, which the d1 glyph's fill takes.
+    expect(scene.comps.fillAlpha[scene.obj.comp[run]!]).toBe(0.5)
   })
 
   it('text.p0: each font’s kind, CSS and remeasure flag, and Tz in the run’s matrix', () => {

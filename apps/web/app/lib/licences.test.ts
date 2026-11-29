@@ -262,8 +262,8 @@ describe('the licence check', () => {
         expect(header, name).toContain(`THIRD_PARTY_NOTICES § ${section}`)
       }
     }
-    expect(ported.sort()).toEqual(['gpu/shaders.ts', 'raster/clip.ts', 'raster/encode.ts', 'raster/flatten.ts', 'raster/offset.ts',
-      'raster/region.ts', 'raster/sampling.ts', 'raster/strips.ts', 'raster/stroke.ts', 'raster/tiles.ts',
+    expect(ported.sort()).toEqual(['gpu/shaders.ts', 'raster/clip.ts', 'raster/encode.ts', 'raster/flatten.ts', 'raster/missing.ts',
+      'raster/offset.ts', 'raster/region.ts', 'raster/sampling.ts', 'raster/strips.ts', 'raster/stroke.ts', 'raster/tiles.ts',
       'scene/adapter.ts', 'scene/matrix.ts', 'scene/ops.ts', 'scene/state.ts', 'scene/text.ts'])
     expect(notices).toContain('apps/web/app/lib/pdf/scene/')
     expect(notices).toContain('apps/web/app/lib/pdf/raster/')

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { IDENTITY } from './matrix.ts'
 import { OPS } from './ops.ts'
-import { Flag, isContainer, Kind, kindName, NoteReason, PaintKind, SCENE_VERSION, SceneBuilder, sceneBytes, type PageScene } from './scene.ts'
+import { CompInherit, Flag, isContainer, Kind, kindName, NoteReason, PaintKind, SCENE_VERSION, SceneBuilder, sceneBytes,
+  type PageScene } from './scene.ts'
 
 const VIEW = { width: 612, height: 792 }
 const AT = { flags: 0, clip: -1, xform: 0 }
@@ -218,6 +219,18 @@ describe('the pools', () => {
     expect([comps.blend[half], comps.fillAlpha[half], comps.mask[2]]).toEqual([1, 0.5, 3])
   })
 
+  it('intern composites apart that differ only in the alpha a Type 3 procedure inherits', () => {
+    const b = builder()
+    const plain = { blend: 0, fillAlpha: 1, strokeAlpha: 1, mask: -1, transfer: -1 }
+    expect(b.comp({ ...plain, inherit: 0 })).toBe(0)
+    const both = b.comp({ ...plain, inherit: CompInherit.FillAlpha | CompInherit.StrokeAlpha })
+    const fill = b.comp({ ...plain, inherit: CompInherit.FillAlpha })
+    expect(new Set([0, both, fill]).size).toBe(3)
+    expect(b.comp({ ...plain, inherit: CompInherit.FillAlpha })).toBe(fill)
+    const { comps } = b.finish()
+    expect(Array.from(comps.inherit)).toEqual([0, 3, 1])
+  })
+
   it('intern strings', () => {
     const b = builder()
     expect(b.string('A')).toBe(0)
@@ -282,6 +295,17 @@ describe('a finished scene', () => {
     const scene = sample()
     const bytes = sceneBytes(scene)
     expect(bytes).toBeGreaterThan(scene.transfers.byteLength + scene.opCounts.byteLength + scene.obj.bbox.byteLength)
+    const wider = { ...scene, comps: { ...scene.comps, inherit: new Uint8Array(scene.comps.inherit.length + 100) } }
+    expect(sceneBytes(wider)).toBe(bytes + 100)
+  })
+
+  it('is version 2, which added the alpha a Type 3 procedure inherits and a Text row’s font size', () => {
+    expect(SCENE_VERSION).toBe(2)
+    const scene = sample()
+    expect(scene.comps.inherit).toBeInstanceOf(Uint8Array)
+    // A double per row, as pdf.js keeps the size, and 0 on a row that is not text.
+    expect(scene.obj.fontSize).toBeInstanceOf(Float64Array)
+    expect(Array.from(scene.obj.fontSize)).toEqual([0, 0])
   })
 
   it('names its kinds', () => {

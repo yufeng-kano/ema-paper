@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Feature, FEATURE_STAGE, featureCounts, OP_COVERAGE, OpClass } from './coverage.ts'
+import { Feature, FEATURE_STAGE, featureCounts, OP_COVERAGE, OpClass, RENDERER_STAGE } from './coverage.ts'
 import { OPS, OP_NAMES } from './ops.ts'
 import { ClipKind, Flag, Kind, SceneBuilder, type FontRecord } from './scene.ts'
 
@@ -44,6 +44,24 @@ describe('the op coverage table', () => {
     expect(byStage(4)).toEqual(['fill', 'stroke', 'clip', 'image', 'imageMask', 'alpha', 'optionalContent', 'annotation'])
     expect(byStage(5)).toEqual(['glyph', 'missingFontGlyph', 'type3Glyph', 'textClip'])
     expect(byStage(6)).toEqual(['axial', 'radial', 'mesh', 'tiling', 'group', 'softMask', 'knockout', 'blend', 'transfer'])
+  })
+})
+
+describe('the renderer’s stage', () => {
+  it('is 5: a scene of text, text clips and Type 3 glyphs has nothing pending', () => {
+    expect(RENDERER_STAGE).toBe(5)
+    const b = new SceneBuilder(0, 's', { width: 100, height: 100 })
+    for (const kind of ['outline', 'missing', 'type3'] as const) {
+      const font = b.font({ loadedName: kind, kind, css: null, vertical: false, remeasure: false,
+        fontMatrix: [0.001, 0, 0, 0.001, 0, 0], bbox: null, procs: {} })
+      const glyph = b.glyph({ font, code: 65, x: 0, y: 0, width: 500, unicode: -1, flags: 0 })
+      b.leaf(Kind.Text, 0, { ...AT, flags: Flag.Fill | Flag.Stroke, fill: b.solid(0), stroke: b.solid(0), d0: glyph, d1: 1 })
+    }
+    b.clips.intern(-1, ClipKind.Text, false, 0, 1, -1, 't', [0, 0, 10, 10])
+    const counts = featureCounts(b.finish())
+    expect([counts.glyph, counts.missingFontGlyph, counts.type3Glyph, counts.textClip]).toEqual([1, 1, 1, 1])
+    // The report's rule (check.ts buildReport): pending is what a later stage draws and the scene uses.
+    expect(Object.values(Feature).filter((f) => FEATURE_STAGE[f] > RENDERER_STAGE && counts[f] > 0)).toEqual([])
   })
 })
 

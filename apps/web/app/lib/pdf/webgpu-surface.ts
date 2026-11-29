@@ -2,8 +2,9 @@
 
 /**
  * One page drawn by WebGPU (docs/pdf-viewer.md § Stage 4: the WebGPU core, § Canvases): its reading (the
- * operator list, the scene posted to the raster worker, the image uploads), its base 2D canvas read back
- * from the GPU, and on a capped page its sharp WebGPU canvas over the visible part once the pane settles.
+ * operator list, the scene and its new glyph outlines posted to the raster worker, the image uploads), its base
+ * 2D canvas read back from the GPU, and on a capped page its sharp WebGPU canvas over the visible part once the
+ * pane settles.
  */
 
 import type { PDFPageProxy } from 'pdfjs-dist'
@@ -352,12 +353,15 @@ export class WebGpuSurface implements PageSurface {
       side.inline.forEach((object, k) => sources.push({ slot: scene.images.length + k, object }))
       const id = this.#host.nextReading()
       const bytes = sceneBytes(scene)
+      // In the same task as the scene and just before it, so the worker holds the scene's outlines when it reads it.
+      const outlines = this.#host.postGlyphs(this.#page.commonObjs, input.read.glyphBoxes.keys())
       const cloneStarted = performance.now()
       this.#host.post({ type: 'scene', reading: id, scene, ocVisible, inlineSizes })
       figures = {
         opListMs, adaptMs: read.stats.totalMs, slices: read.stats.slices, longestSliceMs: read.stats.longestMs,
         sceneBytes: bytes, cloneMs: performance.now() - cloneStarted, images: sources.length,
         uploadMs: 0, longestUploadSliceMs: 0, missing: 0,
+        outlines: outlines.outlines, outlineBytes: outlines.bytes, outlineMs: outlines.ms,
       }
       posted = { id, view: { width: scene.view.width, height: scene.view.height }, notes: scene.notes.reason, sources, slots: sources.length }
     } catch (error) {
@@ -397,6 +401,12 @@ export class WebGpuSurface implements PageSurface {
       return
     }
     this.#reading = null
+    // A reading dropped before any of its jobs was drawn has still posted its new outlines: its line is printed now,
+    // so every outline posted is counted once.
+    if (!reading.reported && reading.figures.outlines > 0) {
+      reading.reported = true
+      this.#host.log(readLine(this.#page.pageNumber, reading.figures))
+    }
     this.#host.post({ type: 'drop', reading: reading.id })
     for (const image of reading.held ?? []) {
       image?.texture.destroy()

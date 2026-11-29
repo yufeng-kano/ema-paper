@@ -1,7 +1,7 @@
 /**
  * The WebGPU renderer's developer console lines (docs/pdf-viewer.md § Stage 4: the WebGPU core, *The
- * console report*). English, unlocalised: they are printed only under the developer switch, and carry
- * numbers, feature names and device facts, never PDF text, a file name or a URL.
+ * console report*; § Stage 5: text). English, unlocalised: they are printed only under the developer switch,
+ * and carry numbers, feature names and device facts, never PDF text, a file name or a URL.
  */
 
 import { NotDrawn, type RegionStats } from './raster/protocol'
@@ -10,8 +10,13 @@ import { NoteReason } from './scene/scene'
 
 export interface DeviceInfo { vendor: string; architecture: string; fallback: boolean; format: string; maxTexture: number; adapterMs: number; deviceMs: number }
 
+/**
+ * `outlines`, `outlineBytes` and `outlineMs`: the glyph outlines the reading sent the raster worker, their size,
+ * and the time packing and posting them took.
+ */
 export interface ReadFigures { opListMs: number; adaptMs: number; slices: number; longestSliceMs: number; sceneBytes: number;
-  cloneMs: number; images: number; uploadMs: number; longestUploadSliceMs: number; missing: number }
+  cloneMs: number; images: number; uploadMs: number; longestUploadSliceMs: number; missing: number;
+  outlines: number; outlineBytes: number; outlineMs: number }
 
 export interface JobFigures { kind: 'base' | 'sharp'; width: number; height: number; zoom: number; worker: RegionStats;
   mainMs: number; gpuMs: number; readbackMs: number | null; resized: boolean; heldBytes: number }
@@ -36,7 +41,8 @@ export function readLine(page: number, read: ReadFigures): string {
   return `${REPORT_PREFIX} read p${page}: op list ${figure(read.opListMs)} ms, adapt ${figure(read.adaptMs)} ms in `
     + `${counted(read.slices, 'slice')} (longest ${figure(read.longestSliceMs)} ms), scene ${figure(read.sceneBytes / 1000)} KB, `
     + `clone ${figure(read.cloneMs)} ms, ${counted(read.images, 'image')} in ${figure(read.uploadMs)} ms `
-    + `(longest slice ${figure(read.longestUploadSliceMs)} ms), ${read.missing} missing`
+    + `(longest slice ${figure(read.longestUploadSliceMs)} ms), ${read.missing} missing, `
+    + `${read.outlines} new outlines (${figure(read.outlineBytes / 1000)} KB) in ${figure(read.outlineMs)} ms`
 }
 
 /** Null when nothing is listed. Counts by NotDrawn name in enum order, then scene notes by NoteReason name. */
@@ -65,7 +71,8 @@ export function notDrawnLine(page: number, notDrawn: Int32Array, notes: Uint8Arr
 export function jobLine(page: number, job: JobFigures): string {
   const readback = job.readbackMs === null ? '' : `, read-back ${figure(job.readbackMs)} ms`
   return `${REPORT_PREFIX} job p${page} ${job.kind} ${job.width}x${job.height} at ${Math.round(job.zoom * 100)}%: `
-    + `worker ${figure(job.worker.ms)} ms (${job.worker.instances} instances, ${figure(job.worker.alphaBytes / 1000)} KB alphas), `
+    + `worker ${figure(job.worker.ms)} ms (${job.worker.instances} instances, ${job.worker.glyphs} glyphs, `
+    + `${figure(job.worker.alphaBytes / 1000)} KB alphas), `
     + `main ${figure(job.mainMs)} ms, gpu ${figure(job.gpuMs)} ms${readback}${job.resized ? ', resized' : ''}; `
     + `held ${figure(job.heldBytes / 1_000_000)} MB`
 }

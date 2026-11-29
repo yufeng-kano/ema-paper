@@ -1,9 +1,9 @@
 /// <reference types="@webgpu/types" />
 
 /**
- * The WebGPU renderer of one document (docs/pdf-viewer.md § Stage 4: the WebGPU core, § The fallback):
- * the device, the raster worker, the jobs between them, and the one rule for a lost device and for a
- * failure. Loaded only through the dynamic import under the developer switch.
+ * The WebGPU renderer of one document (docs/pdf-viewer.md § Stage 4: the WebGPU core, § The fallback, § Threads):
+ * the device, the raster worker and the glyph outlines it was sent, the jobs between them, and the one rule for a
+ * lost device and for a failure. Loaded only through the dynamic import under the developer switch.
  */
 
 import { MAX_CANVAS_DIM } from './budget'
@@ -12,6 +12,7 @@ import { createPipelines } from './gpu/pipelines'
 import { deviceLine, eventLine } from './gpu-report'
 import type { PageRenderer, SurfaceOptions } from './page-view'
 import { within } from './probe-draw'
+import { packGlyphs } from './raster/glyphs'
 import { isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
 import { WebGpuSurface } from './webgpu-surface'
 
@@ -36,6 +37,12 @@ export interface SurfaceHost {
   readonly state: WebGpuRenderer['state']
   nextReading(): number
   post(request: RasterRequest): void
+  /**
+   * Posts the outlines of `ids` the worker does not hold yet, in one `glyphs` request with its buffers transferred.
+   * Called by a reading immediately before its `scene` post, in the same task.
+   */
+  postGlyphs(objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
+    { outlines: number; bytes: number; ms: number }
   /** Queues a region job, posted once the worker has answered the one before; `cancel` resolves `reply` to null at once. Rejects on 'failed'. */
   job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void }
   log(line: string): void
@@ -57,6 +64,8 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   readonly #pending = new Map<number, { resolve(reply: DrawnReply | null): void; reject(error: Error): void }>()
   /** Region jobs not yet posted, first in first out: the worker holds at most one job at a time. */
   readonly #queue: RegionRequest[] = []
+  /** The outline ids the worker holds: it keeps them until it is terminated, a device loss included (docs/pdf-viewer.md § Threads). */
+  readonly #sentGlyphs = new Set<string>()
   /** The job the worker holds, until it answers, and the answer its timeout waits for. */
   #posted: { job: number; answered(): void } | null = null
   readonly #hook = { loseDevice: () => this.gpu.device.destroy() }
@@ -121,6 +130,23 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
 
   post(request: RasterRequest): void {
     this.#worker.postMessage(request)
+  }
+
+  postGlyphs(objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
+    { outlines: number; bytes: number; ms: number } {
+    const started = performance.now()
+    const request = packGlyphs(ids, (id) => (objs.has(id) ? (objs.get(id) as { path?: ArrayLike<number> }).path ?? null : null),
+      this.#sentGlyphs)
+    // Read before the post: the transfer detaches the buffer, and its byteLength becomes 0.
+    const bytes = request?.paths.byteLength ?? 0
+    if (request !== null) {
+      this.#worker.postMessage(request, [request.offsets.buffer, request.paths.buffer])
+      // Only once posted: a post that threw sent nothing, and the next reading must send these again.
+      for (const id of request.ids) {
+        this.#sentGlyphs.add(id)
+      }
+    }
+    return { outlines: request?.ids.length ?? 0, bytes, ms: performance.now() - started }
   }
 
   job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void } {

@@ -166,6 +166,20 @@ describe('flattenFill', () => {
     expect(linesOf([moveTo, 0, 0, lineTo, 10, 10, lineTo, 0, 10], 100, 100, [1, 0, 0, NaN, 0, 0])).toEqual([])
   })
 
+  it('appends to its output, so one fill can hold many paths, and a NaN path adds nothing', () => {
+    const out = new Lines()
+    const square = [moveTo, 0, 0, lineTo, 10, 0, lineTo, 10, 10, closePath]
+    flattenFill(square, 0, square.length, IDENTITY, 100, 100, out)
+    flattenFill(square, 0, square.length, [1, 0, 0, 1, 20, 30], 100, 100, out)
+    const first = [[0, 0, 10, 0], [10, 0, 10, 10], [10, 10, 0, 0]]
+    const both = [...first, [20, 30, 30, 30], [30, 30, 30, 40], [30, 40, 20, 30]]
+    const read = () => Array.from({ length: out.count }, (_, i) => Array.from(out.data.subarray(4 * i, 4 * i + 4)))
+    expect(read()).toEqual(both)
+    const broken = [moveTo, 0, 0, lineTo, 50, 50, lineTo, NaN, 10]
+    flattenFill(broken, 0, broken.length, IDENTITY, 100, 100, out)
+    expect(read()).toEqual(both)
+  })
+
   it('closes each subpath implicitly', () => {
     expect(linesOf([moveTo, 0, 0, lineTo, 10, 0, lineTo, 10, 10, moveTo, 20, 20, lineTo, 30, 20, lineTo, 30, 30])).toEqual([
       [0, 0, 10, 0], [10, 0, 10, 10], [10, 10, 0, 0],

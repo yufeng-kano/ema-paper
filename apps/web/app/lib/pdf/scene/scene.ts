@@ -1,7 +1,8 @@
 /**
  * The page scene: one page's objects as a structure of typed arrays, built once per reading of its
  * operator list (docs/pdf-viewer.md § The WebGPU renderer, *The page scene*). Every kind, pool and
- * flag the later stages draw from is here from stage 3, so the layout never changes under them.
+ * flag the later stages draw from is here from stage 3, so the layout never changes under them, with two
+ * exceptions, which stage 5 adds as version 2: `comps.inherit` and `obj.fontSize`.
  *
  * Rows are in paint order and form a pre-order tree: a container's children follow it, and `end` is
  * one past its last descendant. Rows `[0, treeEnd)` are the page; the rows after are the out-of-tree
@@ -17,7 +18,7 @@ import { ClipInterner, grow, type Column } from './clips.ts'
 import { EMPTY_BOX, union, type Box4, type Mat6 } from './matrix.ts'
 import { OP_NAMES } from './ops.ts'
 
-export const SCENE_VERSION = 1
+export const SCENE_VERSION = 2
 
 export const Kind = {
   Path: 1,
@@ -66,18 +67,24 @@ export const ClipKind = { Path: 0, Text: 1 } as const
  */
 export const StyleInherit = { Width: 1, Cap: 2, Join: 4, Miter: 8, Dash: 16 } as const
 
+/**
+ * `comps.inherit` bits: in a `Type3Glyph`, the alpha its procedure has not set, which comes from the `Text` row
+ * that shows the glyph. A `d0` procedure sets both, because pdf.js's worker starts it with `gs ca 1 CA 1`
+ * (W 37668-37677).
+ */
+export const CompInherit = { FillAlpha: 1, StrokeAlpha: 2 } as const
+
 /** pdf.js's normalised `BM` values, by `comps.blend` index. */
 export const BLEND_MODES = ['source-over', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge',
   'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'hue', 'saturation', 'color',
   'luminosity'] as const
 
+/** Which scene notes a row can carry; values are never reused. */
 export const NoteReason = {
   FontFailed: 1,
-  InvalidFont: 2,
   ImageMissing: 3,
   ShadingMissing: 4,
   UnexpectedOp: 5,
-  ProcMissing: 6,
 } as const
 export type NoteReason = (typeof NoteReason)[keyof typeof NoteReason]
 
@@ -96,6 +103,12 @@ export interface ObjectColumns {
   d0: Int32Array
   d1: Int32Array
   op: Int32Array
+  /**
+   * A `Text` row's font size as pdf.js's `setFont` leaves it, the `Tf` size made positive; 0 for every other row. The
+   * row's `xform` holds it folded in; a glyph with no outline needs it apart, since pdf.js sets the canvas font to it.
+   * A double, as pdf.js keeps it, so the canvas font is the one pdf.js sets.
+   */
+  fontSize: Float64Array
 }
 export interface ClipColumns {
   parent: Int32Array
@@ -131,6 +144,8 @@ export interface CompColumns {
   strokeAlpha: Float32Array
   mask: Int32Array
   transfer: Int32Array
+  /** `CompInherit` bits; 0 outside a `Type3Glyph`. */
+  inherit: Uint8Array
 }
 export interface GlyphColumns {
   font: Uint16Array
@@ -153,7 +168,7 @@ export interface FontRecord {
   remeasure: boolean
   fontMatrix: Mat6
   bbox: Box4 | null
-  /** Type 3: operatorListId -> row of its `Type3Glyph`. */
+  /** Type 3: procedure name (a glyph's `code` string) -> row of its `Type3Glyph`. A procedure that shows text has one name per text state. */
   procs: Record<string, number>
 }
 export interface ImageRecord { id: string; width: number; height: number; pdfWidth: number; pdfHeight: number }
@@ -223,6 +238,7 @@ export interface RowInit {
   comp?: number
   d0?: number
   d1?: number
+  fontSize?: number
 }
 export interface StrokeStyle {
   width: number
@@ -234,7 +250,7 @@ export interface StrokeStyle {
   /** `StyleInherit` bits, 0 when absent. */
   inherit?: number
 }
-export interface Composite { blend: number; fillAlpha: number; strokeAlpha: number; mask: number; transfer: number }
+export interface Composite { blend: number; fillAlpha: number; strokeAlpha: number; mask: number; transfer: number; inherit?: number }
 export interface GlyphInit { font: number; code: number; x: number; y: number; width: number; unicode: number; flags: number }
 
 /**
@@ -300,6 +316,7 @@ export class SceneBuilder {
     d0: new Int32Array(n),
     d1: new Int32Array(n),
     op: new Int32Array(n),
+    fontSize: new Float64Array(n),
   }))
 
   #xforms = new Pool(64, (n) => ({ values: new Float64Array(n * 6) }))
@@ -334,6 +351,7 @@ export class SceneBuilder {
     strokeAlpha: new Float32Array(n),
     mask: new Int32Array(n),
     transfer: new Int32Array(n),
+    inherit: new Uint8Array(n),
   }))
   #compIds = new Map<string, number>()
   #transfers = new Pool(1, (n) => ({ maps: new Uint8Array(n * 1024) }))
@@ -479,7 +497,8 @@ export class SceneBuilder {
 
   /** Interned; id 0 is the default. */
   comp(c: Composite): number {
-    const key = `${c.blend}|${c.fillAlpha}|${c.strokeAlpha}|${c.mask}|${c.transfer}`
+    const inherit = c.inherit ?? 0
+    const key = `${c.blend}|${c.fillAlpha}|${c.strokeAlpha}|${c.mask}|${c.transfer}|${inherit}`
     let id = this.#compIds.get(key)
     if (id !== undefined) return id
     id = this.#comps.add()
@@ -489,6 +508,7 @@ export class SceneBuilder {
     columns.strokeAlpha[id] = c.strokeAlpha
     columns.mask[id] = c.mask
     columns.transfer[id] = c.transfer
+    columns.inherit[id] = inherit
     this.#compIds.set(key, id)
     return id
   }
@@ -605,6 +625,7 @@ export class SceneBuilder {
     c.d0[i] = init.d0 ?? -1
     c.d1[i] = init.d1 ?? -1
     c.op[i] = op
+    c.fontSize[i] = init.fontSize ?? 0
     return i
   }
 

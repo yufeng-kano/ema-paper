@@ -15,7 +15,7 @@
  * from where.
  */
 
-import { ClipKind, Flag, Kind, NoteReason, SceneBuilder, StyleInherit, type FontRecord, type PageScene,
+import { ClipKind, CompInherit, Flag, Kind, NoteReason, SceneBuilder, StyleInherit, type FontRecord, type PageScene,
   type RowInit, type SceneSide, type TilingRecord } from './scene.ts'
 import { pathKey } from './clips.ts'
 import { apply, boxThrough, EMPTY_BOX, IDENTITY, intersect, maxScale, multiply, union, type Box4, type Mat6 } from './matrix.ts'
@@ -90,9 +90,15 @@ interface Frame {
   d0: number
   /** Type 3: the string id of the glyph's `operatorListId`. */
   d1: number
-  /** Type 3: the font, and the glyph's `operatorListId`, whose row the font record learns. */
+  /** Type 3: the font, and the procedure's name in `glyphs.code`, whose row the font record learns. */
   font: Font | null
   procId: string
+  /**
+   * Type 3, a procedure that shows text: the text state and line width it runs in, which its name carries; null for
+   * any other frame.
+   */
+  text: GState['text'] | null
+  lineWidth: number
   /** Tiling: the cell's bbox, its clip. */
   bbox: Box4 | null
   /** Tiling: every record that draws this cell, given its row once it is opened. */
@@ -162,7 +168,7 @@ class Walk implements Stepper {
       },
     }
     this.#frames = [{ kind: null, fnArray: input.fnArray, argsArray: input.argsArray, d0: -1, d1: -1, font: null,
-      procId: '', bbox: null, records: [], row: -1 }]
+      procId: '', text: null, lineWidth: 0, bbox: null, records: [], row: -1 }]
     this.#stack = new StateStack(initialState(input.view.transform))
     this.#base = [...input.view.transform]
   }
@@ -201,13 +207,22 @@ class Walk implements Stepper {
     // pdf.js draws it with a CanvasGraphics of its own (build/pdf.mjs 9370-9385); an uncoloured one paints
     // in its pattern's colour. A Type 3 glyph's procedure runs in the state of the text that shows it
     // (showType3Text, 11458-11466), which differs from one use to the next, so what it does not set is
-    // left to the using `Text` row: its paints, and the stroke fields in `styleInherit`. The base
+    // left to the using `Text` row: its paints, the stroke fields in `styleInherit` and the alpha in
+    // `alphaInherit`, which a `d0` procedure's inserted `gs ca 1 CA 1` clears (W 37668-37677). The base
     // transform is the identity, so a pattern it sets is against that row's base: the xform of the row's
     // nearest `Form` or `Annotation`, else the view's.
     const fresh = initialState(IDENTITY)
     if (next.kind === Kind.Type3Glyph || next.records[0]?.paintType === 2) fresh.fillPaint = fresh.strokePaint = { type: 'inherit' }
     if (next.kind === Kind.Type3Glyph) {
       fresh.styleInherit = StyleInherit.Width | StyleInherit.Cap | StyleInherit.Join | StyleInherit.Miter | StyleInherit.Dash
+      fresh.alphaInherit = CompInherit.FillAlpha | CompInherit.StrokeAlpha
+    }
+    if (next.text !== null) {
+      // A procedure that shows text is adapted per text state and line width (scene/text.ts): it starts in them, so
+      // its text is placed, given its mode and stroked in em units as pdf.js does, and its width is its own.
+      fresh.text = { ...next.text, matrix: [...next.text.matrix] }
+      fresh.lineWidth = next.lineWidth
+      fresh.styleInherit &= ~StyleInherit.Width
     }
     this.#stack = new StateStack(fresh)
     this.#base = [...IDENTITY]
@@ -571,10 +586,11 @@ class Walk implements Stepper {
     if (kind === 'type3') {
       // showType3Text ignores every mode but invisible, clip modes included (build/pdf.mjs 11434).
       flags = text.mode === TEXT_MODE.INVISIBLE || text.fontSize === 0 ? Flag.Invisible : Flag.Fill
+    } else if (text.fontSize === 0) {
+      // pdf.js returns at size 0 before it reaches the invented font's fillText (build/pdf.mjs 11263-11267, 11314).
+      flags = Flag.Invisible
     } else if (kind === 'invalid') {
       flags = Flag.Fill
-    } else if (text.fontSize === 0) {
-      flags = Flag.Invisible
     } else {
       const fillStroke = text.mode & TEXT_MODE.FILL_STROKE_MASK
       flags = fillStroke === TEXT_MODE.FILL ? Flag.Fill : fillStroke === TEXT_MODE.STROKE ? Flag.Stroke
@@ -601,33 +617,33 @@ class Walk implements Stepper {
       if (run.box !== null) this.#growForStroke(box, s, width, run.xform)
     }
     const row = this.#leaf(Kind.Text, i, s, { flags, clip: s.clip, xform: b.xform(run.xform), fill: fill?.id ?? -1,
-      stroke: stroke?.id ?? -1, style, comp: this.#comp(s), d0: run.glyphStart, d1: run.glyphCount }, box)
+      stroke: stroke?.id ?? -1, style, comp: this.#comp(s), d0: run.glyphStart, d1: run.glyphCount, fontSize: text.fontSize }, box)
 
     if (kind === 'failed') b.note(row, NoteReason.FontFailed)
-    else if (kind === 'invalid') b.note(row, NoteReason.InvalidFont)
     if (kind === 'type3') {
-      let missing = false
-      for (const id of run.procs) {
+      // A glyph with no procedure is already NotInFont, and pdf.js draws the run's other glyphs.
+      for (const { id, name } of run.procs) {
         const proc = font.input.type3Procs?.get(id)
-        const key = `${font.index}|${id}`
-        if (proc === undefined) {
-          missing = true
-        } else if (!this.#type3Frames.has(key)) {
+        const key = `${font.index}|${name}`
+        if (proc !== undefined && !this.#type3Frames.has(key)) {
           const frame: Frame = { kind: Kind.Type3Glyph, fnArray: proc.fnArray, argsArray: proc.argsArray, d0: font.index,
-            d1: b.string(id), font, procId: id, bbox: null, records: [], row: -1 }
+            d1: b.string(id), font, procId: name, text: name === id ? null : { ...text, matrix: [...text.matrix] },
+            lineWidth: s.lineWidth, bbox: null, records: [], row: -1 }
           this.#type3Frames.set(key, frame)
           this.#frames.push(frame)
         }
       }
-      if (missing) b.note(row, NoteReason.ProcMissing)
     } else if (fill?.missing || stroke?.missing) {
       b.note(row, NoteReason.ShadingMissing)
     }
 
-    // Modes 4 to 7 add the glyphs to the clip endText applies; a glyph with no outline adds no path.
+    // Modes 4 to 7 add the glyphs to the clip endText applies; a glyph with no outline adds no path. Under optional
+    // content the box is the plane: hidden, the run adds nothing (build/pdf.mjs 11391), and visibility is read later.
     if (kind !== 'type3' && kind !== 'invalid' && text.mode & TEXT_MODE.ADD_TO_PATH_FLAG && text.fontSize !== 0
       && run.glyphCount > 0) {
-      const clipBox: Box4 = kind === 'outline' && run.box !== null ? [...run.box] : [...EMPTY_BOX]
+      const clipBox: Box4 = this.#open.some((entry) => entry.kind === Kind.OptionalContent)
+        ? [-Infinity, -Infinity, Infinity, Infinity]
+        : kind === 'outline' && run.box !== null ? [...run.box] : [...EMPTY_BOX]
       if (this.#textClip === null) {
         this.#textClip = { rows: [row], box: clipBox }
       } else {
@@ -698,7 +714,7 @@ class Walk implements Stepper {
       let frame = this.#cellFrames.get(list)
       if (frame === undefined) {
         frame = { kind: Kind.TilingCell, fnArray: list.fnArray, argsArray: list.argsArray, d0: index, d1: 0, font: null,
-          procId: '', bbox: record.bbox, records: [], row: -1 }
+          procId: '', text: null, lineWidth: 0, bbox: record.bbox, records: [], row: -1 }
         this.#cellFrames.set(list, frame)
         this.#frames.push(frame)
       }
@@ -779,9 +795,9 @@ class Walk implements Stepper {
    * runs it (showType3Text, build/pdf.mjs 11458-11466). Each path, image and shading is cut to the clips
    * in force: `W` paths, a form's bbox under its matrix (11582-11598), a group's bbox, and the d1 bounds,
    * which pdf.js also records as the glyph's own box (`setCharWidthAndBounds`, 11480-11486). A shading
-   * fills its clip (`shadingFill`, 11549-11575), the whole plane when it has none. Text inside a glyph is
-   * not looked into, and the procedure's own miter limit is not followed: the larger of the PDF default
-   * and the using state's bounds a stroke's join.
+   * fills its clip (`shadingFill`, 11549-11575), the whole plane when it has none, and so does text it shows,
+   * which is not looked into. The procedure's own miter limit is not followed: the larger of the PDF
+   * default and the using state's bounds a stroke's join.
    */
   #procBox(font: Font, id: string, s: GState): Box4 | null {
     const key = `${font.index}|${id}|${s.lineWidth}|${s.miter}`
@@ -862,6 +878,7 @@ class Walk implements Stepper {
             paint(boxThrough(state.ctm, UNIT_SQUARE))
             break
           case OPS.shadingFill:
+          case OPS.showText:
             paint(state.clip === null ? [-Infinity, -Infinity, Infinity, Infinity] : [...state.clip])
             break
           case OPS.paintFormXObjectBegin: {
@@ -957,7 +974,7 @@ class Walk implements Stepper {
   /** Under a soft mask, pdf.js composites with the blend in force at the `SMask` key (build/pdf.mjs 10335, 10767). */
   #comp(s: GState): number {
     return this.#b.comp({ blend: s.mask >= 0 ? s.maskBlend : s.blend, fillAlpha: s.fillAlpha, strokeAlpha: s.strokeAlpha,
-      mask: s.mask, transfer: s.transfer })
+      mask: s.mask, transfer: s.transfer, inherit: s.alphaInherit })
   }
 
   #style(s: GState, width: number): number {

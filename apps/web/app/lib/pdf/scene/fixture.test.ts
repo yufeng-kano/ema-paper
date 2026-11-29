@@ -15,7 +15,7 @@ function fixtureJson(fields: Record<string, unknown>): string {
   return JSON.stringify({
     format: FIXTURE_FORMAT, pdfjs: '6.5.438', document: 'test', page: 2, ops: {},
     view: { width: 100, height: 50, transform: [1, 0, 0, -1, 0, 50] }, fnArray: [], argsArray: [], fonts: {},
-    glyphBounds: {}, images: {}, shadings: {}, text: [], ocVisible: [],
+    glyphBounds: {}, glyphPaths: {}, images: {}, shadings: {}, text: [], ocVisible: [],
     canvas: { width: 100, height: 50, boxes: tagged('ab', new ArrayBuffer(0)) }, ...fields,
   })
 }
@@ -56,9 +56,21 @@ describe('decoding a stored fixture', () => {
     expect((font.type3Procs!.get('a')!.argsArray[0] as unknown[])[1]).toEqual([Float32Array.of(0, 1, 2)])
   })
 
-  it('refuses an unknown tag and another format', () => {
+  it('revives the glyph outlines as Float32Arrays, by the ids of the glyph boxes', () => {
+    const outline = Float32Array.of(0, 0.25, -0.0009765625, 1, 0.5, 4)
+    const { glyphBounds, glyphPaths } = decodeFixture(fixtureJson({
+      glyphBounds: { g_d0_f1_path_A: [0.25, -0.0009765625, 1, 0.5] },
+      glyphPaths: { g_d0_f1_path_A: tagged('f32', outline) },
+    }))
+    expect(Object.keys(glyphPaths)).toEqual(Object.keys(glyphBounds))
+    expect(glyphPaths.g_d0_f1_path_A).toBeInstanceOf(Float32Array)
+    expect(glyphPaths.g_d0_f1_path_A).toEqual(outline)
+  })
+
+  it('refuses an unknown tag and another format, the format before glyph outlines among them', () => {
     expect(() => decodeFixture(fixtureJson({ argsArray: [[{ $t: 'i8', b64: '' }]] }))).toThrow(/tag/)
-    expect(() => decodeFixture(fixtureJson({ format: 2 }))).toThrow(/format/)
+    expect(() => decodeFixture(fixtureJson({ format: 1 }))).toThrow(/format/)
+    expect(() => decodeFixture(fixtureJson({ format: FIXTURE_FORMAT + 1 }))).toThrow(/format/)
   })
 })
 
@@ -114,5 +126,10 @@ describe('the committed fixtures', () => {
     expect(fixture.ocVisible).toHaveLength(fixture.fnArray.filter((code, i) =>
       code === fixture.ops.beginMarkedContentProps && (fixture.argsArray[i] as unknown[])[0] === 'OC').length)
     expect(fixture.canvas.boxes).toBeInstanceOf(ArrayBuffer)
+    expect(Object.keys(fixture.glyphPaths)).toEqual(Object.keys(fixture.glyphBounds))
+    for (const path of Object.values(fixture.glyphPaths)) {
+      expect(path).toBeInstanceOf(Float32Array)
+      expect(path.length).toBeGreaterThan(0)
+    }
   })
 })

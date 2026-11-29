@@ -1,5 +1,5 @@
 {
-"format": 1,
+"format": 2,
 "pdfjs": "6.5.438",
 "document": "shadings",
 "page": 1,
@@ -15,6 +15,7 @@
 ],
 "fonts": {},
 "glyphBounds": {},
+"glyphPaths": {},
 "images": {},
 "shadings": {"pattern_p1_1":["RadialAxial","axial",null,[[0,"transparent"],[0.000001,"#ff0000"],[0.999999,"#0000ff"],[1,"transparent"]],[0,0],[200,0],null,null]},
 "text": [],

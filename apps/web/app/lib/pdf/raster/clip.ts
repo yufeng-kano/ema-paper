@@ -4,9 +4,10 @@
  *
  * Ported from Vello 0.4.0 (vello_common, git 570f0c4): clip.rs 393-831, Apache-2.0 OR MIT,
  * Copyright 2025 the Vello Authors, THIRD_PARTY_NOTICES § 8.
- * Changed: runs in typed arrays; a per-job cache of clip chains by scene clip id.
+ * Changed: runs in typed arrays; a per-job cache of clip chains by scene clip id, which takes a node that clips
+ * nothing and, for a Type 3 glyph, the chain its text is shown under as the base of every root node.
  */
-import { ClipKind, type PageScene } from '../scene/scene.ts'
+import type { PageScene } from '../scene/scene.ts'
 import { FILL_GAP, SENTINEL_X, Strips } from './strips.ts'
 
 /** Strips `[start, end)` of a store, the last one a sentinel; alpha indices are the store's. */
@@ -206,28 +207,45 @@ export function intersectStrips(a: StripRun, b: StripRun, out: Strips): void {
   }
 }
 
+/** A node's own strips, appended to `out`; null when it has none (it clips everything); PASS when it clips nothing. */
+export type ClipRaster = (node: number, out: Strips) => StripRun | null
+
+/** The answer of a ClipRaster for a node that does not clip: a text clip pdf.js never armed (B 11042). Compared by identity. */
+export const PASS: StripRun = Object.freeze({ store: new Strips(), start: 0, end: 0 })
+
+/** What `#runs` holds for a node whose chain does not clip, so that it is computed once like any other. */
+const NO_CLIP = Symbol('no clip')
+
 /**
- * Per job: a clip node's chain as strips (its parent's chain ∩ its own path), built when a drawn row first needs
- * it. `get` answers null when the chain clips everything. A node is a scene clip id, never -1 (no clip). Text
- * clips are not rasterised in stage 4: the walk draws nothing under them, so `get` refuses them.
+ * Per job, or per Type 3 glyph: a clip node's chain as strips (its parent's chain ∩ its own), built when a drawn row
+ * first needs it. A node with no parent clip is cut by `base`: nothing on the page, the clip chain of the text that
+ * shows the glyph inside a Type 3 procedure. A node whose own answer is PASS has its parent's chain.
  */
 export class ClipCache {
   #scene: PageScene
-  #raster: (pathOffset: number, pathLength: number, xform: number, evenOdd: boolean, out: Strips) => StripRun | null
-  #runs = new Map<number, StripRun | null>()
+  #raster: ClipRaster
+  #base: StripRun | null | undefined = undefined
+  #runs = new Map<number, StripRun | null | typeof NO_CLIP>()
   #store = new Strips()
   #own = new Strips()
 
-  /** `raster` appends the strips of a path (its offset and length in `pathData`, as a clip node holds them) under a scene matrix to `out`, null when there are none. */
-  constructor(scene: PageScene, raster: (pathOffset: number, pathLength: number, xform: number, evenOdd: boolean, out: Strips) => StripRun | null) {
+  constructor(scene: PageScene, raster: ClipRaster) {
     this.#scene = scene
     this.#raster = raster
   }
 
-  get(node: number): StripRun | null {
+  /** Re-aims the cache at another Type 3 glyph: forgets every run, takes a new raster, and the chain a root node is cut by. */
+  reset(raster: ClipRaster, base: StripRun | null | undefined): void {
+    this.clear()
+    this.#raster = raster
+    this.#base = base
+  }
+
+  /** undefined: no clip; null: clips everything. Node -1 answers the base (undefined for the page's cache). */
+  get(node: number): StripRun | null | undefined {
     const known = this.#runs.get(node)
     if (known !== undefined) {
-      return known
+      return known === NO_CLIP ? undefined : known
     }
     const clips = this.#scene.clips
     // The chain is built from the nearest known ancestor down, without recursion: chains can be long.
@@ -237,29 +255,29 @@ export class ClipCache {
       pending.push(ancestor)
       ancestor = clips.parent[ancestor]!
     }
-    // Undefined: the topmost pending node has no parent clip.
-    let chain: StripRun | null | undefined = ancestor >= 0 ? this.#runs.get(ancestor) as StripRun | null : undefined
+    const above = ancestor >= 0 ? this.#runs.get(ancestor)! : this.#base
+    let chain = above === NO_CLIP ? undefined : above
     for (let i = pending.length - 1; i >= 0; i -= 1) {
       const id = pending[i]!
-      if (clips.kind[id] !== ClipKind.Path) {
-        throw new Error(`clip ${id} is a text clip, which stage 4 does not rasterise`)
-      }
-      let run: StripRun | null = null
+      let run: StripRun | null | undefined = null
       if (chain === undefined) {
-        run = this.#raster(clips.d0[id]!, clips.d1[id]!, clips.xform[id]!, clips.evenOdd[id] === 1, this.#store)
+        const own = this.#raster(id, this.#store)
+        run = own === PASS ? undefined : own
       } else if (chain !== null) {
         this.#own.clear()
-        const own = this.#raster(clips.d0[id]!, clips.d1[id]!, clips.xform[id]!, clips.evenOdd[id] === 1, this.#own)
-        if (own !== null) {
+        const own = this.#raster(id, this.#own)
+        if (own === PASS) {
+          run = chain
+        } else if (own !== null) {
           const start = this.#store.count
           intersectStrips(chain, own, this.#store)
           run = this.#store.count > start ? { store: this.#store, start, end: this.#store.count } : null
         }
       }
-      this.#runs.set(id, run)
+      this.#runs.set(id, run === undefined ? NO_CLIP : run)
       chain = run
     }
-    return chain as StripRun | null
+    return chain
   }
 
   clear(): void {

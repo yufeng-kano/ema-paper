@@ -1,5 +1,5 @@
 {
-"format": 1,
+"format": 2,
 "pdfjs": "6.5.438",
 "document": "images",
 "page": 0,
@@ -32,6 +32,7 @@ null
 ],
 "fonts": {},
 "glyphBounds": {},
+"glyphPaths": {},
 "images": {"img_p0_1":{"width":4,"height":4,"interpolate":false},"img_p0_2":{"width":4,"height":4,"interpolate":true},"img_p0_3":{"width":4,"height":4,"interpolate":false}},
 "shadings": {},
 "text": [],
