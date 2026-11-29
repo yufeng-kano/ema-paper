@@ -168,7 +168,7 @@ export interface FontRecord {
   remeasure: boolean
   fontMatrix: Mat6
   bbox: Box4 | null
-  /** Type 3: operatorListId -> row of its `Type3Glyph`. */
+  /** Type 3: procedure name (a glyph's `code` string) -> row of its `Type3Glyph`. A procedure that shows text has one name per text state. */
   procs: Record<string, number>
 }
 export interface ImageRecord { id: string; width: number; height: number; pdfWidth: number; pdfHeight: number }
