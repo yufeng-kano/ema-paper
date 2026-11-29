@@ -7,8 +7,8 @@
  * is cleared to opaque white and a layer to transparent at its first pass, unless a copy wrote into it first. Images
  * sample their mip chain, built as the GPU builds it, nearest or bilinear with 8-bit weights.
  *
- * Ported from Vello 0.4.0 (vello_gpu_shaders, git 570f0c4): shaders/helpers/blend.wesl 43-70, 206-272, Apache-2.0 OR
- * MIT, Copyright 2025-2026 the Vello Authors, THIRD_PARTY_NOTICES § 8.
+ * Ported from Vello 0.4.0 (vello_gpu_shaders, git 570f0c4): shaders/helpers/blend.wesl 43-70, 137-272 and
+ * shaders/blend.wesl 117-130, Apache-2.0 OR MIT, Copyright 2026 the Vello Authors, THIRD_PARTY_NOTICES § 8.
  * Changed: transcribed to TypeScript per pixel, f64.
  */
 import { radialT, stopColour, type GradientParams, type GradientStop } from './gradient.ts'
@@ -66,7 +66,7 @@ export function mipChain(level0: Texture): Texture[] {
   return chain
 }
 
-// Vello helpers/blend.wesl 206-272: the mix modes 1-15 on unpremultiplied RGB.
+// Vello helpers/blend.wesl 137-272: the mix modes 1-15 on unpremultiplied RGB.
 const lum = (c: readonly number[]) => 0.3 * c[0]! + 0.59 * c[1]! + 0.11 * c[2]!
 const sat = (c: readonly number[]) => Math.max(c[0]!, c[1]!, c[2]!) - Math.min(c[0]!, c[1]!, c[2]!)
 
@@ -108,7 +108,7 @@ function softLight(b: number, s: number): number {
 }
 
 /** blend_mix: mode 1-15 (scene/scene.ts BLEND_MODES) of backdrop `cb` and source `cs`, unpremultiplied; any other mode is the source. */
-export function blendMix(cb: readonly number[], cs: readonly number[], mode: number): number[] {
+function blendMix(cb: readonly number[], cs: readonly number[], mode: number): number[] {
   const each = (f: (b: number, s: number) => number) => [f(cb[0]!, cs[0]!), f(cb[1]!, cs[1]!), f(cb[2]!, cs[2]!)]
   switch (mode) {
     case 1: return each((b, s) => b * s)
@@ -131,7 +131,7 @@ export function blendMix(cb: readonly number[], cs: readonly number[], mode: num
 }
 
 /** blend_over (blend.wesl 43-70 with COMPOSE_SRC_OVER): premultiplied backdrop and source in, premultiplied out. */
-export function blendMixCompose(backdrop: readonly number[], src: readonly number[], mode: number): number[] {
+function blendMixCompose(backdrop: readonly number[], src: readonly number[], mode: number): number[] {
   const cs = [0, 1, 2].map((k) => src[k]! / Math.max(src[3]!, 1e-15))
   const cb = [0, 1, 2].map((k) => backdrop[k]! / Math.max(backdrop[3]!, 1e-15))
   const blended = blendMix(cb, cs, mode)
@@ -160,8 +160,9 @@ function drawMesh(frame: Texture, words: Uint32Array, floats: Float32Array, firs
     }
     const [a, b, d] = p as [number[], number[], number[]]
     const edge = (from: number[], to: number[], x: number, y: number) => (to[0]! - from[0]!) * (y - from[1]!) - (to[1]! - from[1]!) * (x - from[0]!)
-    // The tie rule: of an edge's two directions exactly one counts, so a centre on a shared edge is drawn once.
-    const topLeft = (from: number[], to: number[]) => to[1]! > from[1]! || (to[1] === from[1] && to[0]! < from[0]!)
+    // The top-left rule: of an edge's two directions exactly one counts, so a centre on a shared edge is drawn once.
+    // With the area positive (y down), an edge going up is a left edge and one going right is a top edge.
+    const topLeft = (from: number[], to: number[]) => to[1]! < from[1]! || (to[1] === from[1] && to[0]! > from[0]!)
     const owns = [topLeft(b, d), topLeft(d, a), topLeft(a, b)]
     const x0 = Math.max(0, Math.floor(Math.min(a[0]!, b[0]!, d[0]!) / S))
     const x1 = Math.min(width - 1, Math.ceil(Math.max(a[0]!, b[0]!, d[0]!) / S))

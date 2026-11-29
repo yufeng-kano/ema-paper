@@ -15,7 +15,7 @@
  * from the document's outline store, a glyph with no outline is drawn by a painter whose coverage becomes strips, and
  * a Type 3 glyph's rows are walked under its matrix in the state of the text that shows it; layers are offscreen
  * frames of one draw list, each frame's pass emitted when something reads it; meshes drawn at device resolution; no
- * pattern canvas cap; a blended text run is one draw.
+ * pattern canvas cap; a blended text run's fills, then its strokes, are each drawn as one shape.
  */
 import { boxThrough, IDENTITY, invert, maxScale, multiply, type Box4, type Mat6 } from '../scene/matrix.ts'
 import { DRAW_OPS } from '../scene/ops.ts'
@@ -83,7 +83,7 @@ interface CompRef { comp: number; mask: number }
 const NO_COMP: CompRef = Object.freeze({ comp: 0, mask: NO_SLOT })
 
 /** A Draw held for its knockout element (build/pdf.mjs 10632-10700) until the element ends. */
-interface ElementDraw { first: number; count: number; slot: number; filter: number; mask: number; mode: number; box: Box4; join: boolean }
+interface ElementDraw { first: number; count: number; slot: number; filter: number; mask: number; mode: number; box: Box4 }
 
 /** The target, or a layer being drawn: everything the walk keeps per frame. */
 interface Frame {
@@ -279,23 +279,24 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     stream.close()
     frames.pop()
   }
+  /**
+   * The px rect [x0, y0, x1, y1] of the current frame a box paints in, whole px, or null when it paints nowhere. A
+   * NaN bound, from an unbounded box (a shading in a glyph procedure with no clip) under a matrix with a zero, is
+   * the frame's edge.
+   */
+  const paintedRect = (box: Readonly<Box4>): Box4 | null => {
+    const x0 = box[0] > 0 ? Math.floor(box[0]) : 0
+    const y0 = box[1] > 0 ? Math.floor(box[1]) : 0
+    const x1 = box[2] < stream.width ? Math.ceil(box[2]) : stream.width
+    const y1 = box[3] < stream.height ? Math.ceil(box[3]) : stream.height
+    return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null
+  }
   /** The current frame's box [x, y, w, h] of a row, floored and ceiled as pdf.js beginGroup does (B 11645-11658), cut to the frame. */
   const frameBox = (row: number, transform: Readonly<Mat6>): Box4 | null => {
     // pdf.js takes the box into a Float32Array (F32_BBOX_INIT) before it rounds it.
-    const b = boxThrough(transform, [bbox[4 * row]!, bbox[4 * row + 1]!, bbox[4 * row + 2]!, bbox[4 * row + 3]!]).map(Math.fround)
-    const x0 = Math.max(0, Math.floor(b[0]!))
-    const y0 = Math.max(0, Math.floor(b[1]!))
-    const x1 = Math.min(stream.width, Math.ceil(b[2]!))
-    const y1 = Math.min(stream.height, Math.ceil(b[3]!))
-    return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null
-  }
-  /** The px rect [x0, y0, x1, y1] of the current frame a box paints in, whole px, or null when it paints nowhere. */
-  const paintedRect = (box: Readonly<Box4>): Box4 | null => {
-    const x0 = Math.max(0, Math.floor(box[0]))
-    const y0 = Math.max(0, Math.floor(box[1]))
-    const x1 = Math.min(stream.width, Math.ceil(box[2]))
-    const y1 = Math.min(stream.height, Math.ceil(box[3]))
-    return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null
+    const r = paintedRect(boxThrough(transform, [bbox[4 * row]!, bbox[4 * row + 1]!, bbox[4 * row + 2]!, bbox[4 * row + 3]!])
+      .map(Math.fround) as Box4)
+    return r === null ? null : [r[0], r[1], r[2] - r[0], r[3] - r[1]]
   }
   /** A cache for rows under `t` in the current frame; inside a Type 3 glyph, cut by the showing text's chain there. */
   const frameCache = (t: Readonly<Mat6>, use: Use | null): ClipCache => {
@@ -336,10 +337,10 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       return true
     }
     if (d.mode === Mode.SourceOver) {
-      stream.draw(d.first, d.count, d.slot, d.filter, d.mask, d.mode, NO_SLOT, d.box, d.join)
+      stream.draw(d.first, d.count, d.slot, d.filter, d.mask, d.mode, NO_SLOT, d.box)
       return true
     }
-    return stream.blend(d.first, d.count, d.slot, d.filter, d.mask, d.mode, d.box, d.join)
+    return stream.blend(d.first, d.count, d.slot, d.filter, d.mask, d.mode, d.box)
   }
   /**
    * pdf.js #endKnockoutElement (B 10655-10700): the element's shape taken out of the knockout group's layer, the
@@ -351,11 +352,11 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     const element = frame.element!
     frame.element = null
     for (const d of element) {
-      stream.draw(d.first, d.count, d.slot, d.filter, d.mask, Mode.Erase, NO_SLOT, d.box, false)
+      stream.draw(d.first, d.count, d.slot, d.filter, d.mask, Mode.Erase, NO_SLOT, d.box)
     }
     if (frame.knockout!.backdrop !== NO_SLOT) {
       for (const d of element) {
-        stream.draw(d.first, d.count, d.slot, d.filter, d.mask, Mode.Restore, frame.knockout!.backdrop, d.box, false)
+        stream.draw(d.first, d.count, d.slot, d.filter, d.mask, Mode.Restore, frame.knockout!.backdrop, d.box)
       }
     }
     let fits = true
@@ -387,9 +388,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     const bc = d1[m]!
     // Outside the mask's canvas: the luminosity of BC, or 0, through its TR (the R map, scene/scene.ts).
     const inner = luminosity ? Math.round(0.3 * ((bc >>> 16) & 0xff) + 0.59 * ((bc >>> 8) & 0xff) + 0.11 * (bc & 0xff)) : 0
-    const kindBits = (luminosity ? Comp.LuminosityMask : Comp.AlphaMask) | ((flags[m]! & Flag.Gray) !== 0 ? Comp.GrayMask : 0)
-    const shared = { kind: kindBits, oob: tr >= 0 ? scene.transfers[1024 * tr + inner]! : inner,
-      table: tr >= 0 ? builder.table(scene.transfers, tr) : -1, bc }
+    const shared = { kind: (luminosity ? Comp.LuminosityMask : Comp.AlphaMask) | ((flags[m]! & Flag.Gray) !== 0 ? Comp.GrayMask : 0),
+      oob: tr >= 0 ? scene.transfers[1024 * tr + inner]! : inner, table: tr >= 0 ? builder.table(scene.transfers, tr) : -1, bc }
     const box = frameBox(m, transform)
     let record: MaskRecord | null
     if (box === null) {
@@ -823,7 +823,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         frame.element = []
       }
       let fits = emit({ first: added.first, count: added.count, slot: d.slot, filter: d.filter, mask: groupComp.mask,
-        mode: blend, box: added.box, join: false })
+        mode: blend, box: added.box })
       if (element) {
         fits = endElement() && fits
       }
@@ -858,11 +858,11 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       let refused = false
       /**
        * Cuts the leaf's own strips by the paint's box, then by the clip chain, and adds them to the list as one Draw,
-       * with `comp` or the leaf's own comp for the paint. Returns whether a Draw was added.
+       * with `comp` or the leaf's own comp for the paint.
        */
-      const draw = (own: StripRun | null, d: Drawn, join: boolean, comp: CompRef | null = null): boolean => {
+      const draw = (own: StripRun | null, d: Drawn, comp: CompRef | null = null): void => {
         if (own === null) {
-          return false
+          return
         }
         let run = own
         if (d.cut !== null) {
@@ -875,7 +875,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           chainRead = true
         }
         if (chain === null) {
-          return false
+          return
         }
         if (chain !== undefined) {
           clipped.clear()
@@ -887,17 +887,14 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           : compOf(leafMask, leafTransfer, false, leafBlend, transform, use, paintBase, inheritRgb)!)
         const added = builder.strips(run.store, run.start, run.end, d.payload, d.paint, pc.comp, stream.width, stream.height)
         if (added !== null && !emit({ first: added.first, count: added.count, slot: d.slot, filter: d.filter, mask: pc.mask,
-          mode: leafBlend, box: added.box, join })) {
+          mode: leafBlend, box: added.box })) {
           refused = true
         }
-        return added !== null
       }
-      const drawAll = (own: StripRun | null, drawn: readonly Drawn[], join: boolean): boolean => {
-        let added = false
+      const drawAll = (own: StripRun | null, drawn: readonly Drawn[]): void => {
         for (const d of drawn) {
-          added = draw(own, d, join) || added
+          draw(own, d)
         }
-        return added
       }
 
       // Inside a Type 3 glyph, a paint its procedure did not set (-1) and an alpha it left alone are the showing text's.
@@ -920,7 +917,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         if (drawn !== null) {
           shapes.clear()
           const full = rectPath(0, 0, stream.width, stream.height)
-          drawAll(rasterise(full, 0, full.length, IDENTITY, false, shapes), drawn, false)
+          drawAll(rasterise(full, 0, full.length, IDENTITY, false, shapes), drawn)
         }
       } else if (k === Kind.Text) {
         if ((f & (Flag.Invisible | Flag.ClipOnly)) !== 0 || d1[leaf] === 0) {
@@ -955,7 +952,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           if (fillDrawn !== null && at !== null) {
             const alpha = painter.draw(text, font.css!, size, matrix, at, null)
             shapes.clear()
-            drawAll(coverageStrips(alpha, at, stream.width, stream.height, shapes), fillDrawn, false)
+            drawAll(coverageStrips(alpha, at, stream.width, stream.height, shapes), fillDrawn)
           }
           glyphCount += d1[leaf]!
           return
@@ -963,12 +960,34 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         // The style only matters to a stroke: a fill-only row has none.
         const params = strokeDrawn === null ? null : strokeStyle(style[leaf]!)
         // pdf.js paints each glyph's fill, then its stroke, before the next glyph (B 11169-11199). A blended run is
-        // drawn as all its fills, then all its strokes, each one Draw (N11 in the docs).
-        const split = leafBlend !== 0 && fillDrawn !== null && strokeDrawn !== null
+        // drawn as all its fills, then all its strokes, each one Draw (N11 in the docs). Its glyphs' coverage is made one
+        // shape first: a blend Draw writes every px of its instances, so two glyphs' instances sharing a tile would each
+        // write it, the later over the earlier's ink.
+        const blended = leafBlend !== 0
+        const split = blended && fillDrawn !== null && strokeDrawn !== null
         for (const pass of split ? ['fill', 'stroke'] : ['both']) {
           const fills = pass !== 'stroke' ? fillDrawn : null
           const strokes = pass !== 'fill' ? strokeDrawn : null
-          let join = false
+          // A blended run's outlines are flattened into `lines` together; its painter glyphs' bytes are kept with their boxes.
+          lines.clear()
+          const painted: { alpha: Uint8Array; at: Box4 }[] = []
+          const outlineShape = (path: ArrayLike<number>, start: number, stop: number, u: Readonly<Mat6>, drawn: readonly Drawn[]):
+            void => {
+            if (blended) {
+              flattenFill(path, start, stop, u, stream.width, stream.height, lines)
+              return
+            }
+            shapes.clear()
+            drawAll(rasterise(path, start, stop, u, false, shapes), drawn)
+          }
+          const paintedShape = (alpha: Uint8Array, at: Box4, drawn: readonly Drawn[]): void => {
+            if (blended) {
+              painted.push({ alpha: alpha.slice(), at })
+              return
+            }
+            shapes.clear()
+            drawAll(coverageStrips(alpha, at, stream.width, stream.height, shapes), drawn)
+          }
           for (let g = d0[leaf]!; g < d0[leaf]! + d1[leaf]!; g += 1) {
             const u = glyphMatrix(transform, xform[leaf]!, g)
             // pdf.js's width in em units, a width of 0 being one device px (B 11295-11301). Not finite, which a canvas
@@ -980,9 +999,6 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
               continue
             }
             const counted = pass !== 'stroke'
-            // A glyph joins the pass's last Draw only once this pass has added one: a glyph outside the frame adds
-            // none, and the next would join the Draw before the pass.
-            let drew = false
             if (font.kind === 'outline') {
               const slot = slots[g]!
               if (slot < 0) {
@@ -991,18 +1007,14 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
               const start = store.starts[slot]!
               const stop = start + store.lengths[slot]!
               if (fills !== null) {
-                shapes.clear()
-                drew = drawAll(rasterise(store.data, start, stop, u, false, shapes), fills, join && leafBlend !== 0)
+                outlineShape(store.data, start, stop, u, fills)
               }
               if (stroked) {
                 // pdf.js strokes the em-unit outline under scale(size, -size) with lineWidth /= fontSize (B 11182-11194):
                 // no 1 px floor and no rescale, unlike a path's stroke.
                 strokeToFill(store.data, start, stop, { ...params!, width: strokeWidth }, TOLERANCE / maxScale(u), outline)
-                shapes.clear()
-                drew = drawAll(rasterise(outline.data, 0, outline.length, u, false, shapes), strokes, join && leafBlend !== 0)
-                  || drew
+                outlineShape(outline.data, 0, outline.length, u, strokes)
               }
-              join ||= drew
               glyphCount += counted ? 1 : 0
               continue
             }
@@ -1036,9 +1048,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
             if (fills !== null) {
               const at = inkBox(metrics, matrix, 2, stream.width, stream.height)
               if (at !== null) {
-                const alpha = painter.draw(text, css, size, matrix, at, null)
-                shapes.clear()
-                drew = drawAll(coverageStrips(alpha, at, stream.width, stream.height, shapes), fills, join && leafBlend !== 0)
+                paintedShape(painter.draw(text, css, size, matrix, at, null), at, fills)
               }
             }
             if (stroked) {
@@ -1047,15 +1057,34 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
               // The pad is in frame px, where the stroke's width is emWidthPx: `sw` is not, once the size is held.
               const at = inkBox(metrics, matrix, 2 + reach, stream.width, stream.height)
               if (at !== null) {
-                const alpha = painter.draw(text, css, size, matrix, at, { ...params!, width: sw })
-                shapes.clear()
-                drew = drawAll(coverageStrips(alpha, at, stream.width, stream.height, shapes), strokes, join && leafBlend !== 0)
-                  || drew
+                paintedShape(painter.draw(text, css, size, matrix, at, { ...params!, width: sw }), at, strokes)
               }
             }
-            join ||= drew
             glyphCount += counted ? 1 : 0
           }
+          if (!blended) {
+            continue
+          }
+          shapes.clear()
+          if (painted.length === 0) {
+            drawAll(strips(false, shapes), (fills ?? strokes)!)
+            continue
+          }
+          // The painter glyphs' bytes over their boxes' union, each over the others as coverage composites.
+          const x0 = Math.min(...painted.map(({ at }) => at[0]))
+          const y0 = Math.min(...painted.map(({ at }) => at[1]))
+          const w = Math.max(...painted.map(({ at }) => at[0] + at[2])) - x0
+          const h = Math.max(...painted.map(({ at }) => at[1] + at[3])) - y0
+          const merged = new Uint8Array(w * h)
+          for (const { alpha, at } of painted) {
+            for (let y = 0; y < at[3]; y += 1) {
+              for (let x = 0; x < at[2]; x += 1) {
+                const i = (at[1] - y0 + y) * w + at[0] - x0 + x
+                merged[i] = Math.round(merged[i]! + alpha[y * at[2] + x]! * (1 - merged[i]! / 255))
+              }
+            }
+          }
+          drawAll(coverageStrips(merged, [x0, y0, w, h], stream.width, stream.height, shapes), (fills ?? strokes)!)
         }
       } else if (k === Kind.Path) {
         const m = user
@@ -1064,7 +1093,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         const fillDrawn = (f & Flag.Fill) !== 0 ? paintFor(fillPaint, fillAlpha) : null
         if (fillDrawn !== null) {
           shapes.clear()
-          drawAll(rasterise(pathData, start, stop, m, (f & Flag.EvenOdd) !== 0, shapes), fillDrawn, false)
+          drawAll(rasterise(pathData, start, stop, m, (f & Flag.EvenOdd) !== 0, shapes), fillDrawn)
         }
         const strokeDrawn = (f & Flag.Stroke) !== 0 ? paintFor(strokePaint, strokeAlpha) : null
         if (strokeDrawn !== null) {
@@ -1147,7 +1176,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
             })
           }
           shapes.clear()
-          drawAll(rasterise(outline.data, 0, outline.length, outlineMatrix, false, shapes), painted, false)
+          drawAll(rasterise(outline.data, 0, outline.length, outlineMatrix, false, shapes), painted)
         }
       } else {
         // Image or ImageMask. pdf.js draws the image (w, h) at (0, -h) under T = M · scale(1/w, -1/h) (B 12100-12148).
@@ -1179,11 +1208,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           const rect = snapped === null ? null
             : [snapped[4], snapped[5], snapped[4] + snapped[0] + snapped[2], snapped[5] + snapped[1] + snapped[3]] as Box4
           const paint = (PaintType.Image << PAINT_TYPE_SHIFT | builder.imagePaint(uv, Math.round(fillAlpha * 255), lod)) >>> 0
-          draw(imageStrips(placement, rect), { payload: 0, paint, slot, filter, cut: null, solid: false, raster: false }, false)
-          return
-        }
-        const drawn = paintFor(fillPaint, fillAlpha)
-        if (drawn === null || drawn.length === 0) {
+          draw(imageStrips(placement, rect), { payload: 0, paint, slot, filter, cut: null, solid: false, raster: false })
           return
         }
         // pdf.js _createMaskCanvas (B 10180-10255): the mask is drawn into a canvas of its device box, at the box's
@@ -1203,6 +1228,13 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           offsetY + Math.max(Math.min(snapped[5], snapped[5] + snapped[1] + snapped[3]), 0),
           offsetX + Math.min(Math.max(snapped[4], snapped[4] + snapped[0] + snapped[2]), canvasWidth),
           offsetY + Math.min(Math.max(snapped[5], snapped[5] + snapped[1] + snapped[3]), canvasHeight)] as Box4
+        // A pattern is set on that canvas in its own px (B 10249), so it moves with the canvas by the rounding.
+        const patterned = fillPaint >= 0 && (paints.kind[fillPaint] === PaintKind.Shading || paints.kind[fillPaint] === PaintKind.Tiling)
+        const drawn = paintOf(fillPaint, fillAlpha, paintedRect(box), user,
+          patterned ? multiply([1, 0, 0, 1, offsetX - minX, offsetY - minY], paintBase) : paintBase, inheritRgb, leafTransfer, owner)
+        if (drawn === null || drawn.length === 0) {
+          return
+        }
         if (drawn.every((d) => d.solid)) {
           const uv = invert(placement)
           if (uv === null) {
@@ -1210,7 +1242,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           }
           for (const d of drawn) {
             const paint = (PaintType.Mask << PAINT_TYPE_SHIFT | builder.imagePaint(uv, d.payload, lod)) >>> 0
-            draw(imageStrips(placement, rect), { ...d, payload: 0, paint, slot, filter }, false)
+            draw(imageStrips(placement, rect), { ...d, payload: 0, paint, slot, filter })
           }
           return
         }
@@ -1243,7 +1275,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
             const added = own === null ? null
               : builder.strips(own.store, own.start, own.end, 0, paint, maskComp.comp, stream.width, stream.height)
             if (added !== null) {
-              stream.draw(added.first, added.count, slot, filter, maskComp.mask, Mode.SourceOver, NO_SLOT, added.box, false)
+              stream.draw(added.first, added.count, slot, filter, maskComp.mask, Mode.SourceOver, NO_SLOT, added.box)
             }
           }
         }
@@ -1254,9 +1286,14 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           mask: LAYER_SLOT + entered.layer,
         }
         shapes.clear()
-        const boxStrips = rasterise(rectPath(maskBox[0], maskBox[1], maskBox[2], maskBox[3]), 0, 13, IDENTITY, false, shapes)
+        // pdf.js's fillRect covers the mask's own unit square, antialiased, and source-in clears the canvas outside it
+        // (B 10247-10250): where the canvas's whole px pass the square's edge, the pattern is cut by its coverage.
+        const boxStrips = rasterise(UNIT_SQUARE, 0, UNIT_SQUARE.length,
+          multiply([1, 0, 0, 1, offsetX, offsetY], multiply(inCanvas, [w, 0, 0, h, 0, 0])), false, shapes)
         for (const d of drawn) {
-          draw(boxStrips, d, false, layerComp)
+          // The mask's canvas samples a pattern's canvas with the smoothing it set for the mask (B 10240), so an
+          // upscaled mask reads a cell or mesh layer nearest.
+          draw(boxStrips, filter === Filter.Linear ? d : { ...d, filter: d.filter & Filter.Repeat }, layerComp)
         }
       }
       if (refused) {
@@ -1264,12 +1301,19 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       }
     }
 
+    // Where each form inside a glyph procedure ends, and the pattern base in force before it.
+    const formEnds: number[] = []
+    const formBases: Readonly<Mat6>[] = []
     let row = first
     while (row < last) {
       while (groupEnds.length > 0 && row >= groupEnds.at(-1)!) {
         groupEnds.pop()
         groupProducts.pop()
         groupAlpha = groupProducts.at(-1) ?? 1
+      }
+      while (formEnds.length > 0 && row >= formEnds.at(-1)!) {
+        formEnds.pop()
+        paintBase = formBases.pop()!
       }
       rows += 1
       const k = kind[row]!
@@ -1301,6 +1345,14 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       }
       // Forms, annotations and shown optional content are walked into: their clips are in their children's chains.
       if (isContainer(k)) {
+        // A form sets the pattern base to the CTM it began under (B 11587-11591), which the scene has already folded
+        // into its patterns' matrices; inside a glyph procedure that CTM is in the procedure's space, so its patterns
+        // map to frame px through the glyph's transform and no longer through the showing text's base.
+        if (k === Kind.Form && use !== null) {
+          formEnds.push(end[row]!)
+          formBases.push(paintBase)
+          paintBase = transform
+        }
         row += 1
         continue
       }

@@ -11,7 +11,8 @@ import { composeList, mipChain, patternTexture, type Texture } from './compose.t
 import { premulRgba8 } from './encode.ts'
 import { GlyphStore, glyphSlots, packGlyphs } from './glyphs.ts'
 import { boxPainter, missingPlacement } from './missing.ts'
-import { COMMAND_WORDS, Filter, INSTANCE_WORDS, NotDrawn, PAINT_TEXEL_MASK, type GlyphPainter } from './protocol.ts'
+import { Comp, COMMAND_WORDS, commandsError, Filter, GRADIENT_TEXELS, INSTANCE_WORDS, LAYER_FACTOR, LAYER_SLOT, MAX_PASSES, MESH_WORDS,
+  Mode, NO_SLOT, NotDrawn, Op, PAINT_TEXEL_MASK, PAINT_TYPE_SHIFT, PaintType, type DrawList, type GlyphPainter } from './protocol.ts'
 import { runRegion } from './region.ts'
 import { textureSize } from './sampling.ts'
 import type { StrokeParams } from './stroke.ts'
@@ -68,7 +69,8 @@ function rgb(pixels: Uint8Array, width: number, x: number, y: number): number[] 
 const WHITE = [255, 255, 255]
 
 /** A 100 x 100 page whose viewport flips y, as pdf.js's does. */
-function synthetic(ops: [number, unknown][], images: Record<string, [number, number]> = {}): PageScene {
+function synthetic(ops: [number, unknown][], images: Record<string, [number, number]> = {},
+  shadings: Record<string, unknown[]> = {}): PageScene {
   const input: PageInput = {
     page: 0,
     stamp: 'stamp',
@@ -78,7 +80,7 @@ function synthetic(ops: [number, unknown][], images: Record<string, [number, num
     font: () => null,
     glyphBounds: () => [0, 0, 0.5, 0.7],
     image: (id) => images[id] ? { width: images[id][0], height: images[id][1], interpolate: false } : null,
-    shading: () => null,
+    shading: (id) => shadings[id] ?? null,
   }
   return adaptPage(input).finish().scene
 }
@@ -92,15 +94,55 @@ function image(cm: Mat6): [number, unknown][] {
   return [[OPS.save, null], [OPS.transform, cm], [OPS.paintImageXObject, ['img', 0, 0]], [OPS.restore, null]]
 }
 
-function group(ops: [number, unknown][]): [number, unknown][] {
-  const g = { matrix: null, bbox: null, smask: null, isolated: false, knockout: false, needsIsolation: false }
+function group(ops: [number, unknown][], flags: { isolated?: boolean; knockout?: boolean; needsIsolation?: boolean;
+  hasSoftMask?: boolean } = {}): [number, unknown][] {
+  const g = { matrix: null, bbox: null, smask: null, isolated: false, knockout: false, needsIsolation: false, ...flags }
   return [[OPS.beginGroup, [g]], ...ops, [OPS.endGroup, [g]]]
+}
+
+/** A soft mask group holding `ops`, then the `SMask` that puts it in force. */
+function softMask(subtype: 'Alpha' | 'Luminosity', ops: [number, unknown][], backdrop: string | null = null,
+  transferMap: Uint8Array | null = null): [number, unknown][] {
+  const g = { matrix: null, bbox: null, smask: { subtype, backdrop, transferMap }, isolated: true, knockout: false,
+    needsIsolation: true }
+  return [[OPS.beginGroup, [g]], ...ops, [OPS.endGroup, [g]], [OPS.setGState, [[['SMask', true]]]]]
+}
+
+/** Under optional content 0. */
+function optional(ops: [number, unknown][]): [number, unknown][] {
+  return [[OPS.beginMarkedContentProps, ['OC', { id: 'oc' }]], ...ops, [OPS.endMarkedContent, null]]
+}
+
+/** The list's commands, COMMAND_WORDS words each. */
+function commandWords(list: DrawList): number[][] {
+  return Array.from({ length: list.commands.length / COMMAND_WORDS },
+    (_, i) => Array.from(list.commands.subarray(COMMAND_WORDS * i, COMMAND_WORDS * i + COMMAND_WORDS)))
+}
+
+/** The Draws into `frame` (NO_SLOT, or LAYER_SLOT + a layer), over all its passes. */
+function drawsIn(list: DrawList, frame: number): number[][] {
+  let current = -1
+  const draws: number[][] = []
+  for (const command of commandWords(list)) {
+    if (command[0] === Op.Frame) {
+      current = command[1]!
+    } else if (command[0] === Op.Draw && current === frame) {
+      draws.push(command)
+    }
+  }
+  return draws
+}
+
+/** The instances' word `word` (3 the payload, 4 the paint, 5 the comp) over the Draw `command`. */
+function instanceWords(list: DrawList, command: readonly number[], word: number): number[] {
+  return Array.from({ length: command[2]! }, (_, n) => list.instances[INSTANCE_WORDS * (command[1]! + n) + word]!)
 }
 
 const HALF = [OPS.setGState, [[['ca', 0.5]]]] as [number, unknown]
 
-function draw(scene: PageScene, width: number, height: number, transform: Mat6 = [1, 0, 0, 1, 0, 0], dpr = 1) {
-  return runRegion({ scene, ocVisible: new Uint8Array(0), inlineSizes: new Uint32Array(0), slots: new Int32Array(0) },
+function draw(scene: PageScene, width: number, height: number, transform: Mat6 = [1, 0, 0, 1, 0, 0], dpr = 1,
+  ocVisible = new Uint8Array(0)) {
+  return runRegion({ scene, ocVisible, inlineSizes: new Uint32Array(0), slots: new Int32Array(0) },
     new GlyphStore(), boxPainter, { width, height, transform, dpr })
 }
 
@@ -111,8 +153,8 @@ function payloads(instances: Uint32Array): number[] {
 
 describe('runRegion on the stored fixture pages', () => {
   it('draws each page whole and as four quadrant targets with the same pixels, but at a rounding tie', () => {
-    // The two pages with such a tie; every other page agrees exactly, as in stage 4.
-    const ties = new Set(['text.p0', 'glyphs.p0'])
+    // The pages with such a tie; every other page agrees exactly, as in stage 4.
+    const ties = new Set(['text.p0', 'glyphs.p0', 'shadings.p8'])
     for (const p of PAGES) {
       const whole = picture(p)
       // Splits on the 4 px tile grid, so each quadrant's strips are cut where the whole page's are.
@@ -123,7 +165,8 @@ describe('runRegion on the stored fixture pages', () => {
         const part = picture(p, x0, y0, w, h)
         // Lines are kept as f32 in target px, so a point the target moves rounds differently, and an edge pixel whose
         // coverage sits on a byte boundary can come out one level apart: glyph outlines have such edges (text.p0 has 3
-        // pixels, glyphs.p0 1). A glyph or a row culled when it should not be loses whole levels.
+        // pixels, glyphs.p0 1), and so does a radial gradient's parameter, read at a px the target moves (shadings.p8
+        // has 1). A glyph or a row culled when it should not be loses whole levels.
         let differing = 0
         let largest = 0
         for (let y = 0; y < h; y += 1) {
@@ -148,38 +191,15 @@ describe('runRegion on the stored fixture pages', () => {
     }
   })
 
-  it('records what it does not draw, per page', () => {
-    const { Shading, Tiling, Blend, SoftMask, GroupLayer, Transfer } = NotDrawn
-    const each = (rows: number[], reason: number) => rows.flatMap((row) => [row, reason])
-    // The text pages draw all their text; glyphs.p0 draws all but its translucent group around two glyphs.
-    const expected: Record<string, number[]> = {
-      'groups.p0': [0, GroupLayer, 4, GroupLayer],
-      'groups.p1': [2, Blend],
-      'groups.p2': [4, SoftMask, 8, SoftMask, 13, SoftMask],
-      'groups.p3': [1, GroupLayer],
-      'groups.p4': each([2, 5, 8, 11, 14, 17, 20, 23, 26, 29, 32, 35, 38, 41, 44], Blend),
-      'groups.p5': [4, SoftMask, 5, SoftMask, 6, SoftMask],
-      'groups.p6': [0, Transfer, 1, Transfer, 2, Transfer],
-      'groups.p7': [9, SoftMask],
-      'groups.p8': [2, GroupLayer, 9, SoftMask],
-      'groups.p9': each([1, 2, 3, 4, 5, 6], Blend),
-      'groups.p10': each([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16], Blend),
-      'groups.p11': [1, GroupLayer],
-      'groups.p12': [1, GroupLayer],
-      'shadings.p0': [0, Shading, 1, Shading],
-      'shadings.p1': [0, Shading, 1, Shading],
-      'shadings.p2': [0, Shading, 1, Shading],
-      'shadings.p3': [0, Tiling, 1, Tiling],
-      'shadings.p4': [1, Shading, 2, Tiling],
-      'shadings.p5': [4, SoftMask, 5, SoftMask],
-      'shadings.p6': [0, Tiling],
-      'shadings.p7': [0, Shading, 1, Tiling],
-      'shadings.p8': [0, Shading, 1, Shading, 2, Shading],
-      'shadings.p9': [0, Shading],
-      'glyphs.p0': [4, GroupLayer],
-    }
+  it('gives every page a valid list that draws everything, at its base scale and at twice it', () => {
     for (const p of PAGES) {
-      expect(Array.from(picture(p).notDrawn), p.name).toEqual(expected[p.name] ?? [])
+      for (const scale of [2, 4]) {
+        const { list, notDrawn } = runRegion({ scene: p.scene, ocVisible: p.ocVisible, inlineSizes: p.inlineSizes, slots: p.slots },
+          p.store, boxPainter, { width: Math.ceil(p.scene.view.width * scale), height: Math.ceil(p.scene.view.height * scale),
+            transform: [scale, 0, 0, scale, 0, 0], dpr: 2 })
+        expect(commandsError(list), `${p.name} at ${scale}`).toBeNull()
+        expect(Array.from(notDrawn), `${p.name} at ${scale}`).toEqual([])
+      }
     }
   })
 
@@ -208,10 +228,16 @@ describe('runRegion on the stored fixture pages', () => {
     const none = picture(p, 0, 0, undefined, undefined, { ...p.scene, obj: { ...p.scene.obj, flags: flags.map((f) => f & ~Flag.Active) } })
     expect(none.list.instances.length).toBe(0)
 
-    // groups p2 is soft masks only: their content never reaches the page.
+    // groups p2's masks are gray and its masked fills red, blue and green: a mask's own content, drawn into its mask
+    // layer only, would leave gray on the page. Every Draw into the target is masked.
     const masks = picture(fixturePage('groups.p2'))
-    expect(masks.list.instances.length).toBe(0)
-    expect(masks.pixels.every((value) => value === 255)).toBe(true)
+    for (let i = 0; i < masks.pixels.length; i += 4) {
+      const [r, g, b] = masks.pixels.subarray(i, i + 3)
+      expect(r === g && g === b && r !== 255, `gray at ${i / 4}`).toBe(false)
+    }
+    const target = drawsIn(masks.list, NO_SLOT)
+    expect(target.length).toBeGreaterThan(0)
+    expect(target.every((command) => command[5] !== NO_SLOT)).toBe(true)
   })
 
   it('fits a /Rotate 90 page to its own view', () => {
@@ -278,10 +304,14 @@ describe('runRegion groups', () => {
     expect(payloads(deep.list.instances).at(-1)).toBe(premulRgba8(0, 0.5))
   })
 
-  it('records a translucent group holding two paints as a layer and draws none of it', () => {
+  it('draws a translucent group holding two paints into a layer composited once, so their overlap is no darker', () => {
     const two = draw(synthetic([HALF, ...group([fillRect(10, 10, 30, 30), fillRect(20, 20, 40, 40)])]), 100, 100)
-    expect(Array.from(two.notDrawn)).toEqual([0, NotDrawn.GroupLayer])
-    expect(two.list.instances.length).toBe(0)
+    expect([two.notDrawn.length, two.stats.layers, two.stats.passes]).toEqual([0, 1, 2])
+    const pixels = composeList(two.list, [])
+    // Device y is 100 - y: the overlap is at (25, 75), the first square alone at (15, 85).
+    expect(rgb(pixels, 100, 25, 75)).toEqual(rgb(pixels, 100, 15, 85))
+    expect(rgb(pixels, 100, 15, 85)[0]).toBeGreaterThan(110)
+    expect(rgb(pixels, 100, 15, 85)[0]).toBeLessThan(145)
   })
 })
 
@@ -578,15 +608,19 @@ describe('runRegion text', () => {
     expect(new Set(payloads(page.list.instances))).toEqual(new Set([premulRgba8(RED, 0.5)]))
   })
 
-  it('records a pattern paint once per run, whatever its glyph count, and draws none of it', () => {
-    let row = -1
+  it('fills each glyph of a run with a shading pattern in the pattern’s own space', () => {
+    // Red at x 0 to blue at x 100: the first glyph (x 10-30) is mostly red, the last (x 70-90) mostly blue.
     const page = render(built((b) => {
-      row = textRow(b, b.font(fontRecord('outline', 'f')), [{ x: 10, y: 50 }, { x: 40, y: 50 }, { x: 70, y: 50 }], [20, 0, 0, -20, 0, 0],
-        { flags: Flag.Fill, clip: -1, fill: b.pattern(1, 0, b.xform(IDENTITY)) })
+      const shading = b.shading(['RadialAxial', 'axial', null, [[0, '#ff0000'], [1, '#0000ff']], [0, 0], [100, 0], null, null])
+      textRow(b, b.font(fontRecord('outline', 'f')), [{ x: 10, y: 50 }, { x: 40, y: 50 }, { x: 70, y: 50 }], [20, 0, 0, -20, 0, 0],
+        { flags: Flag.Fill, clip: -1, fill: b.pattern(1, shading, b.xform(IDENTITY)) })
     }))
-    expect(Array.from(page.notDrawn)).toEqual([row, NotDrawn.Shading])
-    expect(page.list.instances.length).toBe(0)
-    expect(page.stats.glyphs).toBe(0)
+    expect(page.notDrawn.length).toBe(0)
+    const [r0, , b0] = page.at(15, 40)
+    const [r1, , b1] = page.at(85, 40)
+    expect(r0! > b0! && b1! > r1!).toBe(true)
+    expect(page.at(35, 40)).toEqual(WHITE)
+    expect(page.stats.glyphs).toBe(3)
   })
 
   it('draws a translucent group around one glyph’s fill in place, and around more paints as a layer', () => {
@@ -599,11 +633,15 @@ describe('runRegion text', () => {
     const one = grouped([{ x: 20, y: 70 }], Flag.Fill)
     expect(one.notDrawn.length).toBe(0)
     expect(new Set(payloads(one.list.instances))).toEqual(new Set([premulRgba8(BLACK, 0.5)]))
-    // Two glyphs overlap where a layer would draw them once: drawn in place they would darken there.
-    for (const [glyphs, flags] of [[[{ x: 20, y: 70 }, { x: 40, y: 70 }], Flag.Fill], [[{ x: 20, y: 70 }], Flag.Fill | Flag.Stroke]] as const) {
+    // Two glyphs overlap at x 40-60, and a fill and its stroke at x 18-22: a layer composites the overlap once, at
+    // the gray of the rest.
+    for (const [glyphs, flags, overlap] of [[[{ x: 20, y: 70 }, { x: 40, y: 70 }], Flag.Fill, 50],
+      [[{ x: 20, y: 70 }], Flag.Fill | Flag.Stroke, 21]] as const) {
       const layer = grouped([...glyphs], flags)
-      expect(Array.from(layer.notDrawn)).toEqual([0, NotDrawn.GroupLayer])
-      expect(layer.list.instances.length).toBe(0)
+      expect([layer.notDrawn.length, layer.stats.layers]).toEqual([0, 1])
+      expect(layer.at(overlap, 50)).toEqual(layer.at(30, 50))
+      expect(layer.at(30, 50)[0]).toBeGreaterThan(110)
+      expect(layer.at(30, 50)[0]).toBeLessThan(145)
     }
   })
 
@@ -906,7 +944,7 @@ describe('runRegion Type 3 glyphs', () => {
     expect(new Set(payloads(page.list.instances))).toEqual(new Set([premulRgba8(BLUE, 0.4)]))
   })
 
-  it('draws a group in a glyph shown at ca 0.5 as pdf.js’s layer: one paint at 0.5 once, two paints not at all', () => {
+  it('draws a group in a glyph shown at ca 0.5 as pdf.js’s layer: one paint at 0.5, two at ca 1 in a layer at 0.5', () => {
     // Neither the group nor what it holds sets an alpha. pdf.js's globalAlpha is the text's 0.5, so it makes a layer,
     // starts it at ca 1 CA 1 and composites it at 0.5; at ca 1 it draws the group in place, at the text's CA.
     const grouped = (ca: number, content: (b: SceneBuilder) => void) => render(type3Page((b) => show(b, ['g'],
@@ -929,8 +967,14 @@ describe('runRegion Type 3 glyphs', () => {
       square([100, 100, 600, 600])(b)
       square([400, 400, 900, 900])(b)
     })
-    expect(Array.from(two.notDrawn)).toEqual([0, NotDrawn.GroupLayer])
-    expect(two.list.instances.length).toBe(0)
+    // Inside the layer the procedure's unset alpha is the content's reset ca 1, not the text's 0.5 (B 11714): the
+    // overlap at (35, 45) and one square alone at (26, 54) are both red at 0.5 once.
+    expect(two.notDrawn.length).toBe(0)
+    expect(new Set(payloads(two.list.instances))).toContain(premulRgba8(RED, 1))
+    expect(two.at(35, 45)).toEqual(two.at(26, 54))
+    const [, green] = two.at(26, 54)
+    expect(green).toBeGreaterThan(120)
+    expect(green).toBeLessThan(135)
   })
 
   it('cuts a glyph’s own clip by the clip its text is shown under', () => {
@@ -941,6 +985,39 @@ describe('runRegion Type 3 glyphs', () => {
     expect(page.at(28, 45)).toEqual([255, 0, 0])
     expect(page.at(40, 45)).toEqual(WHITE)
     expect(page.at(28, 53)).toEqual(WHITE)
+  })
+
+  it('maps a pattern set inside a form in a procedure through the glyph, the form’s CTM being its base', () => {
+    // pdf.js's paintFormXObjectBegin sets baseTransform (B 11587-11591): red at glyph x 100 to blue at 800 spans the
+    // glyph (page x 23-44), not page x 100-800, where the whole glyph would be red.
+    const page = render(type3Page((b) => show(b, ['p']), {
+      p: (b) => {
+        const form = b.open(Kind.Form, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY) })
+        const shading = b.shading(['RadialAxial', 'axial', null, [[0, '#ff0000'], [1, '#0000ff']], [100, 0], [800, 0], null, null])
+        rectRow(b, [100, 100, 800, 800], { fill: b.pattern(1, shading, b.xform(IDENTITY)), comp: alphas(b, 1, 1, 3) })
+        b.close(form)
+      },
+    }))
+    expect(page.notDrawn.length).toBe(0)
+    const [r0, , b0] = page.at(24, 46)
+    const [r1, , b1] = page.at(43, 46)
+    expect(r0! > 200 && b0! < 55).toBe(true)
+    expect(r1! < 55 && b1! > 200).toBe(true)
+  })
+
+  it('fills a procedure’s unclipped sh, whose box is the whole plane, to the clip its text is shown under', () => {
+    // The plane through the glyph's matrix is NaN on each axis (infinity times its zero shear): the frame's edges.
+    const page = render(type3Page((b) => show(b, ['h'], { clip: rectClip(b, -1, [10, 10, 50, 50]) }), {
+      h: (b) => {
+        const shading = b.shading(['RadialAxial', 'axial', null, [[0, '#00ff00'], [1, '#00ff00']], [0, 0], [1000, 0], null, null])
+        const row = b.leaf(Kind.Shading, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 1, 1, 3),
+          d0: shading, d1: 0 })
+        b.setBox(row, [-Infinity, -Infinity, Infinity, Infinity])
+      },
+    }))
+    expect(page.notDrawn.length).toBe(0)
+    expect(page.at(30, 30)).toEqual([0, 255, 0])
+    expect(page.at(5, 30)).toEqual(WHITE)
   })
 
   it('draws a glyph that shows an outline run and a nested Type 3 run, both in the outer text’s colour', () => {
@@ -973,15 +1050,25 @@ describe('runRegion Type 3 glyphs', () => {
   })
 
   it('records what a glyph does not draw against the page’s Text row, once per glyph drawn', () => {
+    // Two nested non-isolated knockout groups over the whole target: each takes a backdrop copy and a layer, 4 × 100 ×
+    // 100 bytes each. The first glyph's inner layer passes the bound, and the second glyph's outer backdrop does.
     let row = -1
     const page = render(type3Page((b) => {
       rectRow(b, [0, 0, 10, 10])
       row = show(b, ['e', 'e'])
     }, {
-      e: (b) => b.setBox(b.leaf(Kind.Shading, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), d0: 0 }), [0, 0, 1000, 1000]),
+      e: (b) => {
+        const outer = b.open(Kind.Group, 0, { flags: Flag.Knockout, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 1, 1, 3) })
+        const inner = b.open(Kind.Group, 0, { flags: Flag.Knockout, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 1, 1, 3) })
+        rectRow(b, [100, 100, 800, 800], { fill: -1, comp: alphas(b, 1, 1, 3) })
+        b.close(inner)
+        b.setBox(inner, [-1e5, -1e5, 1e5, 1e5])
+        b.close(outer)
+        b.setBox(outer, [-1e5, -1e5, 1e5, 1e5])
+      },
     }))
     expect(row).toBe(1)
-    expect(Array.from(page.notDrawn)).toEqual([1, NotDrawn.Shading, 1, NotDrawn.Shading])
+    expect(Array.from(page.notDrawn)).toEqual([1, NotDrawn.GroupLayer, 1, NotDrawn.GroupLayer])
   })
 
   it('draws the run’s other glyphs past a glyph with no procedure', () => {
@@ -990,5 +1077,311 @@ describe('runRegion Type 3 glyphs', () => {
     expect(page.at(63, 46)).toEqual([255, 0, 0])
     expect(page.at(33, 46)).toEqual(WHITE)
     expect(page.stats.glyphs).toBe(1)
+  })
+})
+
+describe('runRegion compositing', () => {
+  const TWO = [fillRect(10, 10, 30, 30), fillRect(20, 20, 40, 40)]
+  const INVERT = Uint8Array.from({ length: 256 }, (_, i) => 255 - i)
+
+  it('draws a group in place, skips it, folds its one paint in, or gives it a layer, by pdf.js’s rules', () => {
+    const run = (ops: [number, unknown][]) => draw(synthetic(ops), 100, 100)
+    const shape = (r: ReturnType<typeof run>) => [r.stats.layers, r.stats.passes, r.notDrawn.length]
+    // In place: nothing to isolate; a non-isolated group with no soft mask; pdf.js's replaceBackdrop, a non-isolated
+    // group with a soft mask inside and no transfer.
+    for (const flags of [{}, { needsIsolation: true }, { needsIsolation: true, hasSoftMask: true }]) {
+      expect(shape(run(group(TWO, flags))), JSON.stringify(flags)).toEqual([0, 1, 0])
+    }
+    // With a transfer in force, only the soft mask inside it decides; an isolated group that needs isolation is a layer.
+    const tr: [number, unknown] = [OPS.setGState, [[['TR', [INVERT]]]]]
+    expect(shape(run([tr, ...group(TWO, { needsIsolation: true })]))).toEqual([0, 1, 0])
+    expect(shape(run([tr, ...group(TWO, { needsIsolation: true, hasSoftMask: true })]))).toEqual([1, 2, 0])
+    expect(shape(run(group(TWO, { needsIsolation: true, isolated: true, hasSoftMask: true })))).toEqual([1, 2, 0])
+    // At alpha 0 nothing composites.
+    const zero = run([[OPS.setGState, [[['ca', 0]]]], ...group(TWO)])
+    expect([zero.stats.layers, zero.list.instances.length]).toEqual([0, 0])
+    // One paint at the product of the alphas, and two in a layer.
+    const one = run([HALF, ...group([fillRect(10, 10, 30, 30)])])
+    expect([...shape(one), ...new Set(payloads(one.list.instances))]).toEqual([0, 1, 0, premulRgba8(0, 0.5)])
+    const layer = run([HALF, ...group(TWO)])
+    expect(shape(layer)).toEqual([1, 2, 0])
+    // The composite reads layer 0 over the group's box, at alpha 0.5.
+    const [composite] = drawsIn(layer.list, NO_SLOT)
+    expect(composite![3]).toBe(LAYER_SLOT)
+    const texel = instanceWords(layer.list, composite!, 4)[0]! & PAINT_TEXEL_MASK
+    expect(layer.list.paints[4 * texel + 6]).toBe(128)
+  })
+
+  it('starts a non-isolated group under a soft mask with a copy of its backdrop, and an isolated one clear', () => {
+    const copies = (isolated: boolean) => {
+      const { list } = draw(synthetic([...softMask('Alpha', [fillRect(0, 0, 100, 100)]),
+        ...group(TWO, { needsIsolation: true, isolated })]), 100, 100)
+      return commandWords(list).filter((command) => command[0] === Op.Copy)
+    }
+    // Layer 0 is the mask, drawn first; layer 1 the group, over its box x 10-40, device y 60-90.
+    expect(copies(false)).toEqual([[Op.Copy, NO_SLOT, LAYER_SLOT + 1, 10, 60, 30, 30, 0]])
+    expect(copies(true)).toEqual([])
+  })
+
+  it('draws each knockout element as Erase, then Restore when not isolated, then itself, over the same instances', () => {
+    for (const isolated of [false, true]) {
+      const { list, notDrawn } = draw(synthetic(group(TWO, { knockout: true, isolated })), 100, 100)
+      expect(notDrawn.length).toBe(0)
+      // A non-isolated group's backdrop is layer 0 and its own layer 1.
+      const draws = drawsIn(list, LAYER_SLOT + (isolated ? 0 : 1))
+      const element = isolated ? [Mode.Erase, Mode.SourceOver] : [Mode.Erase, Mode.Restore, Mode.SourceOver]
+      expect(draws.map((command) => command[6]), `isolated ${isolated}`).toEqual([...element, ...element])
+      for (let e = 0; e < 2; e += 1) {
+        const own = draws.slice(e * element.length, (e + 1) * element.length)
+        expect(new Set(own.map((command) => `${command[1]} ${command[2]}`)).size).toBe(1)
+      }
+      expect(draws.filter((command) => command[6] === Mode.Restore).map((command) => command[7]))
+        .toEqual(isolated ? [] : [LAYER_SLOT, LAYER_SLOT])
+    }
+  })
+
+  it('draws one mask layer per soft mask and frame, which its uses share', () => {
+    // Two fills share a comp; an image under a transfer has a comp of its own, over the same mask layer.
+    const { list, stats } = draw(synthetic([...softMask('Alpha', [fillRect(0, 0, 50, 100)]), fillRect(10, 10, 30, 30),
+      fillRect(60, 60, 80, 80), [OPS.setGState, [[['TR', [INVERT]]]]], ...image([20, 0, 0, 20, 10, 10])], { img: [10, 10] }),
+    100, 100)
+    expect(stats.layers).toBe(1)
+    const draws = drawsIn(list, NO_SLOT)
+    expect(draws.map((command) => command[5])).toEqual(draws.map(() => LAYER_SLOT))
+    expect(new Set(draws.flatMap((command) => instanceWords(list, command, 5))).size).toBe(2)
+    // The mask covers x 0-50: the first square is drawn, the second masked out.
+    const pixels = composeList(list, [])
+    expect(rgb(pixels, 100, 20, 80)).toEqual([0, 0, 0])
+    expect(rgb(pixels, 100, 70, 30)).toEqual(WHITE)
+  })
+
+  it('takes a soft mask defined under hidden optional content as no mask, and draws nothing of a hidden group', () => {
+    const hidden = Uint8Array.of(0)
+    const [begin, ...rest] = softMask('Alpha', [fillRect(0, 0, 50, 100)])
+    const unmasked = draw(synthetic([...optional([begin!, ...rest.slice(0, -1)]), rest.at(-1)!, fillRect(60, 60, 80, 80)]), 100, 100,
+      [...IDENTITY], 1, hidden)
+    expect([unmasked.stats.layers, unmasked.notDrawn.length]).toEqual([0, 0])
+    expect(drawsIn(unmasked.list, NO_SLOT).map((command) => command[5])).toEqual([NO_SLOT])
+    expect(rgb(composeList(unmasked.list, []), 100, 70, 30)).toEqual([0, 0, 0])
+    const group6 = draw(synthetic(optional([HALF, ...group(TWO)])), 100, 100, [...IDENTITY], 1, hidden)
+    expect([group6.stats.layers, group6.list.instances.length, group6.notDrawn.length]).toEqual([0, 0, 0])
+  })
+
+  it('reads a luminosity mask’s backdrop colour through its TR’s R map outside the mask, and gives the table its maps', () => {
+    const { list } = draw(synthetic([...softMask('Luminosity', [fillRect(0, 0, 50, 100)], '#336699', INVERT),
+      fillRect(10, 10, 30, 30)]), 100, 100)
+    // The mask layer's own instances come first in the list.
+    const texel = instanceWords(list, drawsIn(list, NO_SLOT)[0]!, 5)[0]! - 1
+    const word = list.paints[4 * texel]!
+    expect(word & 0xff).toBe(Comp.LuminosityMask)
+    // round(0.3 · 0x33 + 0.59 · 0x66 + 0.11 · 0x99) = 92, through the map: 163.
+    expect((word >>> 8) & 0xff).toBe(163)
+    const table = list.paints[4 * texel + 6]! - 1
+    expect(Array.from({ length: 256 }, (_, i) => list.paints[4 * table + i]! & 0xff)).toEqual(Array.from(INVERT))
+  })
+
+  it('maps a solid colour by its transfer in the worker, and gives an image’s comp the table', () => {
+    const halve = Uint8Array.from({ length: 256 }, (_, i) => i >> 1)
+    const tr: [number, unknown] = [OPS.setGState, [[['TR', [halve]]]]]
+    const solid = draw(synthetic([tr, [OPS.setFillRGBColor, ['#ff8040']], fillRect(10, 10, 30, 30)]), 100, 100)
+    expect(new Set(payloads(solid.list.instances))).toEqual(new Set([premulRgba8(0x7f4020, 1)]))
+    expect(new Set(instanceWords(solid.list, drawsIn(solid.list, NO_SLOT)[0]!, 5))).toEqual(new Set([0]))
+    const picture = draw(synthetic([tr, ...image([20, 0, 0, 20, 10, 30])], { img: [10, 10] }), 100, 100)
+    const comp = picture.list.instances[5]!
+    expect(comp).toBeGreaterThan(0)
+    const table = picture.list.paints[4 * (comp - 1) + 5]! - 1
+    expect(table).toBeGreaterThanOrEqual(0)
+    expect(Array.from({ length: 256 }, (_, i) => picture.list.paints[4 * table + i]! & 0xff)).toEqual(Array.from(halve))
+  })
+
+  it('draws an image mask filled with a pattern through a mask layer, as one Draw with an alpha-mask comp', () => {
+    const ops: [number, unknown][] = [[OPS.setFillColorN, ['Shading', 'sh', null]], [OPS.save, null],
+      [OPS.transform, [20, 0, 0, 20, 10, 30]], [OPS.paintImageMaskXObject, [{ data: 'img', width: 10, height: 10 }]],
+      [OPS.restore, null]]
+    const { list, notDrawn, stats } = draw(synthetic(ops, { img: [10, 10] },
+      { sh: ['RadialAxial', 'axial', null, [[0, '#ff0000'], [1, '#0000ff']], [0, 0], [100, 0], null, null] }), 100, 100)
+    expect([notDrawn.length, stats.layers]).toEqual([0, 1])
+    const mask = drawsIn(list, LAYER_SLOT)
+    expect(mask.map((command) => instanceWords(list, command, 4)[0]! >>> PAINT_TYPE_SHIFT)).toEqual([PaintType.Mask])
+    const target = drawsIn(list, NO_SLOT)
+    expect(target.map((command) => command[5])).toEqual([LAYER_SLOT])
+    const comp = instanceWords(list, target[0]!, 5)[0]!
+    expect(list.paints[4 * (comp - 1)]! & Comp.AlphaMask).toBe(Comp.AlphaMask)
+  })
+
+  it('draws a blended run in mode 2 as all its fills, then all its strokes, and a Normal one glyph by glyph', () => {
+    const run = (blend: number) => render(built((b) => {
+      textRow(b, b.font(fontRecord('outline', 'f')), [10, 26, 42, 58, 74].map((x) => ({ x, y: 60 })), [12, 0, 0, -12, 0, 0],
+        { flags: Flag.Fill | Flag.Stroke, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.1),
+          comp: b.comp({ blend, fillAlpha: 1, strokeAlpha: 1, mask: -1, transfer: -1 }) })
+    }))
+    /** How many runs of one payload the instances make. */
+    const runs = (instances: Uint32Array) => payloads(instances).filter((word, n, all) => n === 0 || word !== all[n - 1]).length
+    const blended = run(1)
+    expect(drawsIn(blended.list, NO_SLOT).map((command) => command[6])).toEqual([1, 1])
+    expect(runs(blended.list.instances)).toBe(2)
+    expect(runs(run(0).list.instances)).toBe(10)
+  })
+})
+
+describe('runRegion paints', () => {
+  const RED_TO_BLUE = [[0, '#ff0000'], [1, '#0000ff']]
+  const shaded = (ir: unknown[], ops: [number, unknown][]) =>
+    draw(synthetic([[OPS.setFillColorN, ['Shading', 'sh', null]], ...ops], {}, { sh: ir }), 100, 100)
+  const shFill = (ir: unknown[]) => draw(synthetic([[OPS.shadingFill, ['sh']]], {}, { sh: ir }), 100, 100)
+
+  it('draws a radial whose circles do not contain each other as two gradients, the reversed one first', () => {
+    const { list, notDrawn } = shFill(['RadialAxial', 'radial', null, RED_TO_BLUE, [30, 50], [70, 50], 10, 20])
+    expect(notDrawn.length).toBe(0)
+    // The two paints differ in no Draw word, so they join one Draw: their order is the instances'.
+    const paints = [...new Set(drawsIn(list, NO_SLOT).flatMap((command) => instanceWords(list, command, 4)))]
+    expect(paints.map((word) => word >>> PAINT_TYPE_SHIFT)).toEqual([PaintType.RadialGradient, PaintType.RadialGradient])
+    const firstStop = (word: number) => list.paints[4 * ((word & PAINT_TEXEL_MASK) + GRADIENT_TEXELS) + 1]
+    // rgba8 with r low: the reversed gradient starts at blue.
+    expect(paints.map(firstStop)).toEqual([0xffff0000, 0xff0000ff])
+  })
+
+  it('cuts by the BBox for sh and on pdf.js’s raster path, and not on its origin-based path', () => {
+    const at = (r: ReturnType<typeof shFill>, x: number) => rgb(composeList(r.list, []), 100, x, 50)
+    const box = [0, 0, 50, 100]
+    expect(at(shFill(['RadialAxial', 'axial', box, RED_TO_BLUE, [0, 0], [100, 0], null, null]), 75)).toEqual(WHITE)
+    const fill = (p0: [number, number]) => shaded(['RadialAxial', 'axial', box, RED_TO_BLUE, p0, [100, 0], null, null],
+      [fillRect(0, 0, 100, 100)])
+    expect(at(fill([10, 0]), 75)).toEqual(WHITE)
+    expect(at(fill([10, 0]), 25)).not.toEqual(WHITE)
+    expect(at(fill([0, 0]), 75)).not.toEqual(WHITE)
+  })
+
+  it('cuts a gradient stroke on the raster path by pdf.js’s stroke box: the larger scale pads x, the smaller y', () => {
+    // A vertical line at x 20 from y 40 to 60, 10 wide, under scale(2, 1): ink at device x 30-50. The box pads the
+    // line's device x 40 by 2 × 5 each way, so it keeps it all; padded by 1 × 5 it would cut x 30-35 and 45-50.
+    const line = new Float32Array([0, 20, 40, 1, 20, 60])
+    const { list } = draw(synthetic([[OPS.transform, [2, 0, 0, 1, 0, 0]], [OPS.setLineWidth, [10]],
+      [OPS.setStrokeColorN, ['Shading', 'sh', null]], [OPS.constructPath, [OPS.stroke, [line], new Float32Array([20, 40, 20, 60])]]],
+    {}, { sh: ['RadialAxial', 'axial', null, RED_TO_BLUE, [10, 0], [100, 0], null, null] }), 100, 100)
+    const pixels = composeList(list, [])
+    expect([32, 48].map((x) => rgb(pixels, 100, x, 50)).some((value) => value.join() === WHITE.join())).toBe(false)
+    expect([28, 52].map((x) => rgb(pixels, 100, x, 50))).toEqual([WHITE, WHITE])
+  })
+
+  it('draws a mesh into a layer over the painted part of its bounds plus 1 px, with a Background only for a fill', () => {
+    const mesh = ['Mesh', 4, Float32Array.of(20, 20, 60, 20, 20, 60), Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255), 3,
+      [20, 20, 60, 60], null, [255, 255, 0]]
+    // Bounds x 20-60, device y 40-80: 40 px each way, plus 1 px all round.
+    const fill = shaded(mesh, [fillRect(0, 0, 100, 100)])
+    expect([Array.from(fill.list.layers), fill.list.mesh.length / MESH_WORDS, fill.notDrawn.length]).toEqual([[42, 42], 9, 0])
+    const sh = shFill(mesh)
+    expect([Array.from(sh.list.layers), sh.list.mesh.length / MESH_WORDS]).toEqual([[42, 42], 3])
+  })
+
+  /** A coloured or uncoloured tiling pattern of one `cell` square (the cell's own ops), `step` apart, under `matrix`. */
+  const tiling = (cell: [number, unknown][], step: number, matrix: Mat6 | null, color: string | null = null) =>
+    [OPS.setFillColorN, ['TilingPattern', color, { fnArray: cell.map(([fn]) => fn), argsArray: cell.map(([, args]) => args) },
+      matrix, [0, 0, step, step], step, step, color === null ? 1 : 2, 1, false]] as [number, unknown]
+  const RED_CELL: [number, unknown][] = [[OPS.setFillRGBColor, ['#ff0000']], fillRect(0, 0, 2, 2)]
+
+  it('sizes a cell layer at ceil(step × the f32 scales of the pattern matrix and the base), and a window when smaller', () => {
+    const layers = (step: number, matrix: Mat6 | null, rect = fillRect(0, 0, 100, 100)) =>
+      Array.from(draw(synthetic([tiling(RED_CELL, step, matrix), rect]), 100, 100).list.layers)
+    expect(layers(10, [0.5, 0, 0, 0.5, 0, 0])).toEqual([5, 5])
+    // 0.1 as an f32 is a little over: ceil(10 × 0.1f) is 2, where the double product rounds up to 1.
+    expect(layers(10, [0.1, 0, 0, 0.1, 0, 0])).toEqual([2, 2])
+    // pdf.js multiplies the matrix's sorted scales into the base's: (1, 0.5) of a quarter-turned scale(1, 0.5), into
+    // (2, 1) of a form's scale(2, 1). The product's own scales would be (1, 1).
+    const form = Array.from(draw(synthetic([[OPS.paintFormXObjectBegin, [[2, 0, 0, 1, 0, 0], null]],
+      tiling(RED_CELL, 10, [0, 1, -0.5, 0, 0, 0]), fillRect(0, 0, 50, 100), [OPS.paintFormXObjectEnd, null]]), 100, 100).list.layers)
+    expect(form).toEqual([20, 5])
+    // A 10 px square against a 60 px period: the window it reaches, with a texel of margin each side.
+    const [w, h] = layers(60, null, fillRect(20, 20, 30, 30))
+    expect(w).toBeGreaterThanOrEqual(10)
+    expect(w).toBeLessThanOrEqual(13)
+    expect(h).toBe(w)
+  })
+
+  it('fills an upscaled image mask from a cell layer read nearest, cut at the mask’s own fractional edge', () => {
+    // A 2 × 2 mask 20.5 px wide at x 10 (y 50-70 on the page): pdf.js's canvas is 21 px, at 10-31, its smoothing is off (10.25 px per texel),
+    // and its source-in fillRect covers x 10-30.5, so column 30 is half red (B 10240-10250).
+    const ops: [number, unknown][] = [tiling([[OPS.setFillRGBColor, ['#ff0000']], fillRect(0, 0, 10, 10)], 10, null),
+      [OPS.save, null], [OPS.transform, [20.5, 0, 0, 20, 10, 30]],
+      [OPS.paintImageMaskXObject, [{ data: 'img', width: 2, height: 2 }]], [OPS.restore, null]]
+    const { list, notDrawn } = draw(synthetic(ops, { img: [2, 2] }), 100, 100)
+    expect(notDrawn.length).toBe(0)
+    expect(drawsIn(list, NO_SLOT).map((command) => command[4])).toEqual([Filter.Repeat])
+    const { width, height } = textureSize(2, 2)
+    const pixels = composeList(list, [[{ width, height, data: new Uint8Array(4 * width * height).fill(255) }]])
+    expect(rgb(pixels, 100, 29, 60)).toEqual([255, 0, 0])
+    const [, g] = rgb(pixels, 100, 30, 60)
+    expect(g).toBeGreaterThan(100)
+    expect(g).toBeLessThan(155)
+    expect(rgb(pixels, 100, 31, 60)).toEqual(WHITE)
+  })
+
+  it('draws an uncoloured cell in its pattern’s colour, a cell layer per fill, and a nested cell before its user', () => {
+    const uncoloured = draw(synthetic([tiling([fillRect(0, 0, 10, 10)], 10, null, '#00ff00'), fillRect(0, 0, 100, 100)]), 100, 100)
+    expect(rgb(composeList(uncoloured.list, []), 100, 5, 95)).toEqual([0, 255, 0])
+    const twice = draw(synthetic([tiling(RED_CELL, 10, null), fillRect(0, 0, 40, 40), fillRect(60, 60, 100, 100)]), 100, 100)
+    expect(twice.stats.layers).toBe(2)
+    const nested = draw(synthetic([tiling([tiling(RED_CELL, 4, null), fillRect(0, 0, 10, 10)], 10, null),
+      fillRect(0, 0, 100, 100)]), 100, 100)
+    const frames = commandWords(nested.list).filter((command) => command[0] === Op.Frame).map((command) => command[1])
+    // The outer cell's layer opens first, as layer 0; the inner one's pass comes before the outer's, which samples it.
+    expect(frames).toEqual([LAYER_SLOT + 1, LAYER_SLOT, NO_SLOT])
+  })
+})
+
+describe('runRegion under the job’s bound', () => {
+  /** A group at ca 0.5 holding two copies of the square (x0, y0)-(x1, y1), so it is drawn into a layer. */
+  const layered = (x0: number, y0: number, x1: number, y1: number, flags = {}) =>
+    group([fillRect(x0, y0, x1, y1), fillRect(x0, y0, x1, y1)], flags)
+  const FULL = layered(0, 0, 100, 100)
+  const lastGroup = (scene: PageScene) => scene.obj.kind.lastIndexOf(Kind.Group)
+
+  it('reduces a later layer that does not fit at full resolution, and records a group that fits at no scale', () => {
+    // 400 bytes, then two full layers of 40 000, against 3 × 40 000: the last full layer fits at 1/2.
+    const reduced = draw(synthetic([HALF, ...layered(0, 0, 10, 10), ...FULL, ...FULL, ...FULL]), 100, 100)
+    expect([Array.from(reduced.list.layers), reduced.stats.reduced, reduced.notDrawn.length])
+      .toEqual([[10, 10, 100, 100, 100, 100, 50, 50], 1, 0])
+    expect(reduced.stats.layerBytes).toBeLessThanOrEqual(LAYER_FACTOR * 4 * 100 * 100)
+    const composite = drawsIn(reduced.list, NO_SLOT).find((command) => command[3] === LAYER_SLOT + 3)!
+    expect(composite[4]).toBe(Filter.Linear)
+    const texel = instanceWords(reduced.list, composite, 4)[0]! & PAINT_TEXEL_MASK
+    const uv = Array.from(new Float32Array(reduced.list.paints.buffer, reduced.list.paints.byteOffset + 16 * texel, 6))
+    expect(uv.map((v) => v + 0)).toEqual([0.5 / 50, 0, 0, 0.5 / 50, 0, 0].map(Math.fround))
+    // Three full layers fill the bound: a fourth fits at no scale and adds no instances.
+    const three = synthetic([HALF, ...FULL, ...FULL, ...FULL])
+    const four = synthetic([HALF, ...FULL, ...FULL, ...FULL, ...FULL])
+    const result = draw(four, 100, 100)
+    expect(Array.from(result.notDrawn)).toEqual([lastGroup(four), NotDrawn.GroupLayer])
+    expect(result.list.instances.length).toBe(draw(three, 100, 100).list.instances.length)
+  })
+
+  it('never reduces a copy-backed layer', () => {
+    // After two full layers and a 100 x 60 one, 16 000 bytes are left: another 100 x 60 group fits at 1/2.
+    const plain = draw(synthetic([HALF, ...FULL, ...FULL, ...layered(0, 0, 100, 60), ...layered(0, 0, 100, 60)]), 100, 100)
+    expect([plain.stats.reduced, plain.notDrawn.length]).toEqual([1, 0])
+    // After two full layers, 40 000 are left: a 100 x 60 knockout group's backdrop copy takes 24 000, and its layer,
+    // which the copy is read against, fits at full resolution or not at all.
+    const scene = synthetic([HALF, ...FULL, ...FULL, ...layered(0, 0, 100, 60, { knockout: true })])
+    expect(Array.from(draw(scene, 100, 100).notDrawn)).toEqual([lastGroup(scene), NotDrawn.GroupLayer])
+  })
+
+  it('records a soft mask that fits at no scale against every row it masks, which draw nothing', () => {
+    const full = [HALF, ...FULL, ...FULL, ...FULL, [OPS.setGState, [[['ca', 1]]]]] as [number, unknown][]
+    const scene = synthetic([...full, ...softMask('Alpha', [fillRect(0, 0, 100, 100)]), fillRect(10, 10, 30, 30),
+      fillRect(60, 60, 80, 80)])
+    const { notDrawn, list } = draw(scene, 100, 100)
+    const paths = [...scene.obj.kind.keys()].filter((row) => scene.obj.kind[row] === Kind.Path).slice(-2)
+    expect(Array.from(notDrawn)).toEqual(paths.flatMap((row) => [row, NotDrawn.SoftMask]))
+    expect(list.instances.length).toBe(draw(synthetic(full), 100, 100).list.instances.length)
+  })
+
+  it('keeps 300 overlapping blends within the pass cap, recording Blend for those past it', () => {
+    const blends = draw(synthetic([[OPS.setGState, [[['BM', 'multiply']]]],
+      ...Array.from({ length: 300 }, () => fillRect(10, 10, 30, 30))]), 100, 100)
+    expect(blends.stats.passes).toBeLessThanOrEqual(MAX_PASSES)
+    expect(commandsError(blends.list)).toBeNull()
+    const reasons = Array.from(blends.notDrawn).filter((_, n) => n % 2 === 1)
+    expect(new Set(reasons)).toEqual(new Set([NotDrawn.Blend]))
+    expect(reasons.length + drawsIn(blends.list, NO_SLOT).length).toBe(300)
   })
 })

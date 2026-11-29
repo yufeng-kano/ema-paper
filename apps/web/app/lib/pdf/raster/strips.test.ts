@@ -45,7 +45,7 @@ function coverage(lines: Lines, width: number, height: number, evenOdd: boolean)
   const stream = new Stream(width, height)
   const added = builder.strips(strips, 0, strips.count, BLACK, 0, 0, width, height)
   if (added !== null) {
-    stream.draw(added.first, added.count, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, added.box, false)
+    stream.draw(added.first, added.count, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, added.box)
   }
   const { commands, layers } = stream.finish()
   const rgba = composeList(builder.finish(commands, layers, width, height), [])

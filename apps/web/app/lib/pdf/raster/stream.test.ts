@@ -29,11 +29,11 @@ function finished(stream: Stream): { commands: number[]; layers: number[] } {
 describe('the command stream', () => {
   it('writes a stage 5 stream: one Frame of the target and the Draws joined as runs were', () => {
     const stream = new Stream(64, 48)
-    stream.draw(0, 2, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
-    stream.draw(2, 3, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
-    stream.draw(5, 1, 0, Filter.Linear, NO_SLOT, 0, NO_SLOT, BOX, false)
-    stream.draw(6, 1, 0, Filter.Linear, NO_SLOT, 0, NO_SLOT, BOX, false)
-    stream.draw(7, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(0, 2, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
+    stream.draw(2, 3, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
+    stream.draw(5, 1, 0, Filter.Linear, NO_SLOT, 0, NO_SLOT, BOX)
+    stream.draw(6, 1, 0, Filter.Linear, NO_SLOT, 0, NO_SLOT, BOX)
+    stream.draw(7, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     expect(finished(stream)).toEqual({ commands: [...frame(T), ...draw(0, 5), ...draw(5, 2, 0, 1), ...draw(7, 1)], layers: [] })
     expect(stream.passes).toBe(1)
     // An empty stream still clears the target.
@@ -42,13 +42,13 @@ describe('the command stream', () => {
 
   it('emits a layer at its close, before the parent’s pending Draws, without flushing the parent at open', () => {
     const stream = new Stream(64, 48)
-    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     expect(stream.open(16, 12, null)).toBe(0)
     expect([stream.frame, stream.width, stream.height]).toEqual([L(0), 16, 12])
-    stream.draw(1, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(1, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     stream.close()
     expect([stream.frame, stream.width, stream.height]).toEqual([T, 64, 48])
-    stream.draw(2, 1, L(0), Filter.Nearest, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(2, 1, L(0), Filter.Nearest, NO_SLOT, 0, NO_SLOT, BOX)
     expect(finished(stream)).toEqual({ commands: [...frame(L(0)), ...draw(1, 1), ...frame(T), ...draw(0, 1), ...draw(2, 1, L(0))],
       layers: [16, 12] })
     expect([stream.passes, stream.layers, stream.layerBytes, stream.copies]).toEqual([2, 1, 4 * 16 * 12, 0])
@@ -56,11 +56,11 @@ describe('the command stream', () => {
 
   it('flushes the parent before an init copy, so the copy reads what the parent drew', () => {
     const stream = new Stream(64, 48)
-    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     stream.open(8, 6, [4, 3])
-    stream.draw(1, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(1, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     stream.close()
-    stream.draw(2, 1, L(0), 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(2, 1, L(0), 0, NO_SLOT, 0, NO_SLOT, BOX)
     expect(finished(stream).commands).toEqual([...frame(T), ...draw(0, 1), ...copy(T, L(0), 4, 3, 8, 6), ...frame(L(0)),
       ...draw(1, 1), ...frame(T), ...draw(2, 1, L(0))])
     expect(stream.copies).toBe(1)
@@ -68,7 +68,7 @@ describe('the command stream', () => {
 
   it('copies a knockout backdrop out after a flush, into a layer no Frame names', () => {
     const stream = new Stream(64, 48)
-    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     expect(stream.copyOut(2, 3, 10, 12)).toBe(0)
     // Still the target's frame.
     expect(stream.frame).toBe(T)
@@ -79,19 +79,19 @@ describe('the command stream', () => {
   /** A stream whose target has emitted a pass: a Draw at A, then a blend over it. */
   function withBlend(): Stream {
     const stream = new Stream(64, 48)
-    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 8, 8], false)
-    expect(stream.blend(1, 1, NO_SLOT, 0, NO_SLOT, 1, [4, 4, 12, 12], false)).toBe(true)
+    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 8, 8])
+    expect(stream.blend(1, 1, NO_SLOT, 0, NO_SLOT, 1, [4, 4, 12, 12])).toBe(true)
     return stream
   }
   const head = [...frame(T), ...draw(0, 1), ...copy(T, L(0), 4, 4, 8, 8, 4, 4)]
 
   it('lets blends whose boxes do not touch share one pass and one backdrop, an edge in common included', () => {
     const apart = withBlend()
-    apart.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [20, 4, 28, 12], false)
+    apart.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [20, 4, 28, 12])
     expect(finished(apart)).toEqual({ commands: [...head, ...copy(T, L(0), 20, 4, 8, 8, 20, 4), ...frame(T),
       ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)), ...draw(2, 1, NO_SLOT, 0, NO_SLOT, 2, L(0))], layers: [28, 12] })
     const edge = withBlend()
-    edge.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [12, 4, 20, 12], false)
+    edge.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [12, 4, 20, 12])
     expect(finished(edge).commands).toEqual([...head, ...copy(T, L(0), 12, 4, 8, 8, 12, 4), ...frame(T),
       ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)), ...draw(2, 1, NO_SLOT, 0, NO_SLOT, 2, L(0))])
     expect(edge.passes).toBe(2)
@@ -99,12 +99,12 @@ describe('the command stream', () => {
 
   it('flushes between blends that overlap, and before a blend over a pending source-over Draw', () => {
     const overlap = withBlend()
-    overlap.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [11, 4, 19, 12], false)
+    overlap.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [11, 4, 19, 12])
     expect(finished(overlap).commands).toEqual([...head, ...frame(T), ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)),
       ...copy(T, L(0), 11, 4, 8, 8, 11, 4), ...frame(T), ...draw(2, 1, NO_SLOT, 0, NO_SLOT, 2, L(0))])
     const over = withBlend()
-    over.draw(2, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [30, 0, 40, 8], false)
-    over.blend(3, 1, NO_SLOT, 0, NO_SLOT, 3, [36, 4, 44, 12], false)
+    over.draw(2, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [30, 0, 40, 8])
+    over.blend(3, 1, NO_SLOT, 0, NO_SLOT, 3, [36, 4, 44, 12])
     expect(finished(over).commands).toEqual([...head, ...frame(T), ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)), ...draw(2, 1),
       ...copy(T, L(0), 36, 4, 8, 8, 36, 4), ...frame(T), ...draw(3, 1, NO_SLOT, 0, NO_SLOT, 3, L(0))])
   })
@@ -112,7 +112,7 @@ describe('the command stream', () => {
   it('clears a frame before its first blend copies from it', () => {
     // The target is white only once its first pass has cleared it; a copy before that would read nothing.
     const stream = new Stream(64, 48)
-    stream.blend(0, 1, NO_SLOT, 0, NO_SLOT, 1, [4, 4, 12, 12], false)
+    stream.blend(0, 1, NO_SLOT, 0, NO_SLOT, 1, [4, 4, 12, 12])
     expect(finished(stream).commands).toEqual([...frame(T), ...copy(T, L(0), 4, 4, 8, 8, 4, 4), ...frame(T),
       ...draw(0, 1, NO_SLOT, 0, NO_SLOT, 1, L(0))])
   })
@@ -121,7 +121,7 @@ describe('the command stream', () => {
     const stream = withBlend()
     expect(stream.layerBytes).toBe(4 * 12 * 12)
     // Its box reaches past the frame's right edge, into the last tile: the copy stops at the edge.
-    stream.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [56, 20, 68, 28], false)
+    stream.blend(2, 1, NO_SLOT, 0, NO_SLOT, 2, [56, 20, 68, 28])
     expect(stream.layerBytes).toBe(4 * 64 * 28)
     const { commands, layers } = stream.finish()
     expect(Array.from(layers)).toEqual([64, 28])
@@ -145,11 +145,11 @@ describe('the command stream', () => {
 
   it('appends nothing for a blend whose backdrop growth does not fit', () => {
     const stream = new Stream(10, 10)
-    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    stream.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     for (let i = 0; i < LAYER_FACTOR; i += 1) {
       stream.copyOut(0, 0, 10, 10)
     }
-    expect(stream.blend(1, 1, NO_SLOT, 0, NO_SLOT, 1, [0, 0, 1, 1], false)).toBe(false)
+    expect(stream.blend(1, 1, NO_SLOT, 0, NO_SLOT, 1, [0, 0, 1, 1])).toBe(false)
     expect([stream.layers, stream.copies, stream.layerBytes]).toEqual([LAYER_FACTOR, LAYER_FACTOR, LAYER_FACTOR * 400])
     expect(finished(stream).commands).toEqual([...frame(T), ...draw(0, 1), ...copy(T, L(0), 0, 0, 10, 10),
       ...copy(T, L(1), 0, 0, 10, 10), ...copy(T, L(2), 0, 0, 10, 10)])
@@ -159,51 +159,46 @@ describe('the command stream', () => {
     const stream = new Stream(64, 64)
     // Each copyOut after a Draw flushes one pass: MAX_PASSES - 1 of them, and the target's own owed pass.
     for (let i = 0; i < MAX_PASSES - 1; i += 1) {
-      stream.draw(i, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 4, 4], false)
+      stream.draw(i, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 4, 4])
       stream.copyOut(0, 0, 1, 1)
     }
-    stream.draw(MAX_PASSES, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 4, 4], false)
+    stream.draw(MAX_PASSES, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 4, 4])
     expect(stream.passes).toBe(MAX_PASSES)
     const copies = stream.copies
-    expect(stream.blend(MAX_PASSES + 1, 1, NO_SLOT, 0, NO_SLOT, 1, [0, 0, 4, 4], false)).toBe(false)
+    expect(stream.blend(MAX_PASSES + 1, 1, NO_SLOT, 0, NO_SLOT, 1, [0, 0, 4, 4])).toBe(false)
     expect(stream.copies).toBe(copies)
-    expect(stream.blend(MAX_PASSES + 2, 1, NO_SLOT, 0, NO_SLOT, 1, [8, 0, 12, 4], false)).toBe(true)
+    expect(stream.blend(MAX_PASSES + 2, 1, NO_SLOT, 0, NO_SLOT, 1, [8, 0, 12, 4])).toBe(true)
     const { commands } = stream.finish()
     expect(commands.filter((_, i) => i % 8 === 0 && commands[i] === Op.Frame).length).toBe(MAX_PASSES)
     expect(commands.filter((_, i) => i % 8 === 1 && commands[i - 1] === Op.Draw && commands[i] === MAX_PASSES + 1).length).toBe(0)
   })
 
-  it('joins blended Draws only when asked, source-over ones always, and never across instances or frames', () => {
-    const blended = (join: boolean, second: Box4) => {
+  it('joins source-over Draws, never blended or knockout ones, and never across instances or frames', () => {
+    const blended = (second: Box4) => {
       const stream = withBlend()
-      stream.blend(2, 3, NO_SLOT, 0, NO_SLOT, 1, second, join)
+      stream.blend(2, 3, NO_SLOT, 0, NO_SLOT, 1, second)
       return finished(stream).commands.slice(head.length)
     }
-    // Apart: one pass either way, two Draws without `join` and one with it.
-    expect(blended(false, [20, 4, 28, 12])).toEqual([...copy(T, L(0), 20, 4, 8, 8, 20, 4), ...frame(T),
+    // Apart: one pass and two Draws, contiguous and with equal words though they are.
+    expect(blended([20, 4, 28, 12])).toEqual([...copy(T, L(0), 20, 4, 8, 8, 20, 4), ...frame(T),
       ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)), ...draw(2, 3, NO_SLOT, 0, NO_SLOT, 1, L(0))])
-    expect(blended(true, [20, 4, 28, 12])).toEqual([...copy(T, L(0), 20, 4, 8, 8, 20, 4), ...frame(T),
-      ...draw(1, 4, NO_SLOT, 0, NO_SLOT, 1, L(0))])
-    // Overlapping glyphs of one blended run: still one Draw, reading the backdrop from before the run.
-    expect(blended(true, [8, 4, 16, 12])).toEqual([...copy(T, L(0), 8, 4, 8, 8, 8, 4), ...frame(T),
-      ...draw(1, 4, NO_SLOT, 0, NO_SLOT, 1, L(0))])
-    expect(blended(false, [8, 4, 16, 12])).toEqual([...frame(T), ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)),
+    // Overlapping: the second reads the first's result, so its copy waits for the first's pass.
+    expect(blended([8, 4, 16, 12])).toEqual([...frame(T), ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 1, L(0)),
       ...copy(T, L(0), 8, 4, 8, 8, 8, 4), ...frame(T), ...draw(2, 3, NO_SLOT, 0, NO_SLOT, 1, L(0))])
 
     const gap = new Stream(64, 48)
-    gap.draw(0, 2, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
-    gap.draw(3, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, true)
+    gap.draw(0, 2, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
+    gap.draw(3, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     expect(finished(gap).commands).toEqual([...frame(T), ...draw(0, 2), ...draw(3, 1)])
     const frames = new Stream(64, 48)
-    frames.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    frames.draw(0, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     frames.open(8, 8, null)
-    frames.draw(1, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX, false)
+    frames.draw(1, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, BOX)
     frames.close()
     expect(finished(frames).commands).toEqual([...frame(L(0)), ...draw(1, 1), ...frame(T), ...draw(0, 1)])
-    // Knockout's erase and restore Draws join nothing without `join`.
     const knockout = new Stream(64, 48)
-    knockout.draw(0, 1, NO_SLOT, 0, NO_SLOT, Mode.Erase, NO_SLOT, BOX, false)
-    knockout.draw(1, 1, NO_SLOT, 0, NO_SLOT, Mode.Erase, NO_SLOT, BOX, false)
+    knockout.draw(0, 1, NO_SLOT, 0, NO_SLOT, Mode.Erase, NO_SLOT, BOX)
+    knockout.draw(1, 1, NO_SLOT, 0, NO_SLOT, Mode.Erase, NO_SLOT, BOX)
     expect(finished(knockout).commands).toEqual([...frame(T), ...draw(0, 1, NO_SLOT, 0, NO_SLOT, 16),
       ...draw(1, 1, NO_SLOT, 0, NO_SLOT, 16)])
   })
@@ -280,20 +275,20 @@ describe('the command stream’s deferred passes', () => {
       const { first, count, box } = added
       const top = frames.at(-1)!
       if (knockout !== null) {
-        stream.draw(first, count, slot, 0, NO_SLOT, Mode.Erase, NO_SLOT, box, false)
+        stream.draw(first, count, slot, 0, NO_SLOT, Mode.Erase, NO_SLOT, box)
         out.push(...frame(top.word), ...draw(first, count, naiveSlot, 0, NO_SLOT, Mode.Erase))
         if (knockout.stream !== NO_SLOT) {
-          stream.draw(first, count, slot, 0, NO_SLOT, Mode.Restore, knockout.stream, box, false)
+          stream.draw(first, count, slot, 0, NO_SLOT, Mode.Restore, knockout.stream, box)
           out.push(...frame(top.word), ...draw(first, count, naiveSlot, 0, NO_SLOT, Mode.Restore, knockout.naive))
         }
       }
       if (mode === 0) {
-        stream.draw(first, count, slot, 0, NO_SLOT, 0, NO_SLOT, box, false)
+        stream.draw(first, count, slot, 0, NO_SLOT, 0, NO_SLOT, box)
         out.push(...frame(top.word), ...draw(first, count, naiveSlot))
         return
       }
       // Past the layer bound the blend draws nothing, in either stream.
-      if (!stream.blend(first, count, slot, 0, NO_SLOT, mode, box, false)) {
+      if (!stream.blend(first, count, slot, 0, NO_SLOT, mode, box)) {
         return
       }
       if (top.backdrop < 0) {

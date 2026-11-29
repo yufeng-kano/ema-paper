@@ -251,7 +251,7 @@ describe('a glyph with no outline: its coverage as strips', () => {
     const stream = new Stream(WIDTH, HEIGHT)
     const added = builder.strips(strips, start, end, BLACK, 0, 0, WIDTH, HEIGHT)
     if (added !== null) {
-      stream.draw(added.first, added.count, NO_SLOT, Filter.Nearest, NO_SLOT, 0, NO_SLOT, added.box, false)
+      stream.draw(added.first, added.count, NO_SLOT, Filter.Nearest, NO_SLOT, 0, NO_SLOT, added.box)
     }
     const { commands, layers } = stream.finish()
     const pixels = composeList(builder.finish(commands, layers, WIDTH, HEIGHT), [])

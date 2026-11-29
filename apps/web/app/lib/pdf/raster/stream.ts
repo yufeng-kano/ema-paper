@@ -109,19 +109,28 @@ export class Stream {
   }
 
   /**
-   * Appends a Draw of mode 0, 16 or 17 to the current frame's pending pass. It is joined to the previous Draw when that
-   * one is in the same frame, ends where this begins, has the same words, and mode 0 or `join` is set.
+   * Appends a Draw of mode 0, 16 or 17 to the current frame's pending pass. A mode-0 Draw is joined to the previous Draw
+   * when that one is in the same frame, ends where this begins and has the same words.
    * `box` is the instances' box in frame px.
    */
   draw(first: number, count: number, slot: number, filter: number, mask: number, mode: number, backdrop: number,
-    box: Readonly<Box4>, join: boolean): void {
+    box: Readonly<Box4>): void {
     const current = this.#frames.at(-1)!
-    if (!this.#joins(current, first, slot, filter, mask, mode, backdrop, join)) {
-      current.pending.push(Op.Draw, first, count, slot, filter, mask, mode, backdrop)
+    const p = current.pending
+    const at = p.length - COMMAND_WORDS
+    if (!(at >= 0 && mode === 0 && p[at] === Op.Draw && p[at + 1]! + p[at + 2]! === first && p[at + 3] === slot
+      && p[at + 4] === filter && p[at + 5] === mask && p[at + 6] === mode && p[at + 7] === backdrop)) {
+      p.push(Op.Draw, first, count, slot, filter, mask, mode, backdrop)
       current.boxes.push(box[0], box[1], box[2], box[3])
       return
     }
-    this.#extend(current, count, box)
+    p[at + 2]! += count
+    const b = current.boxes
+    const i = b.length - 4
+    b[i] = Math.min(b[i]!, box[0])
+    b[i + 1] = Math.min(b[i + 1]!, box[1])
+    b[i + 2] = Math.max(b[i + 2]!, box[2])
+    b[i + 3] = Math.max(b[i + 3]!, box[3])
   }
 
   /**
@@ -129,8 +138,7 @@ export class Stream {
    * `box` from the frame into the frame's backdrop layer at the same place, growing that layer to cover it. Returns
    * false and appends nothing when that would pass a bound.
    */
-  blend(first: number, count: number, slot: number, filter: number, mask: number, mode: number, box: Readonly<Box4>,
-    join: boolean): boolean {
+  blend(first: number, count: number, slot: number, filter: number, mask: number, mode: number, box: Readonly<Box4>): boolean {
     const current = this.#frames.at(-1)!
     // The instances' box may reach past the frame's edge into the last tile; a copy may not.
     const x0 = box[0]
@@ -138,11 +146,8 @@ export class Stream {
     const x1 = Math.min(box[2], current.width)
     const y1 = Math.min(box[3], current.height)
     const backdrop = current.backdrop < 0 ? LAYER_SLOT + this.layers : LAYER_SLOT + current.backdrop
-    const joins = this.#joins(current, first, slot, filter, mask, mode, backdrop, join)
-    // The Draw this one joins is left out: a joined run reads the backdrop from before the run (N11 in the docs).
-    const checked = joins ? current.boxes.length - 4 : current.boxes.length
     let touches = false
-    for (let i = 0; i < checked && !touches; i += 4) {
+    for (let i = 0; i < current.boxes.length && !touches; i += 4) {
       const b = current.boxes
       touches = x0 < b[i + 2]! && b[i]! < x1 && y0 < b[i + 3]! && b[i + 1]! < y1
     }
@@ -167,12 +172,8 @@ export class Stream {
     current.backdropWidth = width
     current.backdropHeight = height
     this.#copy(current.word, current.backdrop, x0, y0, x1 - x0, y1 - y0, x0, y0)
-    if (!flush && joins) {
-      this.#extend(current, count, box)
-    } else {
-      current.pending.push(Op.Draw, first, count, slot, filter, mask, mode, backdrop)
-      current.boxes.push(box[0], box[1], box[2], box[3])
-    }
+    current.pending.push(Op.Draw, first, count, slot, filter, mask, mode, backdrop)
+    current.boxes.push(box[0], box[1], box[2], box[3])
     return true
   }
 
@@ -224,26 +225,5 @@ export class Stream {
     current.emitted = true
     current.pending = []
     current.boxes = []
-  }
-
-  /** Whether a Draw with these words joins the frame's last pending command. */
-  #joins(current: Frame, first: number, slot: number, filter: number, mask: number, mode: number, backdrop: number,
-    join: boolean): boolean {
-    const p = current.pending
-    const at = p.length - COMMAND_WORDS
-    return at >= 0 && (mode === 0 || join) && p[at] === Op.Draw && p[at + 1]! + p[at + 2]! === first && p[at + 3] === slot
-      && p[at + 4] === filter && p[at + 5] === mask && p[at + 6] === mode && p[at + 7] === backdrop
-  }
-
-  /** Adds `count` instances and `box` to the frame's last pending Draw. */
-  #extend(current: Frame, count: number, box: Readonly<Box4>): void {
-    const at = current.pending.length - COMMAND_WORDS
-    current.pending[at + 2]! += count
-    const b = current.boxes
-    const i = b.length - 4
-    b[i] = Math.min(b[i]!, box[0])
-    b[i + 1] = Math.min(b[i + 1]!, box[1])
-    b[i + 2] = Math.max(b[i + 2]!, box[2])
-    b[i + 3] = Math.max(b[i + 3]!, box[3])
   }
 }

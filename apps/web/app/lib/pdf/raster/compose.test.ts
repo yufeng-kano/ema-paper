@@ -350,7 +350,7 @@ describe('the CPU compositor', () => {
     return composeList(list(8 * layers.length, 8, instances, commands, { layers: layers.flatMap(() => [8, 8]), builder }), [])
   }
 
-  it('covers each pixel of two triangles that share an edge exactly once, the background drawn first', () => {
+  it('covers each pixel of two triangles that share an edge exactly once, by the top-left rule, the background drawn first', () => {
     const RED = 0xff0000
     const BLUE = 0x0000ff
     const GRAY = 0x808080
@@ -371,6 +371,10 @@ describe('the CPU compositor', () => {
         expect(pixel(drawn, 24, 16 + x, y)).toEqual(inside ? red ? [255, 0, 0, 255] : [0, 0, 255, 255] : [128, 128, 128, 255])
       }
     }
+    // The diagonal is the red triangle's left edge, which owns its centres.
+    for (let x = 1; x < 7; x += 1) {
+      expect(pixel(drawn, 24, 16 + x, x), String(x)).toEqual([255, 0, 0, 255])
+    }
     // A shared horizontal edge on the centres' row y = 4.5: each centre on it belongs to one triangle.
     const top: [number, number, number][] = [[4, 1, RED], [8, 4.5, RED], [0, 4.5, RED]]
     const bottom: [number, number, number][] = [[0, 4.5, BLUE], [8, 4.5, BLUE], [4, 8, BLUE]]
@@ -379,6 +383,8 @@ describe('the CPU compositor', () => {
       const red = pixel(halves, 16, x, 4).join() === '255,0,0,255'
       const blue = pixel(halves, 16, 8 + x, 4).join() === '0,0,255,255'
       expect(red !== blue, String(x)).toBe(true)
+      // It is the blue triangle's top edge.
+      expect(blue, String(x)).toBe(true)
     }
   })
 })

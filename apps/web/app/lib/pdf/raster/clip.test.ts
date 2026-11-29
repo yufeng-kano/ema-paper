@@ -47,7 +47,7 @@ function coverage(run: StripRun): Uint8Array {
   const stream = new Stream(WIDTH, HEIGHT)
   const added = builder.strips(run.store, run.start, run.end, 0xff00_0000, 0, 0, WIDTH, HEIGHT)
   if (added !== null) {
-    stream.draw(added.first, added.count, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, added.box, false)
+    stream.draw(added.first, added.count, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, added.box)
   }
   const { commands, layers } = stream.finish()
   const rgba = composeList(builder.finish(commands, layers, WIDTH, HEIGHT), [])

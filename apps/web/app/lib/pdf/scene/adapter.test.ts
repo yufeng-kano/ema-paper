@@ -515,6 +515,9 @@ describe('text', () => {
     // A shading with no clip in the glyph fills the clip of the text.
     expect(box(scene, 4)).toEqual([-Infinity, -Infinity, Infinity, Infinity])
     expect(box(scene, 5)).toEqual([10, 772, 20, 782])
+    // Inside a procedure a shading's own row is in glyph space: its clip there, or the plane, never the page's box.
+    const shadings = Array.from(scene.obj.kind.keys()).filter((row) => row >= scene.treeEnd && scene.obj.kind[row] === Kind.Shading)
+    expect(shadings.map((row) => box(scene, row))).toEqual([[300, 300, 700, 700], [-Infinity, -Infinity, Infinity, Infinity]])
   })
 
   it('boxes a Type 3 glyph that shows text as its clip, the whole plane under none, as it boxes a shading', () => {

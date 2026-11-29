@@ -383,11 +383,14 @@ class Walk implements Stepper {
         break
 
       case OPS.shadingFill: {
-        // It fills the whole canvas through the inverse CTM (build/pdf.mjs 11549-11575): the clip, or the page.
+        // It fills the whole canvas through the inverse CTM (build/pdf.mjs 11549-11575): the clip, or the page. A
+        // procedure is in glyph or cell space, where the page's box means nothing: there it is the clip, or the plane.
         const objId = a[0] as string
         const shading = this.#shading(objId)
+        const plane: Box4 = this.#frames[this.#frame]!.kind === null ? [0, 0, this.#input.view.width, this.#input.view.height]
+          : [-Infinity, -Infinity, Infinity, Infinity]
         const row = this.#leaf(Kind.Shading, i, s, { flags: 0, clip: s.clip, xform: this.#ctmId(s),
-          comp: this.#comp(s), d0: shading, d1: 0 }, [0, 0, this.#input.view.width, this.#input.view.height])
+          comp: this.#comp(s), d0: shading, d1: 0 }, plane)
         if (shading < 0) b.note(row, NoteReason.ShadingMissing)
         break
       }

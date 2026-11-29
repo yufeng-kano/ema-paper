@@ -489,7 +489,7 @@ Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer dr
   - soft masks, alpha and luminosity, with a backdrop colour and a transfer function, on fills, strokes, images, text and groups;
   - the 16 blend modes, on every paint and on a group's composite;
   - transfer functions on colours, images, gradients and groups.
-- **What it still draws as nothing, and counts.** A layer that does not fit the job's layer bytes at an eighth of its resolution, a copy that does not fit at full resolution, and anything past 256 render passes. The row is counted as `GroupLayer`, `SoftMask`, `Tiling`, `Shading` or `Blend`. The rows a mask that cannot be drawn would mask are drawn as nothing too, since drawing them unmasked would show what the PDF hides. Only the synthetic stress pages reach these bounds.
+- **What it still draws as nothing, and counts.** A layer that does not fit the job's layer bytes at an eighth of its resolution, a copy that does not fit at full resolution, and anything past 256 render passes. The row is counted as `GroupLayer`, `SoftMask`, `Tiling`, `Shading` or `Blend`. The rows a mask that cannot be drawn would mask are drawn as nothing too, since drawing them unmasked would show what the PDF hides. Only synthetic pages reach these bounds: the stress pages, at every zoom (a chain of blends that each read the one before needs a pass apiece, and so does each of 400 groups), and a page of nested soft masks whose first three page-size mask layers take the job's whole layer bytes, so the masked group after them fits at no scale. A job's layer bytes add up over the job, first come, first served.
 - **Where stage 6 differs from pdf.js**, each measured against pdf.js's Canvas 2D in Node:
   - a layer drawn at a half, a quarter or an eighth is resampled bilinear: a full-page stress page of four nested groups, max 12 levels, no pixel over the mark;
   - a mesh is drawn at device resolution, where pdf.js draws it at 1.1 times, at most 3000 px, and resamples it: a one-pixel ring at its outline differs, 0.51% of the page at most;
@@ -500,14 +500,14 @@ Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer dr
   - under a soft mask pdf.js clips an antialiased clip edge twice; the renderer clips it once, as the PDF says;
   - a transfer function maps a colour before it is drawn, as pdf.js does in Node; in a browser pdf.js maps the drawn pixels with an SVG filter, so antialiased edges can differ (E29);
   - a gray group is Rec. 709 luma, as pdf.js in Node; in a browser pdf.js uses `grayscale(1)` (E33);
-  - one blended text run is one draw, so where two of its glyphs cover the same pixel the second's blend replaces the first's;
+  - one blended text run is one shape, its fills and then its strokes: where two of its glyphs cover the same pixel the ink is blended once, where pdf.js blends each glyph over the one before;
   - dodge, burn, hard light and the non-separable modes amplify stage 4's one-texel-row difference on an upscaled image;
   - a tiling pattern's period is whole pixels per target, as in pdf.js, so the stretched base and the sharp canvas show slightly different densities during a zoom.
 - **Where pdf.js departs from the PDF specification, the renderer draws pdf.js's picture**: a non-isolated group on a transparent canvas, knockout per paint operation with the drawn alpha as the shape, a soft mask's blend mode taken when the mask is set, pdf.js's luminosity rounding, the worker's mesh lattice and extend stops, and hidden content drawing nothing and masking nothing.
 - **The console report.** A job with layers adds them to its line, inside the worker's figures: `worker 41 ms (212 instances, 0 glyphs, 18 KB alphas, 4 layers 21 MB, 1 reduced, 9 passes, 2 copies)`. `reduced` is printed only when a layer was drawn smaller. A job with no layers prints stage 5's line. A draw list the main thread cannot encode fails its job with `draw list:` and the rule it broke, before anything reaches the GPU.
 - **The pixel check.** A page agrees with pdf.js's Canvas 2D in the same browser, opened with the same options, at device pixel ratio 2, on the base and on the sharp canvas at 100% and 500%:
   - over the whole page, at most 0.5% of pixels have no neighbour within 48 levels, as in stage 4; the one exception is the base of the mesh test page, at 0.55%, its outline ring;
-  - the not-drawn line is empty on every page but the stress pages;
+  - the not-drawn line is empty on every page but the stress pages and the nested soft mask page;
   - inside a gradient's box, two device pixels in from its edge, no channel is more than 3 levels off and the mean difference is at most 0.35 levels. That finds a stop 1% out of place, an extend left off, or the gradient one pixel off;
   - inside a blended fill, two device pixels in, no channel is more than 8 levels off. That finds the nearest wrong mode;
   - inside a soft mask's box, at most 0.2% of pixels are more than 32 levels off. That finds a hard mask one pixel out of place;
@@ -657,7 +657,7 @@ From stage 6.
   - as an image paint: unsampled at a whole-pixel offset, resampled when the layer was drawn smaller, repeated for a tiling cell;
   - as a soft mask, its value multiplied into the coverage;
   - as a backdrop: a blend mode, a knockout group and a group that starts as its parent's pixels read a copy of the frame under them.
-- **Passes in walk order.** The worker writes each frame's Draws when something reads that frame or when it closes, so a layer is always drawn before the pass that reads it. Blends whose boxes do not touch share one pass and one backdrop copy, so a page of highlights is one pass.
+- **Passes in walk order.** The worker writes each frame's Draws when something reads that frame or when it closes, so a layer is always drawn before the pass that reads it. A blend copies its own box into its frame's one backdrop layer and joins the pass under way when its box touches no Draw pending there; one that does touch must read that Draw's pixels, so the pass ends first.
 - **Layers are in the target's format**, `rgba8unorm` on the base and the canvas's format on the sharp canvas, premultiplied, 8 bits a channel: a copy needs one format at both ends.
 - **Layers live for one job.** They are made as the stream names them and destroyed once the GPU has run the job, with no pool. A job's layers hold at most three times its target's bytes: 113 MB for the 4096×2304 sharp canvas and 61 MB for a 1536×3328 phone's, as much again as the canvas itself (§ Safari). A layer that would pass that is drawn at a half, a quarter or an eighth of its resolution. Only one job with layers is on the GPU at a time, so the device holds at most one job's layers.
 - **Gradients are a paint**, computed per pixel from pdf.js's own stops, as Canvas 2D evaluates the gradient pdf.js gives it. There is no gradient texture and no lookup table.
