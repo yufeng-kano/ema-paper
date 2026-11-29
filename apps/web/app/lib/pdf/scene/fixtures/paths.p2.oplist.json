@@ -1,5 +1,5 @@
 {
-"format": 1,
+"format": 2,
 "pdfjs": "6.5.438",
 "document": "paths",
 "page": 2,
@@ -36,6 +36,7 @@ null
 ],
 "fonts": {},
 "glyphBounds": {},
+"glyphPaths": {},
 "images": {},
 "shadings": {},
 "text": [],

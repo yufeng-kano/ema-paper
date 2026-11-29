@@ -8,7 +8,7 @@
  * subpath at its first point, as Path2D does; doubles, lines stored as f32; kurbo's scalar cubic algorithm (to_quads
  * and estimate_subdiv), not flatten_simd's, whose quads (interpolated at their midpoints), cusp rule (sign bits) and
  * point placement differ, so a cubic's lines differ from Vello's (lines and quads agree); no SIMD; a NaN in any
- * point read drops the path.
+ * point read drops the path; `out` is appended to, so one fill can hold many paths (a text clip).
  */
 import type { Mat6 } from '../scene/matrix.ts'
 import { DRAW_OPS } from '../scene/ops.ts'
@@ -109,11 +109,11 @@ function distanceSqToSegment(px: number, py: number, ax: number, ay: number, bx:
  * Lines of path[start, end) (DrawOPS) under m (user -> target px), culled to [0, 0, width, height] as Vello's fill
  * callback does: right of, above (top rounded down to a tile row) or below the target becomes a moveTo; wholly left
  * becomes one straight line carrying winding only; subpaths close implicitly. A NaN anywhere drops the path.
- * `out` is cleared first.
+ * `out` is appended to; a path holding NaN adds nothing.
  */
 export function flattenFill(path: ArrayLike<number>, start: number, end: number, m: Readonly<Mat6>,
   width: number, height: number, out: Lines): void {
-  out.clear()
+  const first = out.count
   // Vello rounds the top down to a strip row so no intermediate tile is lost; a target starts at row 0.
   const left = 0
   const top = 0
@@ -259,7 +259,7 @@ export function flattenFill(path: ArrayLike<number>, start: number, end: number,
   }
   // A path holding NaN is ill-defined (Vello ignores it).
   if (isNan) {
-    out.clear()
+    out.count = first
   }
 }
 

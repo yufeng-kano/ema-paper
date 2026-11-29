@@ -1,8 +1,9 @@
 /**
  * Stored operator-list fixtures (docs/pdf-viewer.md § Testing): one page of a hand-written PDF as
  * pdf.js 6.5.438 delivered it in Node, captured by `scripts/capture-oplists.ts`, with what the
- * adapter reads beside the list and pdf.js's own Canvas 2D boxes and text content for the check.
- * Used by the tests only, which never import pdf.js.
+ * adapter reads beside the list, the glyph outlines the rasteriser draws its text from, and pdf.js's
+ * own Canvas 2D boxes and text content for the check. Used by the tests and the hash script only, which
+ * never import pdf.js.
  *
  * JSON has no typed arrays and no maps, so the capture writes a typed array as
  * `{"$t": tag, "b64": little-endian bytes}`, an `ArrayBuffer` as tag `ab`, and a `Map` as
@@ -13,7 +14,7 @@ import type { FontInput, PageInput } from './adapter.ts'
 import type { TextItem } from './check.ts'
 import type { Box4, Mat6 } from './matrix.ts'
 
-export const FIXTURE_FORMAT = 1
+export const FIXTURE_FORMAT = 2
 
 export interface OpListFixture {
   format: typeof FIXTURE_FORMAT
@@ -29,6 +30,11 @@ export interface OpListFixture {
   fonts: Record<string, FontInput | string>
   /** By `commonObjs` id, `<loadedName>_path_<fontChar>`; a glyph with an empty outline is absent. */
   glyphBounds: Record<string, Box4>
+  /**
+   * By commonObjs id, the outline pdf.js sent while this page was read, widened to Float32; the same keys as
+   * `glyphBounds`.
+   */
+  glyphPaths: Record<string, Float32Array>
   /** The size delivered, and whether pdf.js smooths it (`/Interpolate`). */
   images: Record<string, { width: number; height: number; interpolate: boolean }>
   shadings: Record<string, unknown[]>

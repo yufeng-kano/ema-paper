@@ -15,7 +15,7 @@
  * from where.
  */
 
-import { ClipKind, Flag, Kind, NoteReason, SceneBuilder, StyleInherit, type FontRecord, type PageScene,
+import { ClipKind, CompInherit, Flag, Kind, NoteReason, SceneBuilder, StyleInherit, type FontRecord, type PageScene,
   type RowInit, type SceneSide, type TilingRecord } from './scene.ts'
 import { pathKey } from './clips.ts'
 import { apply, boxThrough, EMPTY_BOX, IDENTITY, intersect, maxScale, multiply, union, type Box4, type Mat6 } from './matrix.ts'
@@ -201,13 +201,15 @@ class Walk implements Stepper {
     // pdf.js draws it with a CanvasGraphics of its own (build/pdf.mjs 9370-9385); an uncoloured one paints
     // in its pattern's colour. A Type 3 glyph's procedure runs in the state of the text that shows it
     // (showType3Text, 11458-11466), which differs from one use to the next, so what it does not set is
-    // left to the using `Text` row: its paints, and the stroke fields in `styleInherit`. The base
+    // left to the using `Text` row: its paints, the stroke fields in `styleInherit` and the alpha in
+    // `alphaInherit`, which a `d0` procedure's inserted `gs ca 1 CA 1` clears (W 37668-37677). The base
     // transform is the identity, so a pattern it sets is against that row's base: the xform of the row's
     // nearest `Form` or `Annotation`, else the view's.
     const fresh = initialState(IDENTITY)
     if (next.kind === Kind.Type3Glyph || next.records[0]?.paintType === 2) fresh.fillPaint = fresh.strokePaint = { type: 'inherit' }
     if (next.kind === Kind.Type3Glyph) {
       fresh.styleInherit = StyleInherit.Width | StyleInherit.Cap | StyleInherit.Join | StyleInherit.Miter | StyleInherit.Dash
+      fresh.alphaInherit = CompInherit.FillAlpha | CompInherit.StrokeAlpha
     }
     this.#stack = new StateStack(fresh)
     this.#base = [...IDENTITY]
@@ -571,10 +573,11 @@ class Walk implements Stepper {
     if (kind === 'type3') {
       // showType3Text ignores every mode but invisible, clip modes included (build/pdf.mjs 11434).
       flags = text.mode === TEXT_MODE.INVISIBLE || text.fontSize === 0 ? Flag.Invisible : Flag.Fill
+    } else if (text.fontSize === 0) {
+      // pdf.js returns at size 0 before it reaches the invented font's fillText (build/pdf.mjs 11263-11267, 11314).
+      flags = Flag.Invisible
     } else if (kind === 'invalid') {
       flags = Flag.Fill
-    } else if (text.fontSize === 0) {
-      flags = Flag.Invisible
     } else {
       const fillStroke = text.mode & TEXT_MODE.FILL_STROKE_MASK
       flags = fillStroke === TEXT_MODE.FILL ? Flag.Fill : fillStroke === TEXT_MODE.STROKE ? Flag.Stroke
@@ -604,22 +607,18 @@ class Walk implements Stepper {
       stroke: stroke?.id ?? -1, style, comp: this.#comp(s), d0: run.glyphStart, d1: run.glyphCount }, box)
 
     if (kind === 'failed') b.note(row, NoteReason.FontFailed)
-    else if (kind === 'invalid') b.note(row, NoteReason.InvalidFont)
     if (kind === 'type3') {
-      let missing = false
+      // A glyph with no procedure is already NotInFont, and pdf.js draws the run's other glyphs.
       for (const id of run.procs) {
         const proc = font.input.type3Procs?.get(id)
         const key = `${font.index}|${id}`
-        if (proc === undefined) {
-          missing = true
-        } else if (!this.#type3Frames.has(key)) {
+        if (proc !== undefined && !this.#type3Frames.has(key)) {
           const frame: Frame = { kind: Kind.Type3Glyph, fnArray: proc.fnArray, argsArray: proc.argsArray, d0: font.index,
             d1: b.string(id), font, procId: id, bbox: null, records: [], row: -1 }
           this.#type3Frames.set(key, frame)
           this.#frames.push(frame)
         }
       }
-      if (missing) b.note(row, NoteReason.ProcMissing)
     } else if (fill?.missing || stroke?.missing) {
       b.note(row, NoteReason.ShadingMissing)
     }
@@ -957,7 +956,7 @@ class Walk implements Stepper {
   /** Under a soft mask, pdf.js composites with the blend in force at the `SMask` key (build/pdf.mjs 10335, 10767). */
   #comp(s: GState): number {
     return this.#b.comp({ blend: s.mask >= 0 ? s.maskBlend : s.blend, fillAlpha: s.fillAlpha, strokeAlpha: s.strokeAlpha,
-      mask: s.mask, transfer: s.transfer })
+      mask: s.mask, transfer: s.transfer, inherit: s.alphaInherit })
   }
 
   #style(s: GState, width: number): number {

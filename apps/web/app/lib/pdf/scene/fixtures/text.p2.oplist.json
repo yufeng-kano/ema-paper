@@ -1,5 +1,5 @@
 {
-"format": 1,
+"format": 2,
 "pdfjs": "6.5.438",
 "document": "text",
 "page": 2,
@@ -34,6 +34,7 @@ null
 ],
 "fonts": {"g_d1_f5":{"loadedName":"KozMinPr6N","missingFile":true,"isType3Font":false,"isInvalidPDFjsFont":false,"vertical":true,"remeasure":false,"bold":false,"black":false,"italic":false,"fallbackName":"monospace","fontMatrix":[0.001,0,0,0.001,0,0],"bbox":[-437,-340,1147,1317]},"g_d1_f6":{"loadedName":"KozMinPr6N","missingFile":true,"isType3Font":false,"isInvalidPDFjsFont":false,"vertical":true,"remeasure":false,"bold":false,"black":false,"italic":false,"fallbackName":"monospace","fontMatrix":[0.001,0,0,0.001,0,0],"bbox":[-437,-340,1147,1317]},"g_d1_f7":{"loadedName":"g_d1_f7","missingFile":false,"isType3Font":true,"isInvalidPDFjsFont":false,"vertical":false,"remeasure":false,"bold":false,"black":false,"italic":false,"fallbackName":"monospace","fontMatrix":[0.001,0,0,0.001,0,0],"bbox":[0,0,1000,1000],"type3Procs":{"$map":[["a",{"fnArray":[48,9,59,91],"argsArray":[[1000,0],[[["ca",1],["CA",1]]],["#ff0000"],[22,[{"$t":"f32","b64":"AAAAAAAAyEIAAMhCAACAPwAAYUQAAMhCAACAPwAAYUQAAGFEAACAPwAAyEIAAGFEAACAQA=="}],{"$t":"f32","b64":"AADIQgAAyEIAAGFEAABhRA=="}]]}],["b",{"fnArray":[49,10,12,91,11],"argsArray":[[1000,0,0,0,1000,1000],null,[1000,0,0,1000,0,0],[94,[{"$t":"f32","b64":"AAAAAAAAAAAAAIA/AACAPwAAAAAAAGA/AACAPwAAgD8AAGA/AACAPwAAgD8AAIA/AACAPwAAAAAAAIA/AAAAAAAAgD4AAEA/AACAPwAAgD4AAIA+AACAPwAAQD8AAIA+AACAPwAAQD8AAEA/AACAPwAAgD4AAEA/AAAAAAAAwD4AACA/AACAPwAAID8AACA/AACAPwAAID8AAMA+AACAPwAAwD4AAMA+AACAPwAAwD4AACA/AAAAAAAAAAAAAAA+AACAPwAAAAAAAAAAAACAPwAAgD8AAAAAAACAPwAAgD8AAAA+AACAPwAAAAAAAAA+"}],{"$t":"f32","b64":"AAAAAAAAAAAAAABBAAAAQQ=="}],null]}]]}}},
 "glyphBounds": {},
+"glyphPaths": {},
 "images": {},
 "shadings": {},
 "text": [{"str":"あいうABC","transform":[16,0,0,16,200,220]},{"str":"アー︑あ","transform":[16,0,0,16,170,220]},{"str":"abab","transform":[30,0,0,30,20,150]},{"str":"","transform":[20,0,0,20,20,100]},{"str":"ba","transform":[20,0,0,20,20,100]}],

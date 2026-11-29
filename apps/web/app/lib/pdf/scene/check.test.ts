@@ -748,8 +748,9 @@ describe('every stored page against pdf.js’s own drawing of it', () => {
 
   // Exceptions where the largest path's cells are all inside other rows' too: paths.p1's strokes are
   // grown for a miter limit of 10 and cover each other, and on text.p1 every fill is under a text clip,
-  // which marks the page (`gridFromScene`).
-  const overlapping = new Set(['paths.p1', 'text.p1'])
+  // which marks the page (`gridFromScene`); glyphs.p0's one path is beside its mode 7 clip's image, which the
+  // clip marks as the page.
+  const overlapping = new Set(['paths.p1', 'text.p1', 'glyphs.p0'])
   it('fails when the largest path is lost', () => {
     let pages = 0
     for (const name of fixtures.keys()) {

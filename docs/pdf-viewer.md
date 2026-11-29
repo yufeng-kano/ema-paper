@@ -39,7 +39,7 @@ The viewer is built in stages, each delivered on its own. The code is at stage 5
 | 2 | Find in the original, and a jump from a figure to its box on the page |
 | 3 | The adapter and the page scene, compared in Node with pdf.js's Canvas 2D renderer, drawing nothing |
 | 4 | The WebGPU renderer's core: fills, strokes, clips and images |
-| 5 | Text: glyphs with an outline filled as paths, glyphs without one drawn with fillText, text clips and Type 3 glyphs |
+| 5 | Text: glyphs with an outline filled as paths, glyphs without one drawn with `fillText`, text clips and Type 3 glyphs |
 | 6 | Shadings, patterns, transparency groups and blend modes |
 | 7 | The WebGPU renderer's memory budget, WebGPU as the default, the device check removed |
 
@@ -317,7 +317,7 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
   - `sharp.ts` (pure): the base and sharp canvas rules, ported from pdf.js's `PDFPageDetailView`;
   - `gpu-report.ts` (pure): the console lines;
   - `raster.worker.ts`: the raster worker;
-  - `raster/` (pure, beside their tests): the messages, the sparse-strip rasteriser ported from Vello and kurbo, the region job, and the CPU compositor the tests use;
+  - `raster/` (pure, beside their tests): the messages, the sparse-strip rasteriser ported from Vello and kurbo, the document's glyph outlines, the placement and coverage of a glyph with no outline, the region job, and the CPU compositor the tests use;
   - `gpu/`: the device, the strip shader and pipelines, uploads, frames and the sharp canvas; `gpu/bytes.ts` is pure.
 - `app/components/pdf/Viewer.vue` (`PdfViewer`) mounts it in the pane and owns the zoom keys and the live region; `PageIndicator.vue` (`PdfPageIndicator`) is the pill and the page field. The result viewer owns the header around them ([web.md](./web.md) § Result viewer).
 - `app/components/pdf/DocumentError.vue` (`PdfDocumentError`) draws its states through `ViewerStateSheet`, and the viewer's loading bar is `ViewerLoading`, both in `app/components/viewer/`; the pane's keyboard ring is `useKeyboardFocus` (`app/composables/`) with the `.keyboard-pane` and `.keyboard-frame` rules in `app/assets/css/main.css`, which every original's pane shares: the viewer's root is the frame that draws the ring over the pages. The image view and the player share them ([media-viewer.md](./media-viewer.md) § The code).
@@ -449,6 +449,33 @@ Each open question has a fallback of the same mechanism; the PR builds none of t
 - **E19** Whether a page's box sits on whole device pixels, so the sharp canvas is not resampled: text against the picture at 500%. Fallback: offset the sharp canvas by the box's fraction.
 - Also: select text and follow links at 400%; dark mode; an image mask and a clipped figure against the switch off; rotate the iPhone; a pinch on the trackpad and on the iPhone, sharp within a moment after the fingers lift; the loss hook through Web Inspector.
 
+## Stage 5: text
+
+Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer draws the page's text (§ The WebGPU renderer, *Text*). Without the switch nothing changes.
+
+- **What it draws.** Every glyph in each render mode: filled, stroked, both, and added to the text clip in modes 4 to 7, with a glyph's fill and stroke drawn before the next glyph's. Text clips, Type 3 glyphs, vertical text, and text inside forms, annotations and Type 3 procedures. A run in a font pdf.js made up itself for an annotation's or a form field's text is drawn as pdf.js draws it: one `fillText` of the run's text at its start, in the fill colour.
+- **What it still draws as nothing, and counts.** Text painted with a shading or a pattern, as `Shading` or `Tiling` once per run (stage 6). Text inside a group that needs a layer, or under a soft mask, is not drawn and counts only as that group or that soft mask. A font pdf.js could not load is the note `FontFailed`, as in stage 4; pdf.js draws nothing for it either.
+  - Invisible text, a glyph with an empty outline and a mode 7 run draw nothing and are not counted.
+- **The console report.** The reading's line adds the glyph outlines it sent to the raster worker, with their size and the time taken: `140 new outlines (66 KB) in 0.2 ms`. Each job's line adds the glyphs it drew: `worker 66 ms (17046 instances, 5433 glyphs, 786 KB alphas)`.
+- **The pixel check.** A page agrees with pdf.js's Canvas 2D opened with the same options, drawn with its text, at device pixel ratio 2, on the base and on the sharp canvas at 100% and 500%:
+  - over the whole page, at most 0.5% of pixels have no neighbour within 48 levels, as in stage 4;
+  - inside the boxes of the page's text, the difference blurred over one device pixel stays within 48 levels. That finds a missing glyph, a run 5% off in size, or a glyph one pixel out of place;
+  - the ink inside those boxes is within 3% of Canvas 2D's. That finds a weight change of a fifth of a pixel at 100%.
+  - On a page in a font with no outline, the comparison is with pdf.js's own `fillText` of the same font in the same browser: the ink within 3%, the mean difference over ink at most 3 levels, and at most 0.2% of ink pixels more than 32 levels off.
+- **Never blank.** Stage 4's canvas rules are unchanged (§ Canvases). A job with text takes longer, so a stretched picture shows for longer; no frame shows a page's paths without their text.
+- **Glyphs stay addressable.** A glyph is named by its text run's row and its place in the run, as in the page scene. Nothing merges runs or keeps a drawn glyph.
+
+### The developer test list
+
+As in § Stage 4: each open question has a fallback of the same mechanism, the PR builds none of them, and each result is recorded here. Stage 4's E2 and E13 are run again with text.
+
+- **E2, with text.** The worker's job time in Safari on a dense page (ResNet, 1512.03385, p9: 5,433 glyphs) at its base and at 200%, 300% and 500%, and on the iPhone at 2× and 5×, read from the job line with its glyph count. In Node the slowest is 200%, at about 85 ms. Fallback: a smaller sharp area factor, which shortens the 200% job by its height.
+- **E6** Glyph outlines in half floats at a large size. Where `Float16Array` exists pdf.js hands outlines over in half floats, an error of up to about 0.07 px for 10 pt text at 500% and about 1 px for a 160 pt glyph. Test: a heading of 24 pt or more at 500% on the Mac and at 5× on the iPhone, against the switch off. Canvas 2D under the same options draws the same half floats, so a difference between the two is a bug, not E6. Fallback: none is needed; a visible error is recorded as a known limit.
+- **E7** A background worker's `OffscreenCanvas` draws `fillText` and `strokeText` and answers `measureText` with the system's fonts as the page does, in Safari on the Mac and the iPhone. Test: fixture `text` p1 (Helvetica and Calibri that are not embedded) and a page of body text in non-embedded Helvetica, against the switch off. Fallback, chosen once for every browser when the result is known: the main thread draws the same coverage with the same code, in slices, and posts it with each job, at about 100 to 200 ms of sliced main-thread work per sharp job on such a page and up to about 10 MB per job at 500%. If that proves too slow, such text is drawn as nothing and counted, as in stage 4.
+- **E13, with text.** The GPU's time on ResNet p9 at 200% and 500%, 33,000 to 56,000 instances (the job line's GPU time). Fallback: a smaller sharp area factor.
+- **E20** Text sharpness and weight against Safari's own Canvas 2D: a page of body text at 100% and 500% on the Mac at dpr 2 and on the iPhone at 3×, side by side, and a 6 to 8 pt footnote and a superscript at 100%. The strips' exact-area coverage was compared with Skia only. Fallback: a finer flattening tolerance for every fill, which costs about half as much worker time again (the 200% job about 125 ms in Node). No gamma or font smoothing is added, since Canvas 2D fills the same outline with none.
+- Also: fixture `text` p3 and 2010.11929 p18 (Type 3 glyphs) against the switch off; select a line and double-click a word at 100% and 400% in body text and in a Type 3 run, a screenshot each; a page whose text clips an image; a paper in a font that is not embedded and that the system lacks, drawn in the system's sans-serif as with the switch off.
+
 ## What is taken from where
 
 | Problem | Taken from | How |
@@ -458,13 +485,12 @@ Each open question has a fallback of the same mechanism; the PR builds none of t
 | A capped page canvas with a detail canvas, and a link's box on the page | pdf.js's `web/` viewer and display layer (`PDFPageView`, `AnnotationElement`) | the design, rewritten |
 | When a sharp canvas is drawn again, and its cap | pdf.js's `web/` viewer (`PDFPageDetailView`, `OutputScale.capPixels`) | ported |
 | The operator state, glyph placement, the line-width floor, and an image's placement, smoothing and pre-halving | pdf.js's `CanvasGraphics` (`src/display/canvas.js`) | ported |
+| A glyph's fill, stroke and text clip, a glyph with no outline (its CSS font, its remeasuring), and a Type 3 glyph's state | pdf.js's `CanvasGraphics` (`showText`, `paintChar`, `showType3Text`, `endText`) | ported |
 | The op codes and the affine helpers | pdf.js's `src/shared/util.js` (`OPS`, `Util`) | ported |
 | Mesh shadings | pdf.js's `MESH_WGSL` | ported |
 | The object model and the interface a renderer draws through | PDFium, hayro | the design, rewritten |
 | Filling a path with antialiased coverage (sparse strips) | Vello (`vello_common`) | ported |
 | Strokes, joins, caps and dashes | kurbo | ported |
-| Which glyphs the atlas holds, its key, and the 128 px cutoff to paths | hayro | ported |
-| The glyph atlas's packing, padding and eviction | glifo (Vello) | ported |
 | Gradient and blend-mode formulas | Skia | ported |
 
 - A ported file names its source, the source's licence, the revision it was ported from and what was changed in its header.
@@ -500,11 +526,16 @@ From stage 4; the adapter's part from stage 3.
 
 - **The main thread owns everything that touches pdf.js's display API or the GPU**: the one `PDFDocumentProxy`, as in stage 1, the adapter, the page scenes, the `GPUDevice`, every canvas and upload, and the frame's one submit.
 - **pdf.js's own worker** parses the file and builds operator lists, as in stage 1.
-- **One raster worker** turns a scene and a region into sparse strips and returns them as transferred buffers. It holds copies of the scenes of the pages in the render window and nothing else.
-  - It holds one job at a time: the viewer posts a job only once the worker has answered the one before, and the jobs waiting meanwhile are posted first in, first out. A job cancelled while it waits is never posted. A posted job is never interrupted, even when cancelled, and the reply of a cancelled job is dropped. A page's scene and its drop are posted at once.
+- **One raster worker** turns a scene and a region into sparse strips and returns them as transferred buffers. It holds copies of the scenes of the pages in the render window, from stage 5 the document's glyph outlines, and nothing else.
+  - It holds one job at a time: the viewer posts a job only once the worker has answered the one before, and the jobs waiting meanwhile are posted first in, first out. A job cancelled while it waits is never posted. A posted job is never interrupted, even when cancelled, and the reply of a cancelled job is dropped. A page's scene, its new glyph outlines and its drop are posted at once.
   - A job unanswered 8 s after it was posted means the raster worker has stopped (§ The fallback).
 - **The adapter runs on the main thread, in slices of about 8 ms** that yield with a `MessageChannel` post, under pdf.js's own 15 ms render slice. A slice ends after the op that crosses 8 ms, and trimming the finished scene has a slice of its own when the walk used the whole of the last one. Sending the operator list to a worker would cost the main thread a structured clone of up to 16 ms for the largest list measured, in one task that cannot be cut; the walk can. Stage 3 measured the walk in Node with `pnpm scene:check`: up to about 30 ms a page of a paper, in slices of up to about 13 ms when one op runs long. Stage 4 measures it in the browser.
 - **The scene copies pdf.js's buffers and never holds them**, since pdf.js caches a path's buffer per op.
+- **Glyph outlines go to the raster worker once per document.** pdf.js sends an outline once per document, into `commonObjs`, while the first page that shows it is read, and keeps it there.
+  - Just before a page's scene is posted, the renderer posts that page's outlines it has not posted before, in one message with its buffers transferred, so the worker has them before the scene.
+  - The worker keeps them until it is terminated, with the document or at a switch to Canvas 2D. A device loss keeps them. A message the worker cannot read stops it, which switches the document to Canvas 2D (§ The fallback), so a lost outline never leaves text undrawn unnoticed.
+  - pdf.js's own buffers are not touched, so after a switch Canvas 2D reads them as it always does. The viewer never calls `pdfDocument.cleanup()`, which would empty `commonObjs`.
+  - Stage 5 never evicts: about 300 KB for a paper in Latin script, an estimated 5 to 7 MB for one in CJK. Stage 7's budget may drop the worker's outlines and the renderer's record of them together, and let the next readings send them again.
 - **Images** are pdf.js's `ImageBitmap` or `VideoFrame` objects in `page.objs`, which `page.cleanup()` closes. They are uploaded as soon as the scene is built, and the reading cleans the page up once the GPU has run the uploads. Their object ids change on every reading.
   - A page released before its reading has had the page whole from pdf.js is not cleaned up: pdf.js would run that cleanup as the operator list lands and empty `page.objs` under the page's next reading, which shares the list. The page's objects stay until that next reading cleans up, or until the document closes.
 
@@ -517,7 +548,7 @@ From stage 3.
 - **Its columns**: `kind`, `flags`, `parent`, `end`, `bbox`, `clip`, `xform`, `fill`, `stroke`, `style`, `comp`, `d0`, `d1` and `op`, the index of the op the row came from.
 - **Its pools**, interned where values repeat: `xforms`, `pathData` (pdf.js's path encoding, copied), `clips` with `clipRows`, `paints`, `styles` with `dashes`, `comps`, `transfers`, `glyphs`, `fonts`, `images`, `shadings`, `tilings`, `ocProps` and `strings`, with `notes` for content not drawn and `opCounts` for the ops the list had.
 - **Page space** is `page.getViewport({ scale: 1 })`'s: PDF points, y down, `/Rotate` applied. Boxes, hit testing and the stage 3 grid use it.
-- **A Type 3 glyph is adapted once**, out of the tree, and pdf.js runs its procedure in the state of each text that shows it. So what the procedure does not set comes from that `Text` row when it is drawn: its fill and stroke paints, the stroke fields it leaves alone (`styles.inherit`), and the base transform a pattern it sets is placed against.
+- **A Type 3 glyph is adapted once**, out of the tree, and pdf.js runs its procedure in the state of each text that shows it. So what the procedure does not set comes from that `Text` row when it is drawn: its fill and stroke paints, the stroke fields it leaves alone (`styles.inherit`), the alpha it leaves alone (`comps.inherit`; a `d0` procedure sets both, since pdf.js starts it at full alpha), and the base transform a pattern it sets is placed against.
 - **A stroked text run's line width is in em units**, as pdf.js strokes glyphs: the line width over the text matrix's scale and the font size.
 - **A remeasured run's box covers pdf.js's centring.** pdf.js draws a glyph of a font it remeasures (one with no outlines) moved along the line to centre it in its PDF width, when the system font draws it narrower: by up to half that width, depending on the width measured as it is drawn. So the box is widened by half the glyph's width along the line. A glyph the system font draws wider pdf.js squeezes into its width wherever text is antialiased, as in a browser.
 - **A text clip lists its runs** (`clipRows`): the runs shown in modes 4 to 7 between one `beginText` and its `endText`, and no run in another mode.
@@ -525,7 +556,7 @@ From stage 3.
 - **Where pdf.js's Canvas 2D departs from the PDF, the scene follows the PDF.** Two cases are known:
   - pdf.js keeps an even-odd fill's rule pending until a fill is drawn (`pendingEOFill`), so an `f*` it skips, outside the clip or in hidden optional content, makes the next `f`, `B` or `b` even-odd. The scene fills that one nonzero, and stage 4's pixel comparison expects the difference where such a path overlaps itself.
   - pdf.js skips a hidden form's `save` and `restore` but not the `cm` ops inside it, so a `cm` the form's content leaves unbalanced moves what follows the form. The scene keeps the form's own state, as the PDF does. The scene check reports such a page as a mismatch.
-- **Every kind, pool and flag stages 4 to 7 read is there from stage 3**, so the layout does not change as stages add drawing. The ids are § Room for editing's.
+- **Every kind, pool and flag stages 4 to 7 read is there from stage 3**, so the layout does not change as stages add drawing. The one exception is the alpha a Type 3 procedure leaves alone (`comps.inherit`), which stage 5 adds as scene version 2. The ids are § Room for editing's.
 
 ### Canvases
 
@@ -544,10 +575,15 @@ From stage 4.
 
 From stage 5.
 
-- **One glyph atlas**, an `r8unorm` texture. Which glyphs it holds, its key (font, character, the 2 × 2 device matrix, a quarter-pixel x step, y snapped) and the cutoff are hayro's: a glyph over 128 device pixels on a side is filled as a path. Its packing, 1px padding and eviction by age are glifo's.
-- **A glyph with an outline** is rasterised into the atlas by the same strip pipeline as a path.
-- **A glyph with no outline**, from a font neither embedded nor base-14, is drawn with `fillText` in pdf.js's own CSS font string at device size and copied into the atlas. It never becomes a path.
-  - The scene keeps that string without its size, the font's `remeasure` flag and each glyph's PDF width, and pdf.js's remeasuring is applied when the glyph is drawn. The run's box already covers it (§ The page scene).
+- **A glyph with an outline is a path.** pdf.js's outline is filled, stroked or added to the text clip by the same strips as any path, under the glyph's own transform at its exact position, as pdf.js fills it under `disableFontFace`.
+  - There is no glyph atlas and no cache of drawn glyphs: every glyph is drawn where it is, at every zoom, one way.
+  - An atlas was measured and left out. On the densest page, the path route's worker job is at most about 85 ms in Node; an atlas would have saved at most about 70 ms of that, nothing at 500%, where hayro's 128 px cutoff sends body text to paths anyway; and the atlas built gave more GPU instances and moved glyphs by up to half a pixel.
+- **The outlines are the document's** (§ Threads). A scene's glyph names its outline by its font and its character.
+- **A glyph with no outline** is drawn by the raster worker with `fillText` or `strokeText` on an `OffscreenCanvas`, in pdf.js's own CSS font string, at the glyph's own device transform, with pdf.js's remeasuring and its centring of a rotated vertical glyph. Its coverage is read back and becomes strips like a path's. The run's box already covers the remeasuring (§ The page scene).
+  - The canvas font size is the device em held between pdf.js's 16 and 100 px. pdf.js holds the PDF's font size there instead, which the scene does not keep; widths are measured in proportion and the browser draws text at its device size, so the glyphs are the same.
+- **Render modes and clips follow pdf.js.** A text clip is one nonzero fill of all the glyphs added to it, and takes effect at the end of its text object; a text object that added no glyph sets no clip. A glyph's stroke takes the fill's alpha, as pdf.js strokes text.
+- **A Type 3 glyph** is drawn from its `Type3Glyph` rows in the state of the text that shows it (§ The page scene), its clips cut by that text's clip.
+- **Nothing new reaches the GPU**: no texture, paint type or pipeline that a path does not use.
 
 ### The op coverage table
 
@@ -611,7 +647,8 @@ The page scene is what an editor would change, so it is kept and never thrown aw
 - The licence check runs with the unit tests (§ Licences).
 - The adapter, the page scene and every pure part of the renderer are framework-free modules with vitest tests.
 - The stage 4 rasteriser is tested against an exact reference on generated shapes, and its pictures of the stored fixtures are compared with stored hashes made by `pnpm raster:hashes`. The CPU compositor that makes them rounds once per layer, as the GPU blends.
-- The WebGPU path itself is checked by hand with § Stage 4's developer test list.
+- From stage 5 each stored fixture also carries the glyph outlines pdf.js sent while its page was read, so the rasteriser draws its text in vitest and the stored hashes cover it. A glyph with no outline is drawn there, in place of the worker's canvas, by a painter that fills the glyph's measured box: the hashes cover where it is drawn and how it is clipped, not the system font's shape, which § Stage 5's developer test list checks.
+- The WebGPU path itself is checked by hand with § Stage 4's and § Stage 5's developer test lists.
 - The adapter is tested on stored operator lists (`app/lib/pdf/scene/fixtures/*.oplist.json`).
   - The script `scripts/capture-oplists.ts` (`pnpm fixtures:oplists`) captures them with pdf.js in Node 24 or later, from PDFs that `scripts/pdf-fixtures/` writes by hand. It refuses an older Node: pdf.js hands glyph outlines over as half floats where the runtime has them, as Node 24 and the browsers do, and the stored glyph boxes come from those values.
   - Each stored list carries pdf.js's own Canvas 2D boxes and text content, so the tests compare the scene with pdf.js without importing it (§ Stage 3: the scene check).

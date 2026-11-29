@@ -339,6 +339,43 @@ function structure(): Uint8Array {
   })
 }
 
+function glyphs(): Uint8Array {
+  const b = new DocumentBuilder()
+  const times = b.add(dict({ Type: '/Font', Subtype: '/Type1', BaseFont: '/Times-Roman', Encoding: '/WinAnsiEncoding' }))
+  // `a` is a `d1` glyph, which paints in the showing text's colour and alpha; `b` a `d0` glyph with its own
+  // colour, which pdf.js starts at full alpha; `c` has no procedure, and the run's other glyphs still draw.
+  const type3 = b.add(dict({
+    Type: '/Font', Subtype: '/Type3', FontBBox: '[0 0 1000 1000]', FontMatrix: '[0.001 0 0 0.001 0 0]',
+    CharProcs: dict({
+      a: b.add('<< >>', '1000 0 0 0 1000 1000 d1\n100 100 800 800 re f'),
+      b: b.add('<< >>', '1000 0 d0\n0 0 1 rg 100 100 800 800 re f'),
+    }),
+    Encoding: '<< /Type /Encoding /Differences [97 /a /b /c] >>', FirstChar: '97', LastChar: '99', Widths: '[1000 1000 1000]',
+    Resources: '<< >>',
+  }))
+  const half = b.add(dict({ Type: '/ExtGState', ca: '0.5', CA: '0.5' }))
+  const group = (content: string) => b.add(dict({
+    Type: '/XObject', Subtype: '/Form', BBox: '[0 0 100 40]', Group: '<< /S /Transparency >>', Resources: dict({ Font: dict({ F2: times }) }),
+  }), content)
+  const picture = b.add(dict({ Type: '/XObject', Subtype: '/Image', Width: '4', Height: '4', ColorSpace: '/DeviceRGB', BitsPerComponent: '8' }),
+    Uint8Array.from({ length: 48 }, (_, i) => (i * 23) % 256))
+
+  // A Type 3 run with a missing procedure under an alpha; translucent groups around one glyph, which draws
+  // in place, and two, which need a layer; a mode 7 clip over an image, which ends at its `Q`.
+  b.page([
+    'q /Gh gs 1 0 0 rg BT /F3 30 Tf 20 160 Td (abc) Tj ET Q',
+    'q /Gh gs 1 0 0 1 20 100 cm /Fm1 Do Q',
+    'q /Gh gs 1 0 0 1 130 100 cm /Fm2 Do Q',
+    'q BT /F2 48 Tf 7 Tr 20 30 Td (Clip) Tj ET q 200 0 0 60 10 20 cm /Im1 Do Q Q',
+    '0 0 0 rg 10 10 20 5 re f',
+  ], {
+    Font: dict({ F2: times, F3: type3 }),
+    ExtGState: dict({ Gh: half }),
+    XObject: dict({ Fm1: group('BT /F2 24 Tf 5 10 Td (A) Tj ET'), Fm2: group('BT /F2 24 Tf 5 10 Td (AV) Tj ET'), Im1: picture }),
+  })
+  return b.finish()
+}
+
 export const FIXTURE_DOCUMENTS: readonly { name: string; build(): Uint8Array }[] = [
   { name: 'paths', build: paths },
   { name: 'text', build: text },
@@ -346,4 +383,5 @@ export const FIXTURE_DOCUMENTS: readonly { name: string; build(): Uint8Array }[]
   { name: 'shadings', build: shadings },
   { name: 'groups', build: groups },
   { name: 'structure', build: structure },
+  { name: 'glyphs', build: glyphs },
 ]

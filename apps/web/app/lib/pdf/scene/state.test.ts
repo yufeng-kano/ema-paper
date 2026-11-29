@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SceneBuilder, StyleInherit } from './scene.ts'
+import { CompInherit, SceneBuilder, StyleInherit } from './scene.ts'
 import { applyGState, initialState, setFont, StateStack, type GState, type GStateContext } from './state.ts'
 
 const VIEW: [number, number, number, number, number, number] = [1, 0, 0, -1, 0, 792]
@@ -40,6 +40,7 @@ function changeEverything(s: GState) {
   s.dash = [1, 2]
   s.phase = 0.5
   s.styleInherit = StyleInherit.Cap
+  s.alphaInherit = CompInherit.StrokeAlpha
   s.fillAlpha = 0.5
   s.strokeAlpha = 0.25
   s.blend = 1
@@ -57,7 +58,7 @@ describe('the graphics state', () => {
     expect(s.ctm).toEqual(VIEW)
     expect(s.ctm).not.toBe(VIEW)
     expect(s).toMatchObject({ clip: -1, fillPaint: { type: 'solid', rgb: 0 }, strokePaint: { type: 'solid', rgb: 0 },
-      lineWidth: 1, cap: 0, join: 0, miter: 10, dash: [], phase: 0, styleInherit: 0, fillAlpha: 1, strokeAlpha: 1, blend: 0,
+      lineWidth: 1, cap: 0, join: 0, miter: 10, dash: [], phase: 0, styleInherit: 0, alphaInherit: 0, fillAlpha: 1, strokeAlpha: 1, blend: 0,
       mask: -1, maskBlend: 0, transfer: -1, pendingClip: 0 })
     expect(s.text).toMatchObject({ matrix: [1, 0, 0, 1, 0, 0], x: 0, y: 0, hScale: 1, leading: 0, rise: 0, mode: 0,
       font: -1, fontSize: 0, fontDirection: 1 })
@@ -81,6 +82,7 @@ describe('the graphics state', () => {
     inner.text.font = 0
     inner.text.matrix = [3, 0, 0, 3, 0, 0]
     inner.pendingClip = 0
+    inner.alphaInherit = 0
 
     expect(stack.restore()).toBe(true)
     // A restore drops a pending clip (pdf.js nulls `pendingClip`), so only that field differs.
@@ -141,6 +143,23 @@ describe('setGState', () => {
     expect(s.styleInherit).toBe(StyleInherit.Cap | StyleInherit.Join | StyleInherit.Miter)
     applyGState(s, [['LC', 1], ['LJ', 1], ['ML', 2]], builder(), context())
     expect(s.styleInherit).toBe(0)
+  })
+
+  it('clears the inherited bit of each alpha it sets, and only that one', () => {
+    const both = CompInherit.FillAlpha | CompInherit.StrokeAlpha
+    const s = initialState(VIEW)
+    s.alphaInherit = both
+    applyGState(s, [['ca', 0.5]], builder(), context())
+    expect([s.alphaInherit, s.fillAlpha]).toEqual([CompInherit.StrokeAlpha, 0.5])
+    s.alphaInherit = both
+    applyGState(s, [['CA', 0.25]], builder(), context())
+    expect([s.alphaInherit, s.strokeAlpha]).toEqual([CompInherit.FillAlpha, 0.25])
+    applyGState(s, [['ca', 1]], builder(), context())
+    expect(s.alphaInherit).toBe(0)
+    // Other keys leave it alone.
+    s.alphaInherit = both
+    applyGState(s, [['LW', 2], ['BM', 'multiply']], builder(), context())
+    expect(s.alphaInherit).toBe(both)
   })
 
   it('copies the dash array, so the op list’s array is never held', () => {

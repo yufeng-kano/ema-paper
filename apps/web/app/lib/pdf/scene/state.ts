@@ -11,7 +11,7 @@
  */
 
 import { IDENTITY, type Mat6 } from './matrix.ts'
-import { BLEND_MODES, StyleInherit, type SceneBuilder } from './scene.ts'
+import { BLEND_MODES, CompInherit, StyleInherit, type SceneBuilder } from './scene.ts'
 
 /**
  * A fill or stroke colour as the state holds it. The adapter turns it into a scene paint id when a row
@@ -72,6 +72,8 @@ export interface GState {
    * the text that shows it, as pdf.js runs the procedure in that text's state. 0 everywhere else.
    */
   styleInherit: number
+  /** `CompInherit` bits: the alpha a Type 3 glyph's procedure has not set, as `styleInherit` is for the stroke. */
+  alphaInherit: number
   fillAlpha: number
   strokeAlpha: number
   /** Index into `BLEND_MODES`. */
@@ -114,6 +116,7 @@ export function initialState(view: Readonly<Mat6>): GState {
     dash: [],
     phase: 0,
     styleInherit: 0,
+    alphaInherit: 0,
     fillAlpha: 1,
     strokeAlpha: 1,
     blend: 0,
@@ -220,9 +223,11 @@ export function applyGState(state: GState, entries: readonly (readonly [string, 
       }
       case 'CA':
         state.strokeAlpha = value as number
+        state.alphaInherit &= ~CompInherit.StrokeAlpha
         break
       case 'ca':
         state.fillAlpha = value as number
+        state.alphaInherit &= ~CompInherit.FillAlpha
         break
       case 'BM':
         state.blend = Math.max(0, BLEND_MODES.indexOf(value as (typeof BLEND_MODES)[number]))

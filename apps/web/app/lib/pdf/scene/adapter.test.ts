@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { adaptPage, type FontInput, type PageInput } from './adapter.ts'
 import { decodeFixture, fixtureInput } from './fixture.ts'
 import { OPS } from './ops.ts'
-import { BLEND_MODES, ClipKind, Flag, isContainer, Kind, kindName, NoteReason, PaintKind, StyleInherit,
-  type PageScene } from './scene.ts'
+import { BLEND_MODES, ClipKind, CompInherit, Flag, GlyphFlag, isContainer, Kind, kindName, NoteReason, PaintKind,
+  StyleInherit, type PageScene } from './scene.ts'
 
 /** A US Letter page at scale 1: pdf.js's viewport flips y. */
 const VIEW = { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] as [number, number, number, number, number, number] }
@@ -509,16 +509,23 @@ describe('images', () => {
 })
 
 describe('missing inputs', () => {
-  it('note a run of a font pdf.js cannot use, which it draws as one string in a CSS font', () => {
+  it('keep a run of a font pdf.js made up, which it draws as one string in a CSS font, unnoted, and invisible at size 0', () => {
     const invalid: FontInput = { ...OUTLINE, loadedName: 'Arial', isInvalidPDFjsFont: true, fallbackName: 'sans-serif' }
     const scene = adapt(page([
       [OPS.setFont, ['g_d0_f1', 10]],
       [OPS.beginText, null],
+      [OPS.setTextRenderingMode, [3]],
       [OPS.showText, [[glyph('A', 500)]]],
+      [OPS.setFont, ['g_d0_f1', 0]],
+      [OPS.showText, [[glyph('B', 500)]]],
       [OPS.endText, null],
     ], { font: () => invalid }))
     expect(scene.fonts[0]).toMatchObject({ kind: 'invalid', css: 'normal normal "Arial", sans-serif' })
-    expect(notes(scene)).toEqual([[0, NoteReason.InvalidFont]])
+    expect(notes(scene)).toEqual([])
+    // pdf.js fills an invented font's run whatever the mode, but returns at size 0 before it gets there
+    // (build/pdf.mjs 11263-11267, 11314).
+    expect(Array.from(scene.obj.flags.subarray(0, 2), (f) => f & (Flag.Fill | Flag.Invisible | Flag.NotDrawn)))
+      .toEqual([Flag.Fill, Flag.Invisible])
   })
 
   it('make rows marked not drawn, with the reason, and go on', () => {
@@ -684,6 +691,9 @@ const WRITTEN: Record<string, [tree: Record<string, number>, outOfTree?: Record<
   'structure.p3': [{}],
   // Paths that end in `n` paint nothing.
   'structure.p4': [{}],
+  // The Type 3 run, two translucent groups of one run each, the mode 7 run, the image it clips and the
+  // rectangle after it; glyph `a` (d1) and `b` (d0) each fill one path, and `c` has no procedure.
+  'glyphs.p0': [{ Text: 4, Group: 2, Form: 2, Image: 1, Path: 1 }, { Type3Glyph: 2, Path: 2 }],
 }
 
 function kinds(scene: PageScene, from: number, to: number): Record<string, number> {
@@ -795,6 +805,45 @@ describe('what the stored pages carry', () => {
       { paintType: 2, rgb: 0x009900, bbox: [0, 0, 20, 20], xstep: 20, ystep: 20 },
     ])
     expect(scene.tilings.map((t) => scene.obj.kind[t.cell])).toEqual([Kind.TilingCell, Kind.TilingCell])
+  })
+
+  it('text.p2: a d1 procedure’s rows inherit the text’s alpha, and a d0 one’s, after pdf.js’s inserted gs, do not', () => {
+    const scene = stored('text.p2')
+    const inherit = (row: number) => scene.comps.inherit[scene.obj.comp[row]!]
+    const type3 = scene.fonts.findIndex((font) => font.kind === 'type3')
+    // Glyph `a` is the d0 procedure, `b` the d1 one (scripts/pdf-fixtures/documents.ts).
+    const [d0, d1] = ['a', 'b'].map((name) => {
+      const glyph = scene.glyphs.unicode.findIndex((id, g) => scene.glyphs.font[g] === type3 && scene.strings[id] === name)
+      return scene.fonts[type3]!.procs[scene.strings[scene.glyphs.code[glyph]!]!]!
+    })
+    for (let row = d0! + 1; row < scene.obj.end[d0!]!; row++) expect(inherit(row), `row ${row}`).toBe(0)
+    for (let row = d1! + 1; row < scene.obj.end[d1!]!; row++) {
+      expect(inherit(row), `row ${row}`).toBe(CompInherit.FillAlpha | CompInherit.StrokeAlpha)
+    }
+  })
+
+  it('every stored page: no row outside a Type 3 glyph inherits an alpha, the page tree and tiling cells included', () => {
+    for (const name of fixtures.keys()) {
+      const scene = stored(name)
+      const { kind, parent, comp } = scene.obj
+      for (let row = 0; row < scene.count; row++) {
+        let top = row
+        while (parent[top]! >= 0) top = parent[top]!
+        if (kind[top] !== Kind.Type3Glyph) expect(scene.comps.inherit[comp[row]!], `${name} row ${row}`).toBe(0)
+      }
+    }
+  })
+
+  it('glyphs.p0: a Type 3 run with a missing procedure is drawn, its missing glyph NotInFont', () => {
+    const scene = stored('glyphs.p0')
+    const run = rowsOf(scene, Kind.Text).find((row) => scene.fonts[scene.glyphs.font[scene.obj.d0[row]!]!]!.kind === 'type3')!
+    expect(notes(scene)).toEqual([])
+    expect(scene.obj.flags[run]! & (Flag.NotDrawn | Flag.Fill)).toBe(Flag.Fill)
+    const glyphs = Array.from({ length: scene.obj.d1[run]! }, (_, k) => scene.obj.d0[run]! + k)
+    expect(glyphs.map((g) => [scene.strings[scene.glyphs.unicode[g]!], scene.glyphs.flags[g]! & GlyphFlag.NotInFont]))
+      .toEqual([['a', 0], ['b', 0], ['c', GlyphFlag.NotInFont]])
+    // The run is shown at ca 0.5, which the d1 glyph's fill takes.
+    expect(scene.comps.fillAlpha[scene.obj.comp[run]!]).toBe(0.5)
   })
 
   it('text.p0: each font’s kind, CSS and remeasure flag, and Tz in the run’s matrix', () => {

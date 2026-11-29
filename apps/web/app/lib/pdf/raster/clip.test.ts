@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PageScene } from '../scene/scene.ts'
 import { Lines } from './buffers.ts'
-import { ClipCache, intersectStrips, type StripRun } from './clip.ts'
+import { ClipCache, intersectStrips, PASS, type StripRun } from './clip.ts'
 import { composeList } from './compose.ts'
 import { ListBuilder } from './encode.ts'
 import { NO_SLOT } from './protocol.ts'
@@ -140,43 +140,92 @@ describe('the strip intersection', () => {
 })
 
 describe('the clip cache', () => {
-  /** Clip nodes 0 (a rectangle), 1 (0 ∩ a triangle), 2 (1 ∩ a rectangle beside it: nothing) and 3 (2 ∩ anything). */
-  const shapes = [rectangle(4, 4, 40, 40), [[0, 0, 60, 20, 10, 46]], rectangle(44, 0, 60, 48), rectangle(0, 0, 64, 48)]
-  const scene = {
-    clips: {
-      parent: Int32Array.of(-1, 0, 1, 2, -1),
-      kind: Uint8Array.of(0, 0, 0, 0, 1),
-      evenOdd: Uint8Array.of(0, 0, 0, 0, 0),
-      d0: Int32Array.of(0, 1, 2, 3, 0),
-      d1: Int32Array.of(1, 2, 3, 4, 0),
-      xform: Int32Array.of(0, 0, 0, 0, 0),
-    },
-  } as unknown as PageScene
+  /**
+   * Clip nodes 0 (a rectangle), 1 (0 ∩ a triangle), 2 (1 ∩ a rectangle beside it: nothing), 3 (2 ∩ anything), 4 (a
+   * root that does not clip), 5 (4 ∩ a rectangle) and 6 (a root that clips everything) with 7 under it.
+   */
+  const shapes = [rectangle(4, 4, 40, 40), [[0, 0, 60, 20, 10, 46]], rectangle(44, 0, 60, 48), rectangle(0, 0, 64, 48),
+    null, rectangle(20, 10, 50, 30), [], rectangle(0, 0, 64, 48)]
+  const scene = { clips: { parent: Int32Array.of(-1, 0, 1, 2, -1, 4, -1, 6) } } as unknown as PageScene
+
+  /** A raster over `shapes` that records the nodes it was asked for: PASS for a null shape, null for an empty one. */
+  function recording(asked: number[]) {
+    return (node: number, out: Strips): StripRun | null => {
+      asked.push(node)
+      const shape = shapes[node]
+      if (shape === null) {
+        return PASS
+      }
+      const run = rasterise(shape!, false, out)
+      return run.end > run.start ? run : null
+    }
+  }
+  const own = (node: number) => coverage(rasterise(shapes[node]!, false, new Strips()))
+  const product = (a: Uint8Array, b: Uint8Array) => a.map((value, i) => (value * b[i]! + 255) >> 8)
 
   it('builds each chain once, parent ∩ own, and gives null when it clips everything', () => {
     const asked: number[] = []
-    const cache = new ClipCache(scene, (pathStart, _end, _xform, evenOdd, out) => {
-      asked.push(pathStart)
-      const run = rasterise(shapes[pathStart]!, evenOdd, out)
-      return run.end > run.start ? run : null
-    })
+    const cache = new ClipCache(scene, recording(asked))
     const one = cache.get(1)
-    expect(one).not.toBeNull()
-    const own = coverage(rasterise(shapes[1]!, false, new Strips()))
-    const parent = coverage(rasterise(shapes[0]!, false, new Strips()))
-    expect(coverage(one!)).toEqual(own.map((value, i) => (value * parent[i]! + 255) >> 8))
+    expect(one).toBeTruthy()
+    expect(coverage(one!)).toEqual(product(own(1), own(0)))
     expect(cache.get(1)).toBe(one)
-    expect(cache.get(0)).not.toBeNull()
+    expect(cache.get(0)).toBeTruthy()
     expect(asked).toEqual([0, 1])
 
     expect(cache.get(2)).toBeNull()
     // Under a chain that clips everything, the own path is never rasterised.
     expect(cache.get(3)).toBeNull()
     expect(asked).toEqual([0, 1, 2])
+    expect(cache.get(6)).toBeNull()
+    expect(cache.get(7)).toBeNull()
+    expect(asked).toEqual([0, 1, 2, 6])
 
-    expect(() => cache.get(4)).toThrow(/text clip/)
     cache.clear()
     cache.get(1)
-    expect(asked).toEqual([0, 1, 2, 0, 1])
+    expect(asked).toEqual([0, 1, 2, 6, 0, 1])
+  })
+
+  it('gives a node that does not clip its parent’s chain, or no clip at a root, and asks for it once', () => {
+    const asked: number[] = []
+    const cache = new ClipCache(scene, recording(asked))
+    expect(cache.get(4)).toBeUndefined()
+    expect(cache.get(4)).toBeUndefined()
+    expect(asked).toEqual([4])
+    const five = cache.get(5)
+    expect(coverage(five!)).toEqual(own(5))
+    expect(asked).toEqual([4, 5])
+
+    // Under a clipping parent, a node that does not clip is the parent's chain itself.
+    const parents = { clips: { parent: Int32Array.of(-1, -1, -1, -1, 0) } } as unknown as PageScene
+    const under = new ClipCache(parents, recording([]))
+    expect(under.get(4)).toBe(under.get(0))
+  })
+
+  it('cuts every root node by its base, answers the base for node -1, and forgets everything on reset', () => {
+    expect(new ClipCache(scene, recording([])).get(-1)).toBeUndefined()
+
+    const base = rasterise(rectangle(0, 0, 32, 24), false, new Strips())
+    const asked: number[] = []
+    const cache = new ClipCache(scene, recording(asked))
+    cache.reset(recording(asked), base)
+    expect(cache.get(-1)).toBe(base)
+    expect(coverage(cache.get(0)!)).toEqual(product(coverage(base), own(0)))
+    expect(cache.get(4)).toBe(base)
+    expect(coverage(cache.get(5)!)).toEqual(product(coverage(base), own(5)))
+
+    // A base that clips everything: no root is ever rasterised.
+    const nothing: number[] = []
+    cache.reset(recording(nothing), null)
+    expect(cache.get(0)).toBeNull()
+    expect(cache.get(-1)).toBeNull()
+    expect(nothing).toEqual([])
+
+    // A new base: every run is built again against it.
+    const other = rasterise(rectangle(16, 0, 64, 48), false, new Strips())
+    const again: number[] = []
+    cache.reset(recording(again), other)
+    expect(coverage(cache.get(0)!)).toEqual(product(coverage(other), own(0)))
+    expect(again).toEqual([0])
   })
 })

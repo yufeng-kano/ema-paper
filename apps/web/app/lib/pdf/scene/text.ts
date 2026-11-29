@@ -208,7 +208,7 @@ export function placeGlyphs(items: readonly unknown[], state: GState, font: Font
  * recorded boxes use it, else a box generous enough for a system font's ascent, descent and overhang.
  * A rotated glyph turns about its origin, so its box is square.
  */
-function missingEmBox(font: FontRecord, advance: number, rotated: boolean): Box4 {
+export function missingEmBox(font: FontRecord, advance: number, rotated: boolean): Box4 {
   const bbox = font.bbox
   if (!rotated && bbox !== null && bbox[0] !== bbox[2] && bbox[1] !== bbox[3]) {
     return boxThrough(font.fontMatrix, [Math.min(bbox[0], bbox[2]), Math.min(bbox[1], bbox[3]),
