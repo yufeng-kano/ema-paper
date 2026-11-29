@@ -12,10 +12,11 @@
  * Copyright 2024 Mozilla Foundation, THIRD_PARTY_NOTICES § 1.
  * Changed: DrawOPS in and out, and a drawing op with no current point starts a subpath at its first point, as Path2D
  * does; a zero-length subpath with round caps draws a dot (PDF 8.5.3.2); the dashes ignore a close that ends a
- * subpath with no segment, where kurbo strokes a wrong one; the inner side of a bevel, round or over-limit miter
- * join runs through the pivot, as kurbo's miter within its limit does, where kurbo cuts across; a dash pattern
- * with a negative or non-finite entry strokes undashed; the arcs are always on the unit circle, so the ellipse
- * rotation is left out; pdf.js's width rule applied by the caller.
+ * subpath with no segment, where kurbo strokes a wrong one, and play a subpath that ends on its start inside its
+ * first dash in path order, where kurbo puts the dash's last piece after its close; the inner side of a bevel, round
+ * or over-limit miter join runs through the pivot, as kurbo's miter within its limit does, where kurbo cuts across;
+ * a dash pattern with a negative or non-finite entry strokes undashed; the arcs are always on the unit circle, so the
+ * ellipse rotation is left out; pdf.js's width rule applied by the caller.
  */
 import type { Mat6 } from '../scene/matrix.ts'
 import { DRAW_OPS } from '../scene/ops.ts'
@@ -728,6 +729,13 @@ function dashIterator(inner: () => PathEl | null, dashOffset: number, dashes: re
         result = segToEl(segSubsegment(currentSeg, t, 1))
       }
       dashRemaining -= segRemaining
+      // Not as kurbo, which returns this piece to be stashed only after getInput: a subpath that ends on its start
+      // inside its first dash has its close stashed at once there, so the piece would follow the close, drawn back
+      // from the start as a loop after a chord. Stashed first, the dash plays back in path order.
+      if (state === TO_STASH && result !== null) {
+        stash.push(result)
+        result = null
+      }
       getInput()
     }
     return result

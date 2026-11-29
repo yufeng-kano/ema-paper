@@ -31,8 +31,8 @@ export interface OpListFixture {
   /** By `commonObjs` id, `<loadedName>_path_<fontChar>`; a glyph with an empty outline is absent. */
   glyphBounds: Record<string, Box4>
   /**
-   * By commonObjs id, the outline pdf.js sent while this page was read, widened to Float32; the same keys as
-   * `glyphBounds`.
+   * By commonObjs id, the outline of each glyph this page shows, as pdf.js sent it for the document (once, maybe while an
+   * earlier page was read), widened to Float32; the same keys as `glyphBounds`.
    */
   glyphPaths: Record<string, Float32Array>
   /** The size delivered, and whether pdf.js smooths it (`/Interpolate`). */

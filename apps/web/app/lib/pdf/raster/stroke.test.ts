@@ -398,6 +398,19 @@ describe('strokeToFill', () => {
     expect(contours(stroke(square, { width: 2, dash: [50, 5] }))).toHaveLength(2)
   })
 
+  it('strokes a closed path that ends on its start inside one dash as it strokes it undashed', () => {
+    // A circle of radius 20 in four cubics, its last one ending on the start point, as a glyph's contour does: the
+    // dash's last piece comes before the close, with no chord back to the start and no loop after it.
+    const k = (4 / 3) * (Math.SQRT2 - 1) * 20
+    const circle = [moveTo, 20, 0, curveTo, 20, k, k, 20, 0, 20, curveTo, -k, 20, -20, k, -20, 0,
+      curveTo, -20, -k, -k, -20, 0, -20, curveTo, k, -20, 20, -k, 20, 0, closePath]
+    const data = (out: PathBuffer) => Array.from(out.data.subarray(0, out.length))
+    expect(data(stroke(circle, { width: 2, dash: [600, 300] }))).toEqual(data(stroke(circle, { width: 2 })))
+    // The same with straight sides.
+    const square = [moveTo, 0, 0, lineTo, 10, 0, lineTo, 10, 10, lineTo, 0, 10, lineTo, 0, 0, closePath]
+    expect(data(stroke(square, { width: 2, dash: [50, 5] }))).toEqual(data(stroke(square, { width: 2 })))
+  })
+
   it('ignores a close that ends a dashed subpath with no segment', () => {
     // kurbo plays the held-back dash from the wrong point there: after an open line, its first dash comes from
     // the origin; alone, with round caps, two dots at the origin.

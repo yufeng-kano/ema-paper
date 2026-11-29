@@ -1,8 +1,8 @@
 /**
  * The page scene: one page's objects as a structure of typed arrays, built once per reading of its
  * operator list (docs/pdf-viewer.md § The WebGPU renderer, *The page scene*). Every kind, pool and
- * flag the later stages draw from is here from stage 3, so the layout never changes under them, with one
- * exception: `comps.inherit`, which stage 5 adds as version 2.
+ * flag the later stages draw from is here from stage 3, so the layout never changes under them, with two
+ * exceptions, which stage 5 adds as version 2: `comps.inherit` and `obj.fontSize`.
  *
  * Rows are in paint order and form a pre-order tree: a container's children follow it, and `end` is
  * one past its last descendant. Rows `[0, treeEnd)` are the page; the rows after are the out-of-tree
@@ -103,6 +103,12 @@ export interface ObjectColumns {
   d0: Int32Array
   d1: Int32Array
   op: Int32Array
+  /**
+   * A `Text` row's font size as pdf.js's `setFont` leaves it, the `Tf` size made positive; 0 for every other row. The
+   * row's `xform` holds it folded in; a glyph with no outline needs it apart, since pdf.js sets the canvas font to it.
+   * A double, as pdf.js keeps it, so the canvas font is the one pdf.js sets.
+   */
+  fontSize: Float64Array
 }
 export interface ClipColumns {
   parent: Int32Array
@@ -232,6 +238,7 @@ export interface RowInit {
   comp?: number
   d0?: number
   d1?: number
+  fontSize?: number
 }
 export interface StrokeStyle {
   width: number
@@ -309,6 +316,7 @@ export class SceneBuilder {
     d0: new Int32Array(n),
     d1: new Int32Array(n),
     op: new Int32Array(n),
+    fontSize: new Float64Array(n),
   }))
 
   #xforms = new Pool(64, (n) => ({ values: new Float64Array(n * 6) }))
@@ -617,6 +625,7 @@ export class SceneBuilder {
     c.d0[i] = init.d0 ?? -1
     c.d1[i] = init.d1 ?? -1
     c.op[i] = op
+    c.fontSize[i] = init.fontSize ?? 0
     return i
   }
 

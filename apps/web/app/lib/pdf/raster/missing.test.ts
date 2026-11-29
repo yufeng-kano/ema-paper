@@ -108,34 +108,37 @@ function pdfjsShowGlyph(ctx: Readonly<Mat6>, glyph: PdfjsGlyph, x: number, verti
 }
 
 /**
- * One glyph through the oracle and through missingPlacement. The page's text space is a rotation with no scale,
- * so the device em is the font size and the font size the painter is asked for is pdf.js's browser font size.
+ * One glyph through the oracle and through missingPlacement. The page's text space is a rotation scaled by `zoom`,
+ * so the device em is `zoom` times the font size, and the font size the painter is asked for must be pdf.js's
+ * browser font size, the font size held to 16-100 px, whatever the zoom.
  */
 function againstPdfjs(glyph: PdfjsGlyph, vertical: boolean, remeasure: boolean, aa: boolean, fontSize: number,
-  em: GlyphMetrics): { placed: Mat6; oracle: Mat6; calls: number } {
+  em: GlyphMetrics, zoom = 1): { placed: Mat6; oracle: Mat6; calls: number } {
   const fm0 = 0.001
   const fontSizeScale = fontSize / Math.min(Math.max(fontSize, MIN_FONT_PX), MAX_FONT_PX)
   const browserFontSize = fontSize / fontSizeScale
-  const ctx = multiply(rotation(25, 300, 200), [fontSizeScale, 0, 0, fontSizeScale, 0, 0])
+  const ctx = multiply(multiply(rotation(25, 300, 200), [zoom, 0, 0, zoom, 0, 0]), [fontSizeScale, 0, 0, fontSizeScale, 0, 0])
   const { fillText, origin } = pdfjsShowGlyph(ctx, glyph, 12.5, vertical, remeasure, aa, fontSize, fontSizeScale, fm0,
     () => scaled(em, browserFontSize))
   // The glyph's em space, y up, at its origin: one em is browserFontSize units of `ctx` after its scale.
   const u = multiply(ctx, [browserFontSize, 0, 0, -browserFontSize, origin[0], origin[1]])
   const { painter, calls } = recorder(aa, em)
-  const placed = missingPlacement(u, vertical && !glyph.isRotated ? -glyph.vmetric[0] : glyph.width, fm0,
+  const placed = missingPlacement(u, fontSize, vertical && !glyph.isRotated ? -glyph.vmetric[0] : glyph.width, fm0,
     glyph.isRotated, remeasure, painter, 'A', CSS)
-  expect(placed.size).toBeCloseTo(browserFontSize, 9)
+  expect(placed.size).toBe(browserFontSize)
   return { placed: placed.matrix, oracle: fillText, calls: calls.length }
 }
 
 describe('a glyph with no outline: its placement', () => {
-  it('takes the device em clamped to 16..100 px as its size, and measures once at it', () => {
-    for (const [em, size] of [[9, 16], [40, 40], [300, 100]] as const) {
-      // A horizontal scale of 1.5 (Tz 150): the device em is the larger axis, not the font size's.
+  it('takes the font size clamped to 16..100 px as its size, whatever the device em, and measures once at it', () => {
+    // [Tf, device em, size]: setFont's browserFontSize, from the Tf size alone. Tf 12 at 160 px per em is fixture
+    // text p1 at 500 %, drawn by pdf.js at 16 px scaled by 10, not at 100 px scaled by 1.6.
+    for (const [fontSize, em, size] of [[12, 160, 16], [9, 9, 16], [40, 9, 40], [40, 300, 40], [300, 40, 100]] as const) {
+      // A horizontal scale of 1.5 (Tz 150) as well: no axis of the device em matters.
       const u = multiply(rotation(30, 70, 90), [em, 0, 0, -em / 1.5, 0, 0])
       const { painter, calls } = recorder(true, { width: 0.6, left: 0, right: 0.6, ascent: 0.7, descent: 0.2 })
-      const placed = missingPlacement(u, 600, 0.001, false, false, painter, 'g', CSS)
-      expect(placed.size).toBeCloseTo(size, 9)
+      const placed = missingPlacement(u, fontSize, 600, 0.001, false, false, painter, 'g', CSS)
+      expect(placed.size, `Tf ${fontSize} at ${em} px per em`).toBe(size)
       expect(calls).toEqual([['g', CSS, placed.size]])
       expect(placed.metrics.width).toBeCloseTo(0.6 * placed.size, 9)
     }
@@ -146,7 +149,7 @@ describe('a glyph with no outline: its placement', () => {
     for (const em of [9, 40, 300]) {
       const u = multiply(rotation(-20, 55.25, 81.5), [1.2 * em, 0.1 * em, 0, -em, 0, 0])
       const { painter } = recorder(true, { width: 0.6, left: 0, right: 0.6, ascent: 0.7, descent: 0.2 })
-      const { matrix, size } = missingPlacement(u, 600, 0.001, false, false, painter, 'g', CSS)
+      const { matrix, size } = missingPlacement(u, 12, 600, 0.001, false, false, painter, 'g', CSS)
       for (const [fx, fy, ex, ey] of [[0, 0, 0, 0], [size, 0, 1, 0], [0, size, 0, -1], [size, -size, 1, 1]] as const) {
         const [x, y] = apply(matrix, fx, fy)
         const [x2, y2] = apply(u, ex, ey)
@@ -163,7 +166,7 @@ describe('a glyph with no outline: its placement', () => {
     const em = { width: 0.6, left: 0.05, right: 0.55, ascent: 0.7, descent: 0.2 }
     const place = (width: number, aa: boolean, remeasure = true) => {
       const { painter, calls } = recorder(aa, em)
-      const placed = missingPlacement(u, width, 0.001, false, remeasure, painter, 'g', CSS)
+      const placed = missingPlacement(u, 40, width, 0.001, false, remeasure, painter, 'g', CSS)
       expect(calls.length).toBe(1)
       return placed.matrix
     }
@@ -181,20 +184,23 @@ describe('a glyph with no outline: its placement', () => {
 
     // The same cases on a rotated page and against pdf.js's own steps.
     for (const [width, aa] of [[500, true], [500, false], [700, true], [600, true], [0, true]] as const) {
-      const { placed, oracle, calls } = againstPdfjs({ width, vmetric: [-1000, 300, 880], isRotated: false }, false, true, aa, 40, em)
-      expectMatrix(placed, oracle)
-      expect(calls).toBe(1)
+      for (const [fontSize, zoom] of [[40, 1], [12, 13.3], [150, 0.4]] as const) {
+        const { placed, oracle, calls } = againstPdfjs({ width, vmetric: [-1000, 300, 880], isRotated: false }, false, true, aa,
+          fontSize, em, zoom)
+        expectMatrix(placed, oracle)
+        expect(calls).toBe(1)
+      }
     }
   })
 
   it('centres a rotated vertical glyph as pdf.js does (B 11355-11365), and remeasures it', () => {
     const glyph: PdfjsGlyph = { width: 960, vmetric: [-1000, 480, 880], isRotated: true }
-    for (const fontSize of [40, 300]) {
+    for (const [fontSize, zoom] of [[40, 1], [300, 1], [10, 6.5]] as const) {
       // Measured narrower than 960, wider, and wider without antialiasing.
       for (const [width, aa] of [[0.9, true], [1.1, true], [1.1, false]] as const) {
         const em = { width, left: 0.02, right: width - 0.03, ascent: 0.75, descent: 0.12 }
         // The text is not remeasured: the rotation alone measures it.
-        const { placed, oracle, calls } = againstPdfjs(glyph, true, false, aa, fontSize, em)
+        const { placed, oracle, calls } = againstPdfjs(glyph, true, false, aa, fontSize, em, zoom)
         expectMatrix(placed, oracle)
         expect(calls).toBe(1)
       }

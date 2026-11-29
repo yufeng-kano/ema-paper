@@ -8,12 +8,13 @@
  * Apache-2.0, Copyright 2024 Mozilla Foundation (THIRD_PARTY_NOTICES § 1). Changed: glyphs are
  * recorded instead of drawn, so what needs the browser's `measureText` (the `remeasure` squeeze or
  * centring, an `isRotated` glyph's centring) is left to the stage that draws, which keeps each glyph's
- * PDF width and flags for it; the box covers the centring's move. docs/pdf-viewer.md § What is taken
- * from where.
+ * PDF width and flags for it; the box covers the centring's move; a Type 3 glyph names its procedure,
+ * by the text state too for one that shows text. docs/pdf-viewer.md § What is taken from where.
  */
 
 import type { FontInput } from './adapter.ts'
 import { apply, boxThrough, multiply, union, type Box4, type Mat6 } from './matrix.ts'
+import { OPS } from './ops.ts'
 import { GlyphFlag, type FontRecord, type SceneBuilder } from './scene.ts'
 import type { GState } from './state.ts'
 
@@ -33,8 +34,11 @@ interface PlacedRun {
   box: Box4 | null
   /** The distance the run moved `text.x` (or `text.y` for vertical text), as pdf.js applies it. */
   advance: number
-  /** Type 3: the `operatorListId`s the run uses, each once, in order. */
-  procs: string[]
+  /**
+   * Type 3: the procedures the run uses, each once, in order: the glyph's `operatorListId`, and the name its glyphs
+   * give it in `glyphs.code`, which a procedure that shows text extends by the text state it runs in.
+   */
+  procs: { id: string; name: string }[]
 }
 
 /** A `showText` item that is not a number, after the structured clone (pdf.js `Glyph`, W 25246-25264). */
@@ -84,6 +88,10 @@ export function placeGlyphs(items: readonly unknown[], state: GState, font: Font
     run.xform = multiply([base[0], base[1], base[2], base[3], 0, 0],
       [hScale * fontSize * fm[0], direction * fontSize * fm[1], hScale * fontSize * fm[2], direction * fontSize * fm[3], 0, 0])
     const spacingDir = font.vertical ? 1 : -1
+    // pdf.js runs a procedure after save() (11458-11466), in this text state and line width: the text a procedure
+    // shows is placed and given its mode by them, so such a procedure is adapted once per state it runs in.
+    const textKey = [text.font, fontSize, direction, text.hScale, text.charSpacing, text.wordSpacing, text.leading,
+      text.rise, text.mode, state.lineWidth].join('|')
     let x = 0
     for (const item of items) {
       if (typeof item === 'number') {
@@ -92,11 +100,20 @@ export function placeGlyphs(items: readonly unknown[], state: GState, font: Font
       }
       const glyph = item as Glyph
       const id = glyph.operatorListId ?? ''
-      const hasProc = fontInput.type3Procs?.has(id) === true
+      const proc = fontInput.type3Procs?.get(id)
+      const hasProc = proc !== undefined
+      let used = run.procs.find((p) => p.id === id)
+      if (used === undefined) {
+        let showsText = false
+        for (let k = 0; proc !== undefined && k < proc.fnArray.length && !showsText; k++) {
+          showsText = proc.fnArray[k] === OPS.showText
+        }
+        used = { id, name: showsText ? `${id}|${textKey}` : id }
+        run.procs.push(used)
+      }
       const [ox, oy] = apply(base, text.x + hScale * (x + fontSize * fm[4]), text.y + text.rise + direction * fontSize * fm[5])
-      add(b.string(id), ox, oy, glyph.width,
+      add(b.string(used.name), ox, oy, glyph.width,
         glyph.unicode, (glyph.isSpace ? GlyphFlag.Space : 0) | (hasProc ? 0 : GlyphFlag.NotInFont))
-      if (!run.procs.includes(id)) run.procs.push(id)
       const em = hasProc && fontSize !== 0 ? bounds(font.loadedName, id) : null
       if (em !== null) grow([...run.xform.slice(0, 4), ox, oy] as Mat6, em)
       if (fontSize !== 0) x += glyph.width * fm[0] * fontSize + ((glyph.isSpace ? text.wordSpacing : 0) + text.charSpacing) * direction

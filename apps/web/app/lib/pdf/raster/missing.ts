@@ -3,13 +3,12 @@
  * raster worker's painter draws one with, the box it reads back, that coverage as strips, and the stand-in painter
  * the tests and the hash script draw with.
  *
- * Ported from pdf.js 6.5.438 (build/pdf.mjs 9575-9576, 11099-11110, 11348-11386: `setFont`'s CSS string and
- * `showText`'s rotated-glyph centring and remeasuring), Apache-2.0, Copyright 2024 Mozilla Foundation,
- * THIRD_PARTY_NOTICES § 1.
- * Changed: the canvas font size is the device em clamped to pdf.js's 16-100 px rather than the Tf size, which the
- * scene does not keep; the placement is a matrix for a canvas the worker reads back, not drawn on the page's canvas.
+ * Ported from pdf.js 6.5.438 (build/pdf.mjs 9575-9576, 11099-11110, 11303-11306, 11348-11386: `setFont`'s CSS string
+ * and canvas font size, the Tf size clamped to 16-100 px, and `showText`'s scale by fontSizeScale, rotated-glyph
+ * centring and remeasuring), Apache-2.0, Copyright 2024 Mozilla Foundation, THIRD_PARTY_NOTICES § 1.
+ * Changed: the placement is a matrix for a canvas the worker reads back, not drawn on the page's canvas.
  */
-import { apply, invert, maxScale, multiply, type Mat6 } from '../scene/matrix.ts'
+import { apply, invert, multiply, type Mat6 } from '../scene/matrix.ts'
 import type { StripRun } from './clip.ts'
 import type { GlyphMetrics, GlyphPainter } from './protocol.ts'
 import { SENTINEL_X, type Strips } from './strips.ts'
@@ -29,15 +28,16 @@ export interface MissingPlacement { matrix: Mat6; size: number; metrics: GlyphMe
 
 /**
  * Where the painter draws a glyph that has no outline. `u` maps the glyph's em space (y up, the origin at the
- * glyph's origin) to target px; `glyphWidth` is the scene's `glyphs.width` and `fm0` the font matrix's a. Measures
- * once, always, at the returned size.
+ * glyph's origin) to target px; `fontSize` is the row's `obj.fontSize`, `glyphWidth` the scene's `glyphs.width` and
+ * `fm0` the font matrix's a. Measures once, always, at the returned size.
  */
-export function missingPlacement(u: Readonly<Mat6>, glyphWidth: number, fm0: number, rotated: boolean,
+export function missingPlacement(u: Readonly<Mat6>, fontSize: number, glyphWidth: number, fm0: number, rotated: boolean,
   remeasure: boolean, painter: GlyphPainter, text: string, css: string): MissingPlacement {
   // Em, y down: canvas text space at 1 px per em.
   let d = multiply(u, [1, 0, 0, -1, 0, 0])
-  // pdf.js clamps the Tf size here; the scene keeps none, so the device em stands in (the header's deviation).
-  const size = Math.min(Math.max(maxScale(d), MIN_FONT_PX), MAX_FONT_PX)
+  // setFont's browserFontSize (B 11108): the canvas font is at the Tf size held to 16-100 px, whatever the device em.
+  // Dividing d by it below is showText's scale(fontSizeScale) (B 11303-11306).
+  const size = Math.min(Math.max(fontSize, MIN_FONT_PX), MAX_FONT_PX)
   const metrics = painter.measure(text, css, size)
   if (rotated) {
     // B 11355-11365 with fontSizeScale folded away: rotate(π/2) about the origin, centred on the vertical

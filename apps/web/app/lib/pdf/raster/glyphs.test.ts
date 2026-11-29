@@ -26,7 +26,7 @@ describe('the glyph store', () => {
     expect(Array.from(store.data.subarray(store.starts[b], store.starts[b]! + store.lengths[b]!))).toEqual([4, 5, 6, 7, 8])
   })
 
-  it('keeps the earlier outlines while it grows past its first size', () => {
+  it('keeps the earlier outlines while it grows past its first size, and past each doubling after', () => {
     const store = new GlyphStore()
     const first = outlines(10, 1000)
     store.add(first.ids, first.offsets, first.paths)
@@ -34,7 +34,14 @@ describe('the glyph store', () => {
     store.add(second.ids, second.offsets, second.paths)
     expect(store.used).toBe(20_000)
     expect(store.data.length).toBeGreaterThanOrEqual(20_000)
-    for (let k = 0; k < 20; k++) {
+    // Three more past 65,536 entries: each copy that grows the store must carry everything held, not its first size.
+    for (const start of [20, 40, 60]) {
+      const more = outlines(20, 1000, start)
+      store.add(more.ids, more.offsets, more.paths)
+    }
+    expect(store.used).toBe(80_000)
+    expect(store.data.length).toBeGreaterThan(65_536)
+    for (let k = 0; k < 80; k++) {
       const slot = store.slot(`f_path_${k}`)
       expect(slot).toBe(k)
       expect(store.lengths[slot]).toBe(1000)

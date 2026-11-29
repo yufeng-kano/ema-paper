@@ -38,7 +38,7 @@ const PAGES: Page[] = readdirSync(FIXTURES).filter((entry) => entry.endsWith('.o
     const { width, height } = textureSize(size.width, size.height)
     return mipChain(patternTexture(width, height, slot))
   })
-  // The outlines pdf.js sent while the page was read, as the renderer posts them to the worker.
+  // The outlines of the glyphs the page shows, as pdf.js sent them for the document and the renderer posts them to the worker.
   const store = new GlyphStore()
   const request = packGlyphs(Object.keys(fixture.glyphPaths), (id) => fixture.glyphPaths[id]!, new Set())
   if (request !== null) {
@@ -111,6 +111,8 @@ function payloads(instances: Uint32Array): number[] {
 
 describe('runRegion on the stored fixture pages', () => {
   it('draws each page whole and as four quadrant targets with the same pixels, but at a rounding tie', () => {
+    // The two pages with such a tie; every other page agrees exactly, as in stage 4.
+    const ties = new Set(['text.p0', 'glyphs.p0'])
     for (const p of PAGES) {
       const whole = picture(p)
       // Splits on the 4 px tile grid, so each quadrant's strips are cut where the whole page's are.
@@ -136,8 +138,12 @@ describe('runRegion on the stored fixture pages', () => {
             differing += differs ? 1 : 0
           }
         }
-        expect(largest, `${p.name} quadrant at ${x0}, ${y0}`).toBeLessThanOrEqual(1)
-        expect(differing, `${p.name} quadrant at ${x0}, ${y0}`).toBeLessThanOrEqual(w * h / 10_000)
+        if (ties.has(p.name)) {
+          expect(largest, `${p.name} quadrant at ${x0}, ${y0}`).toBeLessThanOrEqual(1)
+          expect(differing, `${p.name} quadrant at ${x0}, ${y0}`).toBeLessThanOrEqual(w * h / 10_000)
+        } else {
+          expect(differing, `${p.name} quadrant at ${x0}, ${y0}`).toBe(0)
+        }
       }
     }
   })
@@ -536,6 +542,11 @@ describe('runRegion text', () => {
     const tall = ring([40, 0, 0, -20, 0, 0], 0)
     expect(tall.ink(50, 0, 51, 100)).toBeCloseTo(2, 1)
     expect(tall.ink(0, 60, 100, 61)).toBeCloseTo(4, 1)
+    // Sheared, as an italic made by Tm: pdf.js divides the larger row norm, hypot(40, 20), by the determinant 800, so
+    // one px is 0.0559 em and the ring holds 4 × 0.0559 × 800 = 179 px of ink; the column norms would give 0.05 em, 160.
+    const sheared = ring([40, 0, 20, -20, 0, 0], 0).ink(0, 0, 100, 100)
+    expect(sheared).toBeGreaterThan(175)
+    expect(sheared).toBeLessThan(183)
     // 0.0025 em at 40 px per em is 0.1 px: about 16 px of ink, not the 160 a 1 px floor would give.
     const thin = ring([40, 0, 0, -40, 0, 0], 0.0025).ink(0, 0, 100, 100)
     expect(thin).toBeGreaterThan(14)
@@ -590,11 +601,16 @@ describe('runRegion text', () => {
 
 describe('runRegion text clips', () => {
   /** A page-wide black rect under the text clip of glyphs at `glyphs`, 30 px per em, plus what `more` adds. */
-  const clippedRect = (glyphs: GlyphAt[], options: { kind?: FontRecord['kind']; hidden?: boolean; after?: [number, number, number, number] } = {}) =>
+  const clippedRect = (glyphs: GlyphAt[], options: { kind?: FontRecord['kind']; hidden?: boolean; inForm?: boolean;
+    after?: [number, number, number, number] } = {}) =>
     render(built((b) => {
       const font = b.font(fontRecord(options.kind ?? 'outline', 'f'))
       const oc = options.hidden ? b.open(Kind.OptionalContent, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), d0: 0 }) : -1
+      const form = options.inForm ? b.open(Kind.Form, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY) }) : -1
       const row = textRow(b, font, glyphs, [30, 0, 0, -30, 0, 0], { flags: Flag.ClipOnly, clip: -1 })
+      if (form >= 0) {
+        b.close(form)
+      }
       if (oc >= 0) {
         b.close(oc)
       }
@@ -620,9 +636,16 @@ describe('runRegion text clips', () => {
     expect(page.at(45, 50)).toEqual(WHITE)
   })
 
-  it('sets no clip when every clip row is under hidden optional content', () => {
+  it('sets no clip when every clip row is under hidden optional content, however deep inside it', () => {
     const page = clippedRect([{ x: 20, y: 60 }], { hidden: true })
     expect(page.at(80, 80)).toEqual([0, 0, 0])
+    expect(page.ink(0, 0, 100, 100)).toBeCloseTo(10_000, 0)
+    // Inside a form inside the hidden optional content: pdf.js's contentVisible holds there too.
+    expect(clippedRect([{ x: 20, y: 60 }], { hidden: true, inForm: true }).ink(0, 0, 100, 100)).toBeCloseTo(10_000, 0)
+  })
+
+  it('sets no clip for a run of glyphs that are not in their font, which pdf.js never pushes', () => {
+    const page = clippedRect([{ x: 20, y: 60, flags: GlyphFlag.NotInFont }, { x: 40, y: 60, flags: GlyphFlag.NotInFont }])
     expect(page.ink(0, 0, 100, 100)).toBeCloseTo(10_000, 0)
   })
 
@@ -649,15 +672,16 @@ describe('runRegion text clips', () => {
 describe('runRegion glyphs with no outline', () => {
   const MISSING_CSS = 'normal normal "g", sans-serif'
 
-  it('draws a glyph at missingPlacement’s matrix, in its fill colour, under its row’s clip', () => {
+  it('draws a glyph at missingPlacement’s matrix and its row’s font size, in its fill colour, under its row’s clip', () => {
     const { painter, calls } = recording()
+    // Tf 12 at 40 px per em: the canvas font is at 16 px, the Tf size held to 16, not at the device em.
     const page = render(built((b) => {
       textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 20, y: 60, code: 0x4d }], [40, 0, 0, -40, 0, 0],
-        { flags: Flag.Fill, clip: rectClip(b, -1, [0, 0, 100, 50]), fill: b.solid(RED) })
+        { flags: Flag.Fill, clip: rectClip(b, -1, [0, 0, 100, 50]), fill: b.solid(RED), fontSize: 12 })
     }), painter)
-    const { matrix } = missingPlacement([40, 0, 0, -40, 20, 60], 1000, 0.001, false, false, boxPainter, 'M', MISSING_CSS)
-    expect(calls.map(({ op, text, size, m, box }) => [op, text, size, m, box])).toEqual([['measure', 'M', 40, undefined, undefined],
-      ['draw', 'M', 40, matrix, [18, 30, 28, 40]]])
+    const { matrix } = missingPlacement([40, 0, 0, -40, 20, 60], 12, 1000, 0.001, false, false, boxPainter, 'M', MISSING_CSS)
+    expect(calls.map(({ op, text, size, m, box }) => [op, text, size, m, box])).toEqual([['measure', 'M', 16, undefined, undefined],
+      ['draw', 'M', 16, matrix, [18, 30, 28, 40]]])
     // boxPainter's box at 40 px: 24 wide, 28 up and 8 down from the origin, cut at y 50 by the clip.
     expect(page.at(30, 40)).toEqual([255, 0, 0])
     expect(page.at(43, 33)).toEqual([255, 0, 0])
@@ -682,45 +706,54 @@ describe('runRegion glyphs with no outline', () => {
     // 1 px inside it on the right, and on the left with the origin 11.5 px outside.
     expect(calls(101.5)).toEqual(['measure', 'draw'])
     expect(calls(-11.5)).toContain('measure')
+    // Stroked 1 em (10 px) wide at miter limit 1, the glyph 3 px off the target reaches 5 px past its em box: drawn.
+    const recorder = recording()
+    render(built((b) => {
+      textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 105.5, y: 50, code: 0x4d }], [10, 0, 0, -10, 0, 0], { flags: Flag.Stroke,
+        clip: -1, stroke: b.solid(BLACK), style: b.style({ width: 1, cap: 0, join: 0, miter: 1, dash: [], phase: 0 }), fontSize: 10 })
+    }), recorder.painter)
+    expect(recorder.calls.map(({ op }) => op)).toEqual(['measure', 'draw'])
   })
 
   it('fills and then strokes each glyph before the next, the stroke in font px', () => {
     const { painter, calls } = recording()
     render(built((b) => {
-      // 0.0625 em at 40 px: 2.5 font px.
+      // 0.0625 em at Tf 20, drawn at 20 px: 1.25 font px (2.5 target px at 40 px per em).
       textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 10, y: 60, code: 0x4d }, { x: 50, y: 60, code: 0x4e }], [40, 0, 0, -40, 0, 0],
-        { flags: Flag.Fill | Flag.Stroke, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.0625) })
+        { flags: Flag.Fill | Flag.Stroke, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.0625), fontSize: 20 })
     }), painter)
     expect(calls.map(({ op, text, stroke }) => [op, text, stroke === undefined ? undefined : stroke?.width ?? null])).toEqual([
-      ['measure', 'M', undefined], ['draw', 'M', null], ['draw', 'M', 2.5],
-      ['measure', 'N', undefined], ['draw', 'N', null], ['draw', 'N', 2.5],
+      ['measure', 'M', undefined], ['draw', 'M', null], ['draw', 'M', 1.25],
+      ['measure', 'N', undefined], ['draw', 'N', null], ['draw', 'N', 1.25],
     ])
   })
 
   it('strokes at width 0 with one device px, in font px at the size drawn', () => {
-    const widths = (scale: number) => {
+    const widths = (scale: number, fontSize: number) => {
       const { painter, calls } = recording()
       render(built((b) => {
         textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 30, y: 60, code: 0x4d }], [scale, 0, 0, -scale, 0, 0],
-          { flags: Flag.Stroke, clip: -1, stroke: b.solid(BLACK), style: strokeStyle(b, 0) })
+          { flags: Flag.Stroke, clip: -1, stroke: b.solid(BLACK), style: strokeStyle(b, 0), fontSize })
       }), painter)
       return calls.filter(({ op }) => op === 'draw').map(({ size, stroke }) => [size, stroke!.width])
     }
-    expect(widths(40)).toEqual([[40, 1]])
-    // At 10 px per em the canvas size is held at 16 px: one device px is 0.1 em, 1.6 font px.
-    expect(widths(10)).toEqual([[16, 1.6]])
+    expect(widths(40, 40)).toEqual([[40, 1]])
+    // Tf 10 at 10 px per em: the canvas size is held at 16 px, and one device px is 0.1 em, 1.6 font px.
+    expect(widths(10, 10)).toEqual([[16, 1.6]])
+    // Tf 12 at 160 px per em: drawn at 16 px, so one device px is 1/160 em, 0.1 font px.
+    expect(widths(160, 12)).toEqual([[16, 0.1]])
   })
 
-  it('pads a stroked glyph’s box by the stroke’s half width in target px, where the size is held at 100', () => {
-    // 200 px per em, drawn at 100 font px: a 0.125 em stroke is 25 target px (12.5 font px), so the box starts
-    // 12.5 + 2 px left of the ink at x 30, at 15; a pad of 12.5 / 2 + 2 would start it at 21.
+  it('pads a stroked glyph’s box by the stroke’s half width in target px, where the canvas font is below the device em', () => {
+    // Tf 12 at 200 px per em, drawn at 16 font px: a 0.125 em stroke is 25 target px (2 font px), so the box starts
+    // 12.5 + 2 px left of the ink at x 30, at 15; a pad of 2 / 2 + 2 font px would start it at 27.
     const { painter, calls } = recording()
     render(built((b) => {
       textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 30, y: 60, code: 0x4d }], [200, 0, 0, -200, 0, 0], { flags: Flag.Stroke,
-        clip: -1, stroke: b.solid(BLACK), style: b.style({ width: 0.125, cap: 0, join: 0, miter: 1, dash: [], phase: 0 }) })
+        clip: -1, stroke: b.solid(BLACK), style: b.style({ width: 0.125, cap: 0, join: 0, miter: 1, dash: [], phase: 0 }), fontSize: 12 })
     }), painter)
     const stroke = calls.find(({ op }) => op === 'draw')!
-    expect([stroke.size, stroke.stroke!.width, stroke.box![0]]).toEqual([100, 12.5, 15])
+    expect([stroke.size, stroke.stroke!.width, stroke.box![0]]).toEqual([16, 2, 15])
   })
 
   it('draws nothing for code 0', () => {
@@ -738,13 +771,25 @@ describe('runRegion glyphs with no outline', () => {
     const page = render(built((b) => {
       textRow(b, b.font(fontRecord('invalid', 'i')), [{ x: 20, y: 60, unicode: 'a' }, { x: 44, y: 60, unicode: 'b' },
         { x: 68, y: 60, unicode: 'c' }], [40, 0, 0, -40, 0, 0],
-      { flags: Flag.Fill | Flag.Stroke, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.05) })
+      { flags: Flag.Fill | Flag.Stroke, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.05), fontSize: 30 })
     }), painter)
-    const { matrix } = missingPlacement([40, 0, 0, -40, 20, 60], 0, 0.001, false, false, boxPainter, 'abc', 'normal normal "i", sans-serif')
+    const { matrix } = missingPlacement([40, 0, 0, -40, 20, 60], 30, 0, 0.001, false, false, boxPainter, 'abc',
+      'normal normal "i", sans-serif')
     expect(calls.map(({ op, text, size, m, stroke }) => ({ op, text, size, m, stroke }))).toEqual([
-      { op: 'measure', text: 'abc', size: 40, m: undefined, stroke: undefined }, { op: 'draw', text: 'abc', size: 40, m: matrix, stroke: null }])
+      { op: 'measure', text: 'abc', size: 30, m: undefined, stroke: undefined }, { op: 'draw', text: 'abc', size: 30, m: matrix, stroke: null }])
     expect(page.at(30, 40)).toEqual([255, 0, 0])
     expect(page.stats.glyphs).toBe(3)
+  })
+
+  it('draws an invented font’s run of several glyphs in a translucent group in place, as the one paint it is', () => {
+    const page = render(built((b) => {
+      const group = b.open(Kind.Group, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 0.5, 0.5) })
+      textRow(b, b.font(fontRecord('invalid', 'i')), [{ x: 20, y: 60, unicode: 'a' }, { x: 44, y: 60, unicode: 'b' }],
+        [40, 0, 0, -40, 0, 0], { flags: Flag.Fill, clip: -1, fill: b.solid(BLACK), fontSize: 40 })
+      b.close(group)
+    }))
+    expect(page.notDrawn.length).toBe(0)
+    expect(new Set(payloads(page.list.instances))).toEqual(new Set([premulRgba8(BLACK, 0.5)]))
   })
 })
 
@@ -790,6 +835,16 @@ describe('runRegion Type 3 glyphs', () => {
     expect(new Set(payloads(faint.list.instances))).toEqual(new Set([premulRgba8(RED, 0.4)]))
     const green = render(type3Page((b) => show(b, ['b'], { comp: alphas(b, 0.4, 1) }), { b: d0 }))
     expect(new Set(payloads(green.list.instances))).toEqual(new Set([premulRgba8(GREEN, 1)]))
+  })
+
+  it('strokes in a d1 glyph with the text’s stroke colour and stroke alpha', () => {
+    // Red fill, blue stroke, ca 1 and CA 0.4: the procedure's stroke sets neither paint nor alpha.
+    const page = render(type3Page((b) => show(b, ['s'], { fill: b.solid(RED), stroke: b.solid(BLUE), comp: alphas(b, 1, 0.4) }), {
+      s: (b) => rectRow(b, [100, 100, 800, 800], { flags: Flag.Stroke, fill: -1, stroke: -1, style: strokeStyle(b, 50),
+        comp: alphas(b, 1, 1, 3) }),
+    }))
+    expect(page.list.instances.length).toBeGreaterThan(0)
+    expect(new Set(payloads(page.list.instances))).toEqual(new Set([premulRgba8(BLUE, 0.4)]))
   })
 
   it('cuts a glyph’s own clip by the clip its text is shown under', () => {

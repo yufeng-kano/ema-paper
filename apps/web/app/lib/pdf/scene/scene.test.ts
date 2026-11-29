@@ -299,9 +299,13 @@ describe('a finished scene', () => {
     expect(sceneBytes(wider)).toBe(bytes + 100)
   })
 
-  it('is version 2, which added the alpha a Type 3 procedure inherits', () => {
+  it('is version 2, which added the alpha a Type 3 procedure inherits and a Text row’s font size', () => {
     expect(SCENE_VERSION).toBe(2)
-    expect(sample().comps.inherit).toBeInstanceOf(Uint8Array)
+    const scene = sample()
+    expect(scene.comps.inherit).toBeInstanceOf(Uint8Array)
+    // A double per row, as pdf.js keeps the size, and 0 on a row that is not text.
+    expect(scene.obj.fontSize).toBeInstanceOf(Float64Array)
+    expect(Array.from(scene.obj.fontSize)).toEqual([0, 0])
   })
 
   it('names its kinds', () => {

@@ -98,7 +98,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
   const started = performance.now()
   const { scene, ocVisible, inlineSizes, slots } = reading
   const { width, height, dpr } = job
-  const { kind, flags, parent, end, bbox, clip, xform, fill, stroke, style, comp, d0, d1 } = scene.obj
+  const { kind, flags, parent, end, bbox, clip, xform, fill, stroke, style, comp, d0, d1, fontSize } = scene.obj
   const { paints, styles, comps, clips, pathData, glyphs, clipRows } = scene
   const lines = new Lines()
   const tiles = new Tiles()
@@ -410,8 +410,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           for (let g = d0[leaf]!; g < d0[leaf]! + d1[leaf]!; g += 1) {
             text += glyphs.unicode[g]! >= 0 ? scene.strings[glyphs.unicode[g]!]! : ''
           }
-          const { matrix, size, metrics } = missingPlacement(glyphMatrix(transform, xform[leaf]!, d0[leaf]!), 0, fm0, false,
-            false, painter, text, font.css!)
+          const { matrix, size, metrics } = missingPlacement(glyphMatrix(transform, xform[leaf]!, d0[leaf]!), fontSize[leaf]!, 0,
+            fm0, false, false, painter, text, font.css!)
           const at = inkBox(metrics, matrix, 2, width, height)
           if (fillColour !== null && at !== null) {
             const alpha = painter.draw(text, font.css!, size, matrix, at, null)
@@ -469,7 +469,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           }
           const text = String.fromCodePoint(code)
           const css = font.css!
-          const { matrix, size, metrics } = missingPlacement(u, w, fm0, rotated, font.remeasure, painter, text, css)
+          const { matrix, size, metrics } = missingPlacement(u, fontSize[leaf]!, w, fm0, rotated, font.remeasure, painter, text,
+            css)
           if (fillColour !== null) {
             const at = inkBox(metrics, matrix, 2, width, height)
             if (at !== null) {
@@ -479,8 +480,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
             }
           }
           if (strokeColour !== null) {
-            // The width in font px. The dashes stay in the style's own numbers, where pdf.js has them at its Tf size
-            // rather than this size: dashed stroked text with no outline differs by that ratio.
+            // The width in font px; the dashes are in the style's own numbers, which pdf.js reads in that same space.
             const sw = (params!.width || singlePixel(u)) * size
             // The pad is in target px, where the stroke's width is emWidthPx: `sw` is not, once the size is held.
             const at = inkBox(metrics, matrix, 2 + emWidthPx / 2 * Math.max(params!.miter, 1), width, height)
