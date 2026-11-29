@@ -231,6 +231,9 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     const groupEnds: number[] = []
     const groupProducts: number[] = []
     let groupAlpha = 1
+    // Where the outermost group drawn in place for a layer ends. pdf.js starts a layer's content at ca 1 CA 1, so
+    // inside it nothing takes a Type 3 glyph's showing text's alpha again.
+    let layerEnd = -1
 
     let row = first
     while (row < last) {
@@ -258,9 +261,11 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       const c = comp[row]!
       // Inside a Type 3 glyph, everything not drawn is the showing text's.
       const owner = use?.row ?? row
+      const inherit = use === null || row < layerEnd ? 0 : comps.inherit[c]!
 
       if (k === Kind.Group) {
-        const alpha = comps.fillAlpha[c]!
+        // pdf.js decides on the context's globalAlpha (B 11622), which a procedure that set none has from the text.
+        const alpha = (inherit & CompInherit.FillAlpha) !== 0 ? use!.fillAlpha : comps.fillAlpha[c]!
         if ((f & (Flag.Knockout | Flag.Gray)) !== 0 || comps.blend[c] !== 0 || comps.mask[c]! >= 0) {
           notDrawn.push(owner, NotDrawn.GroupLayer)
           row = end[row]!
@@ -305,6 +310,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         groupAlpha *= alpha
         groupEnds.push(end[row]!)
         groupProducts.push(groupAlpha)
+        layerEnd = Math.max(layerEnd, end[row]!)
         row += 1
         continue
       }
@@ -379,7 +385,6 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       // Inside a Type 3 glyph, a paint its procedure did not set (-1) and an alpha it left alone are the showing text's.
       const fillPaint = fill[leaf]! >= 0 ? fill[leaf]! : use?.fill ?? -1
       const strokePaint = stroke[leaf]! >= 0 ? stroke[leaf]! : use?.stroke ?? -1
-      const inherit = use === null ? 0 : comps.inherit[c]!
       const fillAlpha = (use !== null && (inherit & CompInherit.FillAlpha) !== 0 ? use.fillAlpha : comps.fillAlpha[c]!) * groupAlpha
       const strokeAlpha = (use !== null && (inherit & CompInherit.StrokeAlpha) !== 0 ? use.strokeAlpha : comps.strokeAlpha[c]!)
         * groupAlpha
@@ -426,6 +431,14 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         // pdf.js paints each glyph's fill, then its stroke, before the next glyph (B 11169-11199).
         for (let g = d0[leaf]!; g < d0[leaf]! + d1[leaf]!; g += 1) {
           const u = glyphMatrix(transform, xform[leaf]!, g)
+          // pdf.js's width in em units, a width of 0 being one device px (B 11295-11301). Not finite, which a canvas
+          // refuses as a lineWidth, the stroke is not drawn: neither its outline nor its painter box would be bounded.
+          const strokeWidth = params === null ? 0 : params.width || singlePixel(u)
+          const stroked = strokeColour !== null && Number.isFinite(strokeWidth)
+          // pdf.js's canvas paints nothing under a singular matrix, where one device px is not finite either.
+          if (u[0] * u[3] - u[1] * u[2] === 0 || (fillColour === null && !stroked)) {
+            continue
+          }
           if (font.kind === 'outline') {
             const slot = slots[g]!
             if (slot < 0) {
@@ -437,13 +450,12 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
               shapes.clear()
               draw(rasterise(store.data, start, stop, u, false, shapes), fillColour, 0, NO_SLOT, Filter.Nearest)
             }
-            if (strokeColour !== null) {
-              // pdf.js strokes the em-unit outline under scale(size, -size) with lineWidth /= fontSize, and a width of
-              // 0 as one device px (B 11182-11194, 11295-11301): no 1 px floor and no rescale, unlike a path's stroke.
-              strokeToFill(store.data, start, stop, { ...params!, width: params!.width || singlePixel(u) },
-                TOLERANCE / maxScale(u), outline)
+            if (stroked) {
+              // pdf.js strokes the em-unit outline under scale(size, -size) with lineWidth /= fontSize (B 11182-11194):
+              // no 1 px floor and no rescale, unlike a path's stroke.
+              strokeToFill(store.data, start, stop, { ...params!, width: strokeWidth }, TOLERANCE / maxScale(u), outline)
               shapes.clear()
-              draw(rasterise(outline.data, 0, outline.length, u, false, shapes), strokeColour, 0, NO_SLOT, Filter.Nearest)
+              draw(rasterise(outline.data, 0, outline.length, u, false, shapes), strokeColour!, 0, NO_SLOT, Filter.Nearest)
             }
             glyphCount += 1
             continue
@@ -461,8 +473,12 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           if (font.remeasure && !rotated && w > 0) {
             em[2] += w / 2000
           }
-          const emWidthPx = params === null ? 0 : (params.width || singlePixel(u)) * maxScale(u)
-          const pad = CULL_MARGIN + (params === null ? 0 : emWidthPx / 2 * Math.max(params.miter, 1))
+          const emWidthPx = stroked ? strokeWidth * maxScale(u) : 0
+          // How far a stroke reaches past the glyph's ink: its half width times the canvas's miter limit, which is the
+          // canvas's default 10 where it refuses the row's (raster.worker.ts): 0 or less, or not finite.
+          const miter = params !== null && params.miter > 0 && params.miter < Infinity ? Math.max(params.miter, 1) : 10
+          const reach = emWidthPx / 2 * miter
+          const pad = CULL_MARGIN + reach
           const glyphBox = boxThrough(u, em)
           if (glyphBox[0] > width + pad || glyphBox[1] > height + pad || glyphBox[2] < -pad || glyphBox[3] < -pad) {
             continue
@@ -479,15 +495,15 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
               draw(coverageStrips(alpha, at, width, height, shapes), fillColour, 0, NO_SLOT, Filter.Nearest)
             }
           }
-          if (strokeColour !== null) {
+          if (stroked) {
             // The width in font px; the dashes are in the style's own numbers, which pdf.js reads in that same space.
-            const sw = (params!.width || singlePixel(u)) * size
+            const sw = strokeWidth * size
             // The pad is in target px, where the stroke's width is emWidthPx: `sw` is not, once the size is held.
-            const at = inkBox(metrics, matrix, 2 + emWidthPx / 2 * Math.max(params!.miter, 1), width, height)
+            const at = inkBox(metrics, matrix, 2 + reach, width, height)
             if (at !== null) {
               const alpha = painter.draw(text, css, size, matrix, at, { ...params!, width: sw })
               shapes.clear()
-              draw(coverageStrips(alpha, at, width, height, shapes), strokeColour, 0, NO_SLOT, Filter.Nearest)
+              draw(coverageStrips(alpha, at, width, height, shapes), strokeColour!, 0, NO_SLOT, Filter.Nearest)
             }
           }
           glyphCount += 1

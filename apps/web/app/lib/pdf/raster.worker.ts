@@ -11,6 +11,7 @@
  * build. The app's type check has the DOM library, not the worker one, so the worker's globals are reached
  * through the names both share: `addEventListener`, `postMessage`, `OffscreenCanvas`.
  */
+import { DESKTOP_CANVAS_CAP } from './budget'
 import { GlyphStore, glyphSlots } from './raster/glyphs'
 import { fontString } from './raster/missing'
 import { isRasterRequest, replyTransfer, type GlyphPainter, type RasterReply } from './raster/protocol'
@@ -19,6 +20,13 @@ import { runRegion, type RegionReading } from './raster/region'
 /** StrokeParams' cap and join codes, as the canvas names them. */
 const CAPS = ['butt', 'round', 'square'] as const
 const JOINS = ['miter', 'round', 'bevel'] as const
+
+/**
+ * The text canvas is kept up to this many px a side, growing within it. A page of 10 pt Helvetica the PDF does not
+ * embed asks for boxes of at most 114 x 130 px at 500 % and device pixel ratio 2. A larger box is drawn on the canvas
+ * resized to it, and the canvas is set back after, so one wide box and one tall one never leave both.
+ */
+const KEPT_SIDE = 512
 
 /** The one canvas the worker draws text on; a throw here stops the worker, and the renderer goes to Canvas 2D. */
 function canvasPainter(): GlyphPainter {
@@ -52,9 +60,21 @@ function canvasPainter(): GlyphPainter {
     },
     draw(text, css, size, m, box, stroke) {
       const [x, y, w, h] = box
-      // Only grown: a resize reallocates the canvas and resets its state, which every call sets anew below.
-      if (canvas.width < w) canvas.width = w
-      if (canvas.height < h) canvas.height = h
+      // A canvas past this many px draws nothing on iOS Safari: the glyph is not drawn.
+      if (w * h > DESKTOP_CANVAS_CAP) {
+        return new Uint8Array(w * h)
+      }
+      // A resize reallocates the canvas and resets its state, which every call sets anew below.
+      const large = w > KEPT_SIDE || h > KEPT_SIDE
+      const keptWidth = canvas.width
+      const keptHeight = canvas.height
+      if (large) {
+        canvas.width = w
+        canvas.height = h
+      } else {
+        if (canvas.width < w) canvas.width = w
+        if (canvas.height < h) canvas.height = h
+      }
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, w, h)
       ctx.setTransform(m[0], m[1], m[2], m[3], m[4] - x, m[5] - y)
@@ -63,6 +83,14 @@ function canvasPainter(): GlyphPainter {
         ctx.fillStyle = '#000'
         ctx.fillText(text, 0, 0)
       } else {
+        // A canvas keeps its previous value where it refuses one: a width of 0 or not finite, a miter limit of 0 or
+        // less, a dash with a negative entry. pdf.js's canvas does the same, but its save and restore give each run
+        // its own previous value; this one context serves every run, so the defaults come first and a refused value
+        // leaves them, an invalid dash undashed, as strokeToFill draws it.
+        ctx.lineWidth = 1
+        ctx.miterLimit = 10
+        ctx.setLineDash([])
+        ctx.lineDashOffset = 0
         ctx.lineWidth = stroke.width
         ctx.lineCap = CAPS[stroke.cap]
         ctx.lineJoin = JOINS[stroke.join]
@@ -73,11 +101,20 @@ function canvasPainter(): GlyphPainter {
         ctx.strokeText(text, 0, 0)
       }
       const pixels = ctx.getImageData(0, 0, w, h).data
-      if (coverage.length < w * h) coverage = new Uint8Array(w * h)
-      for (let k = 0; k < w * h; k++) {
-        coverage[k] = pixels[4 * k + 3]!
+      // Kept like the canvas: a large box's coverage is its own.
+      let alpha = coverage
+      if (large) {
+        alpha = new Uint8Array(w * h)
+        canvas.width = keptWidth
+        canvas.height = keptHeight
+      } else if (coverage.length < w * h) {
+        coverage = new Uint8Array(w * h)
+        alpha = coverage
       }
-      return coverage.subarray(0, w * h)
+      for (let k = 0; k < w * h; k++) {
+        alpha[k] = pixels[4 * k + 3]!
+      }
+      return alpha.subarray(0, w * h)
     },
   }
 }

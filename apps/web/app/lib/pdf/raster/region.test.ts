@@ -590,6 +590,17 @@ describe('runRegion text', () => {
     }
   })
 
+  it('draws an outline under a singular matrix as nothing, and no stroke whose width is not finite', () => {
+    const page = (em: Mat6, width: number) => render(built((b) => {
+      textRow(b, b.font(fontRecord('outline', 'f')), [{ x: 20, y: 60 }], em, { flags: Flag.Fill | Flag.Stroke, clip: -1,
+        fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, width) })
+    }))
+    const singular = page([0, 0, 0, -40, 0, 0], 0)
+    expect([singular.list.instances.length, singular.stats.glyphs]).toEqual([0, 0])
+    const infinite = page([40, 0, 0, -40, 0, 0], Infinity)
+    expect(new Set(payloads(infinite.list.instances))).toEqual(new Set([premulRgba8(RED, 1)]))
+  })
+
   it('counts each glyph drawn once, and none with no outline', () => {
     const page = render(built((b) => {
       textRow(b, b.font(fontRecord('outline', 'f')), [{ x: 10, y: 50 }, { x: 40, y: 50, code: EMPTY }, { x: 70, y: 50, code: B }],
@@ -756,6 +767,37 @@ describe('runRegion glyphs with no outline', () => {
     expect([stroke.size, stroke.stroke!.width, stroke.box![0]]).toEqual([16, 2, 15])
   })
 
+  it('pads by the canvas’s default miter limit of 10 where the canvas refuses the row’s', () => {
+    // 0.01 em at 200 px per em is 2 target px: the box starts 2 + 1 · miter px left of the ink at x 30.
+    const left = (miter: number) => {
+      const { painter, calls } = recording()
+      render(built((b) => {
+        textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 30, y: 60, code: 0x4d }], [200, 0, 0, -200, 0, 0], { flags: Flag.Stroke,
+          clip: -1, stroke: b.solid(BLACK), style: b.style({ width: 0.01, cap: 0, join: 0, miter, dash: [], phase: 0 }), fontSize: 12 })
+      }), painter)
+      return calls.find(({ op }) => op === 'draw')!.box![0]
+    }
+    expect([left(4), left(0), left(-1), left(Infinity)]).toEqual([24, 18, 18, 18])
+  })
+
+  it('calls the painter for nothing under a singular matrix, nor for a stroke whose width is not finite', () => {
+    // At width 0 one device px is infinite under 0 0 0 1 Tm or 0 Tz: unchecked, each glyph read back the whole target.
+    const calls = (em: Mat6, flags: number, width: number) => {
+      const recorder = recording()
+      const page = render(built((b) => {
+        textRow(b, b.font(fontRecord('missing', 'g')), [{ x: 30, y: 60, code: 0x4d }, { x: 60, y: 60, code: 0x4e }], em,
+          { flags, clip: -1, fill: b.solid(BLACK), stroke: b.solid(BLACK), style: strokeStyle(b, width), fontSize: 40 })
+      }), recorder.painter)
+      return [recorder.calls.length, page.list.instances.length, page.stats.glyphs] as const
+    }
+    expect(calls([0, 0, 0, -40, 0, 0], Flag.Stroke, 0)).toEqual([0, 0, 0])
+    expect(calls([0, 0, 0, -40, 0, 0], Flag.Fill | Flag.Stroke, 0)).toEqual([0, 0, 0])
+    expect(calls([40, 0, 0, -40, 0, 0], Flag.Stroke, Infinity)).toEqual([0, 0, 0])
+    // The fill of a glyph whose stroke is not drawn still is.
+    const [count, instances] = calls([40, 0, 0, -40, 0, 0], Flag.Fill | Flag.Stroke, Infinity)
+    expect([count, instances > 0]).toEqual([4, true])
+  })
+
   it('draws nothing for code 0', () => {
     const { painter, calls } = recording()
     const page = render(built((b) => {
@@ -845,6 +887,33 @@ describe('runRegion Type 3 glyphs', () => {
     }))
     expect(page.list.instances.length).toBeGreaterThan(0)
     expect(new Set(payloads(page.list.instances))).toEqual(new Set([premulRgba8(BLUE, 0.4)]))
+  })
+
+  it('draws a group in a glyph shown at ca 0.5 as pdf.js’s layer: one paint at 0.5 once, two paints not at all', () => {
+    // Neither the group nor what it holds sets an alpha. pdf.js's globalAlpha is the text's 0.5, so it makes a layer,
+    // starts it at ca 1 CA 1 and composites it at 0.5; at ca 1 it draws the group in place, at the text's CA.
+    const grouped = (ca: number, content: (b: SceneBuilder) => void) => render(type3Page((b) => show(b, ['g'],
+      { comp: alphas(b, ca, 0.4) }), {
+      g: (b) => {
+        const group = b.open(Kind.Group, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 1, 1, 3) })
+        content(b)
+        b.close(group)
+      },
+    }))
+    const square = (box: [number, number, number, number], flags = Flag.Fill) => (b: SceneBuilder) =>
+      rectRow(b, box, { flags, fill: -1, stroke: -1, style: strokeStyle(b, 50), comp: alphas(b, 1, 1, 3) })
+    const fill = grouped(0.5, square([100, 100, 800, 800]))
+    expect(new Set(payloads(fill.list.instances))).toEqual(new Set([premulRgba8(RED, 0.5)]))
+    const stroked = grouped(0.5, square([100, 100, 800, 800], Flag.Stroke))
+    expect(new Set(payloads(stroked.list.instances))).toEqual(new Set([premulRgba8(RED, 0.5)]))
+    expect(new Set(payloads(grouped(1, square([100, 100, 800, 800], Flag.Stroke)).list.instances)))
+      .toEqual(new Set([premulRgba8(RED, 0.4)]))
+    const two = grouped(0.5, (b) => {
+      square([100, 100, 600, 600])(b)
+      square([400, 400, 900, 900])(b)
+    })
+    expect(Array.from(two.notDrawn)).toEqual([0, NotDrawn.GroupLayer])
+    expect(two.list.instances.length).toBe(0)
   })
 
   it('cuts a glyph’s own clip by the clip its text is shown under', () => {
