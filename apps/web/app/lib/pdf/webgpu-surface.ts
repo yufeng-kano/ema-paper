@@ -401,6 +401,12 @@ export class WebGpuSurface implements PageSurface {
       return
     }
     this.#reading = null
+    // A reading dropped before any of its jobs was drawn has still posted its new outlines: its line is printed now,
+    // so every outline posted is counted once.
+    if (!reading.reported && reading.figures.outlines > 0) {
+      reading.reported = true
+      this.#host.log(readLine(this.#page.pageNumber, reading.figures))
+    }
     this.#host.post({ type: 'drop', reading: reading.id })
     for (const image of reading.held ?? []) {
       image?.texture.destroy()

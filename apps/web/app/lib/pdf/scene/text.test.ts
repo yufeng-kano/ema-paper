@@ -270,4 +270,10 @@ describe('the CSS font of a font with no outline', () => {
       .toBe('normal 900 "Arial", sans-serif')
     expect(missingFontCss({ ...INPUT, loadedName: '', fallbackName: 'serif' })).toBe('normal normal "sans-serif", serif')
   })
+
+  it('escapes a quote or a backslash in the family, which pdf.js keeps from the font’s name', () => {
+    // BaseFont /Ari#22al#5Cx: the string stays one CSS string, so the canvas never rejects the font it is given.
+    expect(missingFontCss({ ...INPUT, loadedName: 'Ari"al\\x', fallbackName: 'sans-serif' }))
+      .toBe('normal normal "Ari\\"al\\\\x", sans-serif')
+  })
 })

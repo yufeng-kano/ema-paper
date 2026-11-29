@@ -9,7 +9,8 @@
  * recorded instead of drawn, so what needs the browser's `measureText` (the `remeasure` squeeze or
  * centring, an `isRotated` glyph's centring) is left to the stage that draws, which keeps each glyph's
  * PDF width and flags for it; the box covers the centring's move; a Type 3 glyph names its procedure,
- * by the text state too for one that shows text. docs/pdf-viewer.md § What is taken from where.
+ * by the text state too for one that shows text; the CSS family is escaped. docs/pdf-viewer.md § What is taken from
+ * where.
  */
 
 import type { FontInput } from './adapter.ts'
@@ -238,9 +239,13 @@ export function missingEmBox(font: FontRecord, advance: number, rotated: boolean
   return [Math.min(0, advance) - 0.25, -0.5, Math.max(1, advance) + 0.25, 1.25]
 }
 
-/** pdf.js's CSS font string for a font with no outline, without its size (build/pdf.mjs 11099-11110). */
+/**
+ * pdf.js's CSS font string for a font with no outline, without its size (build/pdf.mjs 11099-11110). Unlike pdf.js,
+ * the family is escaped as a CSS string: a PDF name may hold a quote or a backslash (#22, #5C), which pdf.js keeps
+ * (W 16207), and a string the canvas rejects leaves the worker's one context in whatever font it last drew.
+ */
 export function missingFontCss(f: FontInput): string {
   const italic = f.italic ? 'italic' : 'normal'
   const bold = f.black ? '900' : f.bold ? 'bold' : 'normal'
-  return `${italic} ${bold} "${f.loadedName || 'sans-serif'}", ${f.fallbackName}`
+  return `${italic} ${bold} "${(f.loadedName || 'sans-serif').replace(/["\\]/g, '\\$&')}", ${f.fallbackName}`
 }
