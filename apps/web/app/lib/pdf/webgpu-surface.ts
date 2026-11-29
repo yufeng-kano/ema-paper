@@ -12,7 +12,7 @@ import { backingSize, type CanvasLimits } from './budget'
 import { newCanvas, zero } from './canvas-surface'
 import { CANVAS_BYTES_PER_PIXEL, textureBytes } from './gpu/bytes'
 import { createSharpCanvas, placeSharpCanvas, releaseSharpCanvas, type SharpCanvas } from './gpu/canvas'
-import { drawBase, drawSharp, layersIdle, type ImageTexture } from './gpu/frame'
+import { drawBase, drawSharp, whenLayersIdle, type ImageTexture } from './gpu/frame'
 import { uploadImages, type UploadSource } from './gpu/uploads'
 import { eventLine, jobLine, notDrawnLine, readLine, type JobFigures, type ReadFigures } from './gpu-report'
 import type { Size } from './layout'
@@ -155,19 +155,23 @@ export class WebGpuSurface implements PageSurface {
         return 'cancelled'
       }
       this.#job = null
-      // One job with layers on the GPU at a time; drawBase runs in the task this resolves in, so no other waiter
-      // draws between.
-      if (reply.list.layers.length > 0) {
-        await layersIdle(this.#host.gpu)
-        if (generation !== this.#generation) {
-          return 'cancelled'
-        }
-      }
       const gpu = this.#host.gpu
-      const started = performance.now()
-      const drawing = drawBase(gpu, reply.list, textures)
-      const mainMs = performance.now() - started
-      const pixels = await drawing
+      const list = reply.list
+      const images = textures
+      let started = 0
+      let mainMs = 0
+      const draw = (): Promise<ImageData | null> | null => {
+        // Cancelled while it waited for the GPU.
+        if (generation !== this.#generation) {
+          return null
+        }
+        started = performance.now()
+        const drawing = drawBase(gpu, list, images)
+        mainMs = performance.now() - started
+        return drawing
+      }
+      // One job with layers on the GPU at a time.
+      const pixels = await (list.layers.length > 0 ? whenLayersIdle(gpu, draw) : draw())
       const gpuMs = performance.now() - started - mainMs
       // Null: the device was lost meanwhile, and the loss keeps what shows.
       if (generation !== this.#generation || !pixels) {
@@ -244,23 +248,33 @@ export class WebGpuSurface implements PageSurface {
       return 'cancelled'
     }
     this.#job = null
-    if (reply.list.layers.length > 0) {
-      await layersIdle(this.#host.gpu)
-      if (generation !== this.#generation) {
-        return 'cancelled'
-      }
-    }
-    // From here to the submit in one task, so the canvas is resized, moved and drawn in the same frame.
     const gpu = this.#host.gpu
-    const started = performance.now()
-    let sharp = this.#sharp
-    if (!sharp) {
-      sharp = createSharpCanvas(gpu)
-      this.#sharp = sharp
-      this.#base?.after(sharp.canvas)
+    const list = reply.list
+    const images = textures
+    let started = 0
+    // From the check to the submit in one task, so the canvas is resized, moved and drawn in the same frame.
+    const draw = (): { resized: boolean } | null => {
+      // Cancelled while it waited for the GPU.
+      if (generation !== this.#generation) {
+        return null
+      }
+      started = performance.now()
+      let sharp = this.#sharp
+      if (!sharp) {
+        sharp = createSharpCanvas(gpu)
+        this.#sharp = sharp
+        this.#base?.after(sharp.canvas)
+      }
+      const resized = placeSharpCanvas(sharp, region.width, region.height, sharpStyle(region, box))
+      drawSharp(gpu, sharp.context, list, images)
+      return { resized }
     }
-    const resized = placeSharpCanvas(sharp, region.width, region.height, sharpStyle(region, box))
-    drawSharp(gpu, sharp.context, reply.list, textures)
+    // One job with layers on the GPU at a time.
+    const drew = list.layers.length > 0 ? await whenLayersIdle(gpu, draw) : draw()
+    if (!drew) {
+      return 'cancelled'
+    }
+    const { resized } = drew
     this.#drawnSharp = sharpDrawn(region, scale, dpr)
     const mainMs = performance.now() - started
     const drawn = reply

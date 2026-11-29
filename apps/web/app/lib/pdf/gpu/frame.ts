@@ -201,16 +201,17 @@ function destroyAfterWork(device: GPUDevice, transient: readonly (GPUBuffer | GP
 }
 
 /**
- * Resolves once no earlier job with layers can still be on the GPU, so the device holds one job's layers at most.
- * The caller draws in the same task as it resolves: several waiters can wake on one settlement, and the first one's
- * draw replaces `layerWork` before the others look again.
+ * Runs `draw` once no earlier job with layers can still be on the GPU, so the device holds one job's layers at most,
+ * and gives what it returns. `draw` submits its job, which replaces `layerWork`, before it returns, or draws nothing.
+ * It runs right after the check that passed: several waiters can wake on one settlement, and had the caller drawn
+ * after awaiting this, every one of them would have passed the check before the first one's draw replaced `layerWork`.
  */
-export async function layersIdle(gpu: Gpu): Promise<void> {
+export async function whenLayersIdle<T>(gpu: Gpu, draw: () => T): Promise<T> {
   for (;;) {
     const work = gpu.layerWork
     await work
     if (work === gpu.layerWork) {
-      return
+      return draw()
     }
   }
 }
