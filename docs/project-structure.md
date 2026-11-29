@@ -139,8 +139,8 @@ ema-paper/
           pdfjs.ts, page-view.ts, text-selection.ts, gestures.ts  # browser side: pdf.js, a page's layers, selection, pinch
           renderer.ts, sharp.ts, gpu-report.ts  # pure, with tests: the stage 4 switch, the sharp canvas rules, the console lines
           canvas-surface.ts, webgpu-renderer.ts, webgpu-surface.ts, raster.worker.ts  # browser side: the two drawing halves, the device and the raster worker, whose OffscreenCanvas draws text that has no outline
-          raster/                 # the WebGPU renderer's rasteriser, pure, with tests: protocol, sampling, buffers, flatten, stroke, offset, tiles, strips, clip, encode, region, compose, glyphs, missing; fixtures/hashes.json
-          gpu/                    # the stage 4 GPU side: device, shaders, pipelines, uploads, frame, canvas; bytes.ts pure, with its test
+          raster/                 # the WebGPU renderer's rasteriser, pure, with tests: protocol, sampling, buffers, flatten, stroke, offset, tiles, strips, clip, encode, stream, gradient, region, compose, glyphs, missing; fixtures/hashes.json
+          gpu/                    # the stage 4 and 6 GPU side: device, shaders, mesh, pipelines, uploads, frame, canvas; bytes.ts pure, with its test
           scene/                  # the page scene and the adapter (docs/pdf-viewer.md § The WebGPU renderer): ops, matrix, scene, clips, state, text, adapter, slice, coverage, check, fixture; fixtures/*.oplist.json
           scene-input.ts          # pdf.js to a page's input, typed structurally with no pdf.js import: the scripts' and, from stage 4, the viewer's
         components/pdf/           # Viewer.vue (PdfViewer) mounts the viewer, PageIndicator.vue the page pill
