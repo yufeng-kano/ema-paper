@@ -1268,6 +1268,50 @@ describe('runRegion compositing', () => {
     expect(list.paints[4 * (comp - 1)]! & Comp.AlphaMask).toBe(Comp.AlphaMask)
   })
 
+  it('maps each channel of a solid colour by its own transfer map', () => {
+    const halve = Uint8Array.from({ length: 256 }, (_, i) => i >> 1)
+    const { list } = draw(synthetic([[OPS.setGState, [[['TR', [null, INVERT, halve]]]]], [OPS.setFillRGBColor, ['#ff8040']],
+      fillRect(10, 10, 30, 30)]), 100, 100)
+    expect(new Set(payloads(list.instances))).toEqual(new Set([premulRgba8(0xff7f20, 1)]))
+  })
+
+  it('takes a group’s box through f32 before it is floored and ceiled, as pdf.js does', () => {
+    // The group's box is x 10-50, device y 50-90. Scaled by 1 + 2e-11 its far corner is 1e-9 past a whole px in
+    // doubles and on it as an f32: the layer is 40 px each way, not 41.
+    const s = 1 + 2e-11
+    const { list } = draw(synthetic([HALF, ...group([fillRect(10, 10, 30, 30), fillRect(20, 20, 50, 50)])]), 100, 100,
+      [s, 0, 0, s, 0, 0])
+    expect(Array.from(list.layers)).toEqual([40, 40])
+  })
+
+  it('lets a group at alpha 0 in a knockout group take its shape out of the elements before it', () => {
+    // A black square, then a group at alpha 0 over its middle: the group paints nothing, and as a knockout element it
+    // still replaces what is under its shape.
+    const inner = group([fillRect(15, 15, 25, 25), fillRect(15, 15, 25, 25)])
+    const { list, notDrawn } = draw(synthetic(group([fillRect(10, 10, 30, 30), [OPS.setGState, [[['ca', 0]]]], ...inner],
+      { knockout: true, isolated: true })), 100, 100)
+    expect(notDrawn.length).toBe(0)
+    const pixels = composeList(list, [])
+    expect(rgb(pixels, 100, 12, 88)).toEqual([0, 0, 0])
+    expect(rgb(pixels, 100, 20, 80)).toEqual(WHITE)
+  })
+
+  it('moves a pattern that fills an image mask with the mask’s canvas, by the rounding of its corner', () => {
+    // The mask's device box starts at x 10.4 and pdf.js draws its canvas at 10: the pattern set on that canvas is
+    // 0.4 px to the left. An axial gradient over x 20-24, read at the px centre 21.5, is at t = (21.9 - 20) / 4.
+    const ops: [number, unknown][] = [[OPS.setFillColorN, ['Shading', 'sh', null]], [OPS.save, null],
+      [OPS.transform, [20, 0, 0, 20, 10.4, 30]], [OPS.paintImageMaskXObject, [{ data: 'img', width: 10, height: 10 }]],
+      [OPS.restore, null]]
+    const { list } = draw(synthetic(ops, { img: [10, 10] },
+      { sh: ['RadialAxial', 'axial', null, [[0, '#ff0000'], [1, '#0000ff']], [20, 0], [24, 0], null, null] }), 100, 100)
+    const { width, height } = textureSize(10, 10)
+    const pixels = composeList(list, [[{ width, height, data: new Uint8Array(4 * width * height).fill(255) }]])
+    const [r, , b] = rgb(pixels, 100, 21, 60)
+    // 255 × (1 - 0.475) = 134; unmoved it would be 159, and moved the other way 185.
+    expect(Math.abs(r! - 134)).toBeLessThanOrEqual(6)
+    expect(Math.abs(b! - 121)).toBeLessThanOrEqual(6)
+  })
+
   it('draws a page that names a blend mode on clear paper put over white at the end, as pdf.js does', () => {
     const colour = (hex: string): [number, unknown] => [OPS.setFillRGBColor, [hex]]
     const screen: [number, unknown] = [OPS.setGState, [[['BM', 'screen']]]]
@@ -1470,6 +1514,25 @@ describe('runRegion paints', () => {
     expect(w).toBeGreaterThanOrEqual(10)
     expect(w).toBeLessThanOrEqual(13)
     expect(h).toBe(w)
+  })
+
+  it('draws a cell wider than its step at the BBox’s whole-px scale, and folds it into the period in ascending order', () => {
+    const cellFill = (bbox: number[], cell: [number, unknown][]) => {
+      const pattern: [number, unknown] = [OPS.setFillColorN, ['TilingPattern', null, { fnArray: cell.map(([fn]) => fn),
+        argsArray: cell.map(([, args]) => args) }, null, bbox, 12, 12, 1, 1, false]]
+      const { list, notDrawn } = draw(synthetic([pattern, fillRect(0, 0, 100, 100)]), 100, 100)
+      expect([Array.from(list.layers), notDrawn.length]).toEqual([[12, 12], 0])
+      return composeList(list, [])
+    }
+    // A BBox 15.5 wide is drawn 16 px wide, so a bar over its right half is texels 8-16: columns 8-11, and 0-3 of the
+    // next period. At the step's scale it would be 7.75-15.5, which leaves columns 7 and 3 part red.
+    const wide = cellFill([0, 0, 15.5, 12], [[OPS.setFillRGBColor, ['#ff0000']], fillRect(7.75, 0, 15.5, 12)])
+    expect([3, 4, 7, 8].map((x) => rgb(wide, 100, x, 50))).toEqual([[255, 0, 0], WHITE, WHITE, [255, 0, 0]])
+    // A BBox 18 tall, red below 9 and blue above: each period's first 6 rows hold the cell before's blue top and its
+    // own red bottom, which is drawn later. Texel row t is device row 99 - t.
+    const tall = cellFill([0, 0, 12, 18], [[OPS.setFillRGBColor, ['#ff0000']], fillRect(0, 0, 12, 9),
+      [OPS.setFillRGBColor, ['#0000ff']], fillRect(0, 9, 12, 18)])
+    expect([97, 92, 89].map((y) => rgb(tall, 100, 5, y))).toEqual([[255, 0, 0], [255, 0, 0], [0, 0, 255]])
   })
 
   it('fills an upscaled image mask from a cell layer read nearest, cut at the mask’s own fractional edge', () => {
