@@ -158,7 +158,7 @@ class Walk implements Stepper {
 
   constructor(input: PageInput) {
     this.#input = input
-    this.#b = new SceneBuilder(input.page, input.stamp, { width: input.view.width, height: input.view.height })
+    this.#b = new SceneBuilder(input.page, input.stamp, input.view)
     this.#context = {
       font: (name) => this.#font(name).index,
       takeSoftMask: () => {
@@ -383,11 +383,14 @@ class Walk implements Stepper {
         break
 
       case OPS.shadingFill: {
-        // It fills the whole canvas through the inverse CTM (build/pdf.mjs 11549-11575): the clip, or the page.
+        // It fills the whole canvas through the inverse CTM (build/pdf.mjs 11549-11575): the clip, or the page. A
+        // procedure is in glyph or cell space, where the page's box means nothing: there it is the clip, or the plane.
         const objId = a[0] as string
         const shading = this.#shading(objId)
+        const plane: Box4 = this.#frames[this.#frame]!.kind === null ? [0, 0, this.#input.view.width, this.#input.view.height]
+          : [-Infinity, -Infinity, Infinity, Infinity]
         const row = this.#leaf(Kind.Shading, i, s, { flags: 0, clip: s.clip, xform: this.#ctmId(s),
-          comp: this.#comp(s), d0: shading, d1: 0 }, [0, 0, this.#input.view.width, this.#input.view.height])
+          comp: this.#comp(s), d0: shading, d1: 0 }, plane)
         if (shading < 0) b.note(row, NoteReason.ShadingMissing)
         break
       }
@@ -661,7 +664,7 @@ class Walk implements Stepper {
     const inPlace = (!group.needsIsolation || !group.isolated && !group.hasSoftMask) && !group.knockout
       && !group.isGray && this.#knockout === 0 && outer.fillAlpha === 1 && outer.blend === 0 && outer.mask === -1
     const flags = (group.isolated ? Flag.Isolated : 0) | (group.knockout ? Flag.Knockout : 0)
-      | (group.needsIsolation ? Flag.NeedsIsolation : 0) | (group.isGray ? Flag.Gray : 0)
+      | (group.needsIsolation ? Flag.NeedsIsolation : 0) | (group.isGray ? Flag.Gray : 0) | (group.hasSoftMask ? Flag.HasSoftMask : 0)
     const init: RowInit = { flags, clip: outer.clip, xform: this.#ctmId(outer), comp: this.#comp(outer) }
     let row: number
     if (group.smask) {
@@ -703,6 +706,7 @@ class Walk implements Stepper {
       const record: TilingRecord = {
         cell: -1,
         xform: b.xform(matrix ? multiply(this.#base, Array.from(matrix) as Mat6) : this.#base),
+        matrix: matrix ? b.xform(Array.from(matrix) as Mat6) : -1,
         bbox: [bbox[0]!, bbox[1]!, bbox[2]!, bbox[3]!],
         xstep,
         ystep,

@@ -215,6 +215,18 @@ describe('containers', () => {
     expect(scene.comps.mask[comp[7]!]).toBe(-1)
   })
 
+  it('flag a group or soft mask whose pdf.js group has a soft mask, which pdf.js’s in-place test reads', () => {
+    const group = (hasSoftMask: boolean, smask: unknown) => ({ matrix: null, bbox: null, smask, isolated: false,
+      knockout: false, needsIsolation: true, hasSoftMask, isGray: false })
+    const alpha = { subtype: 'Alpha', backdrop: null }
+    const groups = [group(true, null), group(false, null), group(true, alpha), group(false, alpha)]
+    const scene = adapt(page(groups.flatMap((g): [number, unknown][] => [[OPS.beginGroup, [g]], rect(OPS.fill, 0, 0, 10, 10),
+      [OPS.endGroup, [g]]])))
+    expect(Array.from(scene.obj.kind)).toEqual([Kind.Group, Kind.Path, Kind.Group, Kind.Path, Kind.SoftMask, Kind.Path,
+      Kind.SoftMask, Kind.Path])
+    expect([0, 2, 4, 6].map((row) => scene.obj.flags[row]! & Flag.HasSoftMask)).toEqual([Flag.HasSoftMask, 0, Flag.HasSoftMask, 0])
+  })
+
   it('keep a pending clip for a group’s first path, which a form’s bbox drops, as pdf.js ends the path for one only', () => {
     const group = { matrix: null, bbox: new Float32Array([0, 0, 200, 200]), smask: null, isolated: false, knockout: false,
       needsIsolation: false }
@@ -503,6 +515,9 @@ describe('text', () => {
     // A shading with no clip in the glyph fills the clip of the text.
     expect(box(scene, 4)).toEqual([-Infinity, -Infinity, Infinity, Infinity])
     expect(box(scene, 5)).toEqual([10, 772, 20, 782])
+    // Inside a procedure a shading's own row is in glyph space: its clip there, or the plane, never the page's box.
+    const shadings = Array.from(scene.obj.kind.keys()).filter((row) => row >= scene.treeEnd && scene.obj.kind[row] === Kind.Shading)
+    expect(shadings.map((row) => box(scene, row))).toEqual([[300, 300, 700, 700], [-Infinity, -Infinity, Infinity, Infinity]])
   })
 
   it('boxes a Type 3 glyph that shows text as its clip, the whole plane under none, as it boxes a shading', () => {
@@ -744,6 +759,9 @@ describe('a whole page', () => {
 
     const cellRow = scene.treeEnd + 2
     expect(scene.tilings[0]!.cell).toBe(cellRow)
+    // The pattern's own /Matrix, apart from the base transform it is composed with.
+    const own = scene.tilings[0]!.matrix
+    expect(Array.from(scene.xforms.subarray(6 * own, 6 * own + 6))).toEqual([1, 0, 0, 1, 0, 0])
     expect(scene.obj.d0[cellRow]).toBe(0)
     expect(scene.obj.op[cellRow + 1]).toBe(0)
     expect(box(scene, cellRow + 1)).toEqual([0, 0, 10, 10])
@@ -807,11 +825,42 @@ const WRITTEN: Record<string, [tree: Record<string, number>, outOfTree?: Record<
   'shadings.p3': [{ Path: 2 }, { TilingCell: 2, Path: 3 }],
   // One form filling with the axial and the coloured tiling pattern.
   'shadings.p4': [{ Form: 1, Path: 2 }, { TilingCell: 1, Path: 2 }],
+  // The soft mask's form holds the axial and the radial `sh`; the image and the fill it masks.
+  'shadings.p5': [{ SoftMask: 1, Form: 1, Shading: 2, Image: 1, Path: 1 }],
+  // The tiling fill; its cell holds a group of two squares.
+  'shadings.p6': [{ Path: 1 }, { TilingCell: 1, Group: 1, Form: 1, Path: 2 }],
+  // The stencil twice, once with the axial and once with the tiling pattern.
+  'shadings.p7': [{ ImageMask: 2 }, { TilingCell: 1, Path: 2 }],
+  // The conic `sh`, the unextended axial fill and the stroked run.
+  'shadings.p8': [{ Shading: 1, Path: 1, Text: 1 }],
+  // The patch mesh as one fill.
+  'shadings.p9': [{ Path: 1 }],
   // Each group a form of two squares.
   'groups.p0': [{ Group: 2, Form: 2, Path: 4 }],
   'groups.p1': [{ Path: 3 }],
   // Three soft masks, each a form (two, one and two fills), and the three fills they mask.
   'groups.p2': [{ SoftMask: 3, Form: 3, Path: 8 }],
+  // The backdrop, and the knockout group of two squares and the image.
+  'groups.p3': [{ Path: 3, Group: 1, Form: 1, Image: 1 }],
+  // Sixteen cells of two backdrop halves and one blended square.
+  'groups.p4': [{ Path: 48 }],
+  // The soft mask's form of one fill, and the fill, image and run it masks.
+  'groups.p5': [{ SoftMask: 1, Form: 1, Path: 3, Image: 1, Text: 1 }],
+  // The fill, the image and the pattern fill under the transfer.
+  'groups.p6': [{ Path: 2, Image: 1 }],
+  // Two hidden contents, the first a group of two squares and the second a mask's form of one fill, then the
+  // fill after them.
+  'groups.p7': [{ OptionalContent: 2, Group: 1, Form: 2, Path: 4, SoftMask: 1 }],
+  // The annotation's appearance: a group of the two fills, and the masked fill with its mask's form.
+  'groups.p8': [{ Path: 5, Annotation: 1, Group: 1, Form: 2, SoftMask: 1 }],
+  // The backdrop and six blended lines.
+  'groups.p9': [{ Path: 1, Text: 6 }],
+  // Three lines, then the fourteen rectangles.
+  'groups.p10': [{ Text: 3, Path: 14 }],
+  // The backdrop and the group's two pattern fills; the cell holds two squares.
+  'groups.p11': [{ Path: 3, Group: 1, Form: 1 }, { TilingCell: 1, Path: 2 }],
+  // The backdrop and the gray group's two squares.
+  'groups.p12': [{ Path: 3, Group: 1, Form: 1 }],
   // Three nested forms, the middle one in a group, each painting one path.
   'structure.p0': [{ Form: 3, Group: 1, Path: 3 }],
   // Three optional contents of one fill each, the marked text and the `/Span` fill.
@@ -1030,5 +1079,21 @@ describe('patterns inside a form', () => {
     expect(matrix(scene.paints.xform[axial!]!)).toEqual([1.5, 0, 0, -1.5, 30, 150])
     expect(matrix(scene.paints.xform[tiling!]!)).toEqual(form)
     expect(matrix(scene.tilings[0]!.xform)).toEqual(form)
+    // P2 has no /Matrix, so pdf.js's worker gives the identity.
+    expect(matrix(scene.tilings[0]!.matrix)).toEqual([1, 0, 0, 1, 0, 0])
+  })
+
+  it('keep a tiling pattern’s own matrix as an xform, or -1 with none', () => {
+    const cell = { fnArray: [OPS.constructPath], argsArray: [rect(OPS.fill, 0, 0, 5, 5)[1]] }
+    const tiling = (matrix: number[] | null): [number, unknown] =>
+      [OPS.setFillColorN, ['TilingPattern', null, cell, matrix, [0, 0, 10, 10], 10, 10, 1, 1, false]]
+    const scene = adapt(page([tiling([2, 0, 0, 3, 5, 7]), rect(OPS.fill, 0, 0, 100, 100), tiling(null),
+      rect(OPS.fill, 0, 0, 100, 100)]))
+    const [own, none] = scene.tilings.map((t) => t.matrix)
+    expect(Array.from(scene.xforms.subarray(6 * own!, 6 * own! + 6))).toEqual([2, 0, 0, 3, 5, 7])
+    expect(none).toBe(-1)
+    // The record's xform is still the base transform composed with it.
+    expect(Array.from(scene.xforms.subarray(6 * scene.tilings[0]!.xform, 6 * scene.tilings[0]!.xform + 6)))
+      .toEqual([2, 0, 0, -3, 5, 785])
   })
 })

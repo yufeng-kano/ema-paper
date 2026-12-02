@@ -4,7 +4,7 @@ import { OPS } from './ops.ts'
 import { CompInherit, Flag, isContainer, Kind, kindName, NoteReason, PaintKind, SCENE_VERSION, SceneBuilder, sceneBytes,
   type PageScene } from './scene.ts'
 
-const VIEW = { width: 612, height: 792 }
+const VIEW: PageScene['view'] = { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] }
 const AT = { flags: 0, clip: -1, xform: 0 }
 
 function builder() {
@@ -299,8 +299,10 @@ describe('a finished scene', () => {
     expect(sceneBytes(wider)).toBe(bytes + 100)
   })
 
-  it('is version 2, which added the alpha a Type 3 procedure inherits and a Text row’s font size', () => {
-    expect(SCENE_VERSION).toBe(2)
+  it('is version 3: version 2 added the alpha a Type 3 procedure inherits and a Text row’s font size, 3 a group’s soft mask flag and a tiling’s own matrix', () => {
+    expect(SCENE_VERSION).toBe(3)
+    // The last bit of the Uint16 flags column.
+    expect(Flag.HasSoftMask).toBe(1 << 15)
     const scene = sample()
     expect(scene.comps.inherit).toBeInstanceOf(Uint8Array)
     // A double per row, as pdf.js keeps the size, and 0 on a row that is not text.

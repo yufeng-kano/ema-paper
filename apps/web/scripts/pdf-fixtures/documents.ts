@@ -253,6 +253,64 @@ function shadings(): Uint8Array {
     Type: '/XObject', Subtype: '/Form', BBox: '[0 0 100 100]', Matrix: '[1 0 0 1 20 20]', Resources: dict({ Pattern: patterns }),
   }), '/Pattern cs /P1 scn 0 0 100 45 re f /P2 scn 0 55 100 45 re f')
   b.page(['q 1.5 0 0 1.5 0 0 cm /Fm1 Do Q'], { XObject: dict({ Fm1: form }) })
+
+  // The pages below were added after the first five, so the objects above keep their numbers.
+  const times = b.add(dict({ Type: '/Font', Subtype: '/Type1', BaseFont: '/Times-Roman', Encoding: '/WinAnsiEncoding' }))
+  const picture = b.add(dict({ Type: '/XObject', Subtype: '/Image', Width: '4', Height: '4', ColorSpace: '/DeviceRGB', BitsPerComponent: '8' }),
+    Uint8Array.from({ length: 48 }, (_, i) => (i % 3 === 0 ? 255 - i * 5 : i % 3 === 1 ? i * 5 : 96)))
+  const whiteToBlack = b.add(dict({ FunctionType: '2', Domain: '[0 1]', C0: '[1 1 1]', C1: '[0 0 0]', N: '1' }))
+
+  // A luminosity soft mask whose group is an axial `sh` from white to black and a radial `sh`, over an image and a fill.
+  const gradientMask = b.add(dict({
+    Type: '/XObject', Subtype: '/Form', BBox: '[0 0 240 240]', Group: '<< /S /Transparency /CS /DeviceRGB >>',
+    Resources: dict({
+      Shading: dict({
+        Sh1: b.add(dict({ ShadingType: '2', ColorSpace: '/DeviceRGB', Coords: '[20 0 220 0]', Function: whiteToBlack, Extend: '[true true]' })),
+        Sh2: b.add(dict({ ShadingType: '3', ColorSpace: '/DeviceRGB', Coords: '[120 60 0 120 60 60]', Function: whiteToBlack })),
+      }),
+    }),
+  }), 'q 0 120 240 120 re W n /Sh1 sh Q q 0 0 240 120 re W n /Sh2 sh Q')
+  const maskStates = dict({
+    Gm: b.add(dict({ Type: '/ExtGState', SMask: dict({ Type: '/Mask', S: '/Luminosity', G: gradientMask }) })),
+  })
+  b.page([
+    'q /Gm gs q 200 0 0 100 20 130 cm /Im1 Do Q',
+    '0.2 0.4 0.9 rg 20 10 200 100 re f Q',
+  ], { ExtGState: maskStates, XObject: dict({ Im1: picture }) })
+  // A coloured tiling pattern whose cell holds an isolated group at ca 0.5 of two overlapping squares.
+  const cellGroup = b.add(dict({ Type: '/XObject', Subtype: '/Form', BBox: '[0 0 40 40]', Group: '<< /S /Transparency /I true >>' }),
+    '1 0 0 rg 0 0 25 25 re f 0 0 1 rg 12 12 25 25 re f')
+  const groupTiling = b.add(dict({
+    Type: '/Pattern', PatternType: '1', PaintType: '1', TilingType: '1', BBox: '[0 0 40 40]', XStep: '40', YStep: '40',
+    Resources: dict({ ExtGState: dict({ Gh: b.add(dict({ Type: '/ExtGState', ca: '0.5' })) }), XObject: dict({ Fg: cellGroup }) }),
+  }), 'q /Gh gs /Fg Do Q')
+  b.page(['/Pattern cs /P4 scn 20 20 200 200 re f'], { Pattern: dict({ P4: groupTiling }) })
+  // The 8 x 8 stencil image mask filled with the axial pattern, and again with the coloured tiling pattern.
+  const stencil = b.add(dict({
+    Type: '/XObject', Subtype: '/Image', Width: '8', Height: '8', ImageMask: 'true', BitsPerComponent: '1',
+  }), Uint8Array.of(0x00, 0x7e, 0x42, 0x5a, 0x5a, 0x42, 0x7e, 0x00))
+  b.page([
+    '/Pattern cs /P1 scn q 100 0 0 100 20 120 cm /Mk1 Do Q',
+    '/P2 scn q 100 0 0 100 120 20 cm /Mk1 Do Q',
+  ], { Pattern: patterns, XObject: dict({ Mk1: stencil }) })
+  // A conic radial `sh` (two circles apart, both extended), the unextended axial pattern as a fill, and a run of
+  // text stroked with it.
+  const conic = b.add(dict({ ShadingType: '3', ColorSpace: '/DeviceRGB', Coords: '[60 185 20 180 185 40]', Function: redToBlue, Extend: '[true true]' }))
+  b.page([
+    'q 10 140 220 90 re W n /Sh5 sh Q',
+    '/Pattern cs /P1 scn 20 80 200 50 re f',
+    '/Pattern CS /P1 SCN 1 w BT /F1 24 Tf 1 Tr 20 30 Td (Stroked) Tj ET',
+  ], { Shading: dict({ Sh5: conic }), Pattern: patterns, Font: dict({ F1: times }) })
+  // A Coons patch mesh as a fill pattern with a Background, which pdf.js draws first. Per patch: the flag, twelve
+  // control points and four corner colours, one byte each, the points decoded to 0-240.
+  const at = (point: number) => Math.round((point * 255) / 240)
+  const patch = b.add(dict({
+    ShadingType: '6', ColorSpace: '/DeviceRGB', BitsPerCoordinate: '8', BitsPerComponent: '8', BitsPerFlag: '8',
+    Decode: '[0 240 0 240 0 1 0 1 0 1]', Background: '[0.9 0.9 0.6]',
+  }), Uint8Array.of(0, ...[60, 60, 60, 100, 60, 140, 60, 180, 100, 200, 140, 160, 180, 180, 180, 140, 180, 100, 180, 60, 140, 40,
+    100, 80].map(at), 255, 0, 0, 0, 200, 0, 0, 0, 255, 255, 220, 0))
+  b.page(['/Pattern cs /P6 scn 20 20 200 200 re f'],
+    { Pattern: dict({ P6: b.add(dict({ Type: '/Pattern', PatternType: '2', Shading: patch })) }) })
   return b.finish()
 }
 
@@ -295,7 +353,134 @@ function groups(): Uint8Array {
     'q /Gs5 gs 0 0 1 rg 120 130 120 110 re f Q',
     'q /Gs6 gs 0 0.5 0 rg 0 0 240 120 re f Q',
   ], { ExtGState: states })
-  return b.finish()
+
+  // The pages below were added after the first three, so the objects above keep their numbers.
+  const times = b.add(dict({ Type: '/Font', Subtype: '/Type1', BaseFont: '/Times-Roman', Encoding: '/WinAnsiEncoding' }))
+  const fonts = dict({ F1: times })
+  const picture = b.add(dict({ Type: '/XObject', Subtype: '/Image', Width: '4', Height: '4', ColorSpace: '/DeviceRGB', BitsPerComponent: '8' }),
+    Uint8Array.from({ length: 48 }, (_, i) => (i % 3 === 0 ? 255 - i * 5 : i % 3 === 1 ? i * 5 : 96)))
+  const redToBlue = b.add(dict({ FunctionType: '2', Domain: '[0 1]', C0: '[1 0 0]', C1: '[0 0 1]', N: '1' }))
+  const axialPattern = b.add(dict({
+    Type: '/Pattern', PatternType: '2',
+    Shading: b.add(dict({ ShadingType: '2', ColorSpace: '/DeviceRGB', Coords: '[20 0 220 0]', Function: redToBlue, Extend: '[true true]' })),
+  }))
+  const tilingPattern = b.add(dict({
+    Type: '/Pattern', PatternType: '1', PaintType: '1', TilingType: '1', BBox: '[0 0 20 20]', XStep: '20', YStep: '20',
+    Resources: '<< >>',
+  }), '1 0.5 0 rg 0 0 10 10 re f 0 0.6 0.3 rg 10 10 10 10 re f')
+  const patterns = dict({ P1: axialPattern, P2: tilingPattern })
+  const mode = (name: string, alpha: string) => b.add(dict({ Type: '/ExtGState', BM: `/${name}`, ca: alpha }))
+  const multiply = mode('Multiply', '1')
+  const gs = (entries: Record<string, string>) => b.add(dict({ Type: '/ExtGState', ...entries }))
+  const lines = ['The quick brown fox jumps', 'over the lazy dog, and the', 'dog jumps back over the fox',
+    'while the fox looks on in', 'quiet surprise at the dog', 'and then both lie down.']
+
+  // A non-isolated knockout group at ca 0.6 over a gray backdrop: a red and a blue square and a 2 x 2 image whose
+  // alphas are 0, 64, 128 and 255, all overlapping, so each element knocks out by its paint's own alpha.
+  const rgba = b.add(dict({
+    Type: '/XObject', Subtype: '/Image', Width: '2', Height: '2', ColorSpace: '/DeviceRGB', BitsPerComponent: '8',
+    SMask: b.add(dict({ Type: '/XObject', Subtype: '/Image', Width: '2', Height: '2', ColorSpace: '/DeviceGray', BitsPerComponent: '8' }),
+      Uint8Array.of(0, 64, 128, 255)),
+  }), Uint8Array.of(0, 200, 0, 255, 220, 0, 0, 200, 220, 220, 0, 220))
+  const knockoutElements = b.add(dict({
+    Type: '/XObject', Subtype: '/Form', BBox: '[0 0 240 240]', Group: '<< /S /Transparency /K true >>',
+    Resources: dict({ XObject: dict({ Im1: rgba }) }),
+  }), '1 0 0 rg 30 30 120 120 re f 0 0 1 rg 90 90 120 120 re f q 120 0 0 120 60 60 cm /Im1 Do Q')
+  b.page(['0.5 g 10 10 220 220 re f', 'q /Gk gs /Fk Do Q'],
+    { ExtGState: dict({ Gk: gs({ ca: '0.6' }) }), XObject: dict({ Fk: knockoutElements }) })
+  // Each blend mode once, a 4 x 4 grid of cells, Normal last: a two-colour backdrop and a magenta square at ca 0.8.
+  const modes = ['Multiply', 'Screen', 'Overlay', 'Darken', 'Lighten', 'ColorDodge', 'ColorBurn', 'HardLight', 'SoftLight',
+    'Difference', 'Exclusion', 'Hue', 'Saturation', 'Color', 'Luminosity', 'Normal']
+  b.page(modes.flatMap((_, i) => {
+    const x = 60 * (i % 4)
+    const y = 180 - 60 * Math.floor(i / 4)
+    return [`0.2 0.6 0.9 rg ${x} ${y} 30 60 re f 0.95 0.85 0.1 rg ${x + 30} ${y} 30 60 re f`,
+      `q /B${i} gs 0.85 0.25 0.75 rg ${x + 10} ${y + 10} 40 40 re f Q`]
+  }), { ExtGState: dict(Object.fromEntries(modes.map((name, i) => [`B${i}`, mode(name, '0.8')]))) })
+  // A luminosity soft mask in RGB with a coloured backdrop and a sampled transfer function, which leaves part of the
+  // page outside its content, over a fill, an image and a run of text.
+  const colouredMask = b.add(dict({
+    Type: '/XObject', Subtype: '/Form', BBox: '[0 0 240 240]', Group: '<< /S /Transparency /CS /DeviceRGB >>',
+  }), '1 1 1 rg 20 20 100 200 re f 0.9 0.4 0.1 rg 120 120 100 100 re f')
+  const sampled = b.add(dict({ FunctionType: '0', Domain: '[0 1]', Range: '[0 1]', Size: '[8]', BitsPerSample: '8' }),
+    Uint8Array.of(0, 40, 90, 140, 180, 215, 240, 255))
+  b.page([
+    'q /Gm gs 0.9 0.3 0.1 rg 10 150 220 80 re f',
+    'q 100 0 0 100 10 40 cm /Im1 Do Q',
+    '0 0 0.6 rg BT /F1 24 Tf 120 70 Td (Masked) Tj ET Q',
+  ], {
+    ExtGState: dict({ Gm: gs({ SMask: dict({ Type: '/Mask', S: '/Luminosity', G: colouredMask, BC: '[0.2 0.6 0.9]', TR: sampled }) }) }),
+    XObject: dict({ Im1: picture }), Font: fonts,
+  })
+  // A transfer function that inverts, over a fill, an image and an axial pattern fill.
+  b.page([
+    'q /Gt gs 0.9 0.3 0.1 rg 10 160 220 70 re f',
+    'q 100 0 0 100 10 40 cm /Im1 Do Q',
+    '/Pattern cs /P1 scn 120 40 110 100 re f Q',
+  ], { ExtGState: dict({ Gt: gs({ TR: invert }) }), XObject: dict({ Im1: picture }), Pattern: patterns })
+  // Hidden optional content: a group at ca 0.5 of two squares, then a gs that sets a soft mask, whose group is
+  // hidden too; the fill after the EMC is drawn unmasked.
+  const hidden = b.add(dict({ Type: '/OCG', Name: '(Hidden)' }))
+  const hiddenMask = b.add(dict({ Type: '/XObject', Subtype: '/Form', BBox: '[0 0 240 240]', Group: '<< /S /Transparency >>' }),
+    '0 g 0 0 120 240 re f')
+  const squareGroup = b.add(dict({ Type: '/XObject', Subtype: '/Form', BBox: '[0 0 100 100]', Group: '<< /S /Transparency >>' }),
+    squares)
+  b.page([
+    '/OC /Oc1 BDC q /Gh gs 1 0 0 1 20 120 cm /Fg Do Q EMC',
+    '/OC /Oc1 BDC /Gm gs EMC',
+    '0 0.5 0 rg 60 20 120 80 re f',
+  ], {
+    ExtGState: dict({ Gh: gs({ ca: '0.5' }), Gm: gs({ SMask: dict({ Type: '/Mask', S: '/Alpha', G: hiddenMask }) }) }),
+    XObject: dict({ Fg: squareGroup }), Properties: dict({ Oc1: hidden }),
+  })
+  // A Square annotation at /CA 0.5 whose appearance holds two overlapping fills, in a group at ca 0.5, and a
+  // soft-masked fill. pdf.js reads /CA only to make an appearance the annotation lacks (W 56036-56038), so the
+  // appearance carries the opacity itself.
+  const appearanceMask = b.add(dict({ Type: '/XObject', Subtype: '/Form', BBox: '[0 0 160 160]', Group: '<< /S /Transparency >>' }),
+    '0 g 0 0 80 160 re f')
+  const appearanceGroup = b.add(dict({ Type: '/XObject', Subtype: '/Form', BBox: '[0 0 160 160]', Group: '<< /S /Transparency >>' }),
+    '1 0 0 rg 10 10 80 80 re f 0 0 1 rg 50 50 80 80 re f')
+  const appearance = b.add(dict({
+    Type: '/XObject', Subtype: '/Form', BBox: '[0 0 160 160]',
+    Resources: dict({
+      ExtGState: dict({ Gh: gs({ ca: '0.5' }), Gm: gs({ SMask: dict({ Type: '/Mask', S: '/Alpha', G: appearanceMask }) }) }),
+      XObject: dict({ Fg: appearanceGroup }),
+    }),
+  }), 'q /Gh gs /Fg Do Q q /Gm gs 0 0.6 0 rg 20 100 120 50 re f Q')
+  const square = b.add(dict({
+    Type: '/Annot', Subtype: '/Square', Rect: '[40 40 200 200]', C: '[1 0 0]', CA: '0.5', F: '4', AP: dict({ N: appearance }),
+  }))
+  b.page(['0.9 0.9 0.5 rg 20 20 200 200 re f'], {}, { Annots: `[${square}]` })
+  // A blended paragraph: six lines of text under Multiply over a yellow backdrop, the fourth filled and stroked.
+  b.page([
+    '1 1 0 rg 10 10 220 220 re f',
+    'q /Gb gs 0 0 0.7 rg 0.6 0 0 RG 0.3 w',
+    ...lines.map((line, i) => `BT /F1 11 Tf ${i === 3 ? 2 : 0} Tr 20 ${200 - 16 * i} Td (${line}) Tj ET`),
+    'Q',
+  ], { ExtGState: dict({ Gb: multiply }), Font: fonts })
+  // pdf.js's own highlight case: three lines of text, twelve Multiply rectangles apart, and two that overlap.
+  b.page([
+    ...lines.slice(0, 3).map((line, i) => `BT /F1 11 Tf 20 ${200 - 16 * i} Td (${line}) Tj ET`),
+    'q /Gb gs 1 1 0 rg',
+    ...[0, 1, 2].flatMap((row) => [0, 1, 2, 3].map((column) => `${20 + 50 * column} ${197 - 16 * row} 40 13 re f`)),
+    '40 80 100 40 re f 100 60 100 40 re f',
+    'Q',
+  ], { ExtGState: dict({ Gb: multiply }), Font: fonts })
+  // An isolated knockout group at ca 0.7 holding a coloured tiling fill and an axial pattern fill that overlap.
+  const patternElements = b.add(dict({
+    Type: '/XObject', Subtype: '/Form', BBox: '[0 0 240 240]', Group: '<< /S /Transparency /I true /K true >>',
+    Resources: dict({ Pattern: patterns }),
+  }), '/Pattern cs /P2 scn 20 20 140 140 re f /P1 scn 80 80 140 140 re f')
+  b.page(['0.5 g 10 10 220 220 re f', 'q /Gk gs /Fk Do Q'],
+    { ExtGState: dict({ Gk: gs({ ca: '0.7' }) }), XObject: dict({ Fk: patternElements }) })
+  // A gray transparency group at ca 0.5 of a red and a blue square.
+  const grayGroup = b.add(dict({ Type: '/XObject', Subtype: '/Form', BBox: '[0 0 100 100]', Group: '<< /S /Transparency /CS /DeviceGray >>' }),
+    squares)
+  b.page(['0 0.6 0.3 rg 10 10 220 100 re f', 'q /Gh gs 2 0 0 2 20 20 cm /Fg Do Q'],
+    { ExtGState: dict({ Gh: gs({ ca: '0.5' }) }), XObject: dict({ Fg: grayGroup }) })
+  return b.finish({
+    OCProperties: dict({ OCGs: `[${hidden}]`, D: dict({ OFF: `[${hidden}]`, Order: `[${hidden}]` }) }),
+  })
 }
 
 function structure(): Uint8Array {

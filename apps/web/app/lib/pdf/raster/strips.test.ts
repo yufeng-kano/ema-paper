@@ -3,6 +3,7 @@ import { Lines } from './buffers.ts'
 import { composeList } from './compose.ts'
 import { ListBuilder } from './encode.ts'
 import { NO_SLOT } from './protocol.ts'
+import { Stream } from './stream.ts'
 import { renderStrips, SENTINEL_X, Strips } from './strips.ts'
 import { makeTiles, sortTiles, Tiles } from './tiles.ts'
 
@@ -40,9 +41,14 @@ function coverage(lines: Lines, width: number, height: number, evenOdd: boolean)
   sortTiles(tiles)
   const strips = new Strips()
   renderStrips(tiles, lines, evenOdd, strips)
-  const builder = new ListBuilder(width, height)
-  builder.strips(strips, 0, strips.count, BLACK, 0, NO_SLOT, 0)
-  const rgba = composeList(builder.finish(), [])
+  const builder = new ListBuilder()
+  const stream = new Stream(width, height)
+  const added = builder.strips(strips, 0, strips.count, BLACK, 0, 0, width, height)
+  if (added !== null) {
+    stream.draw(added.first, added.count, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, added.box)
+  }
+  const { commands, layers } = stream.finish()
+  const rgba = composeList(builder.finish(commands, layers, width, height), [])
   const out = new Uint8Array(width * height)
   for (let i = 0; i < out.length; i += 1) {
     out[i] = 255 - rgba[4 * i]!

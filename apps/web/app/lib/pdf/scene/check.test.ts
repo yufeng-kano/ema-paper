@@ -11,10 +11,10 @@ import { OPS } from './ops.ts'
 import { ClipKind, Flag, GlyphFlag, Kind, NoteReason, SceneBuilder, sceneBytes, type FontRecord, type PageScene } from './scene.ts'
 
 /** One grid cell per point. */
-const SQUARE = { width: GRID, height: GRID }
+const SQUARE: PageScene['view'] = { width: GRID, height: GRID, transform: [1, 0, 0, -1, 0, GRID] }
 /** `page.getViewport({ scale: 1 })`'s transform for SQUARE. */
 const SQUARE_VIEW: Mat6 = [1, 0, 0, -1, 0, GRID]
-const LETTER = { width: 612, height: 792 }
+const LETTER: PageScene['view'] = { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] }
 /** `page.getViewport({ scale: 1 })`'s transform for an unrotated Letter page. */
 const LETTER_VIEW: Mat6 = [1, 0, 0, -1, 0, 792]
 const AT = { flags: 0, clip: -1, xform: 0 }
@@ -273,7 +273,7 @@ describe('the grid of pdf.js’s recorded boxes', () => {
 
 describe('the scene’s grid', () => {
   it('quantises a box with pdf.js’s floor and ceil, so it reads as pdf.js would record it', () => {
-    const b = new SceneBuilder(0, 's', { width: 512, height: 256 })
+    const b = new SceneBuilder(0, 's', { width: 512, height: 256, transform: [1, 0, 0, -1, 0, 256] })
     // x in 2 pt cells: floor(10.5) = 10 and ceil(12) = 12; y: floor(20.5) = 20 and ceil(21.2) = 22.
     path(b, [21, 20.5, 24, 21.2])
     expect(gridFromScene(finished(b), ALL_VISIBLE)).toEqual(canvasGrid(recorded([10, 20, 12, 22])))
@@ -749,8 +749,10 @@ describe('every stored page against pdf.js’s own drawing of it', () => {
   // Exceptions where the largest path's cells are all inside other rows' too: paths.p1's strokes are
   // grown for a miter limit of 10 and cover each other, and on text.p1 every fill is under a text clip,
   // which marks the page (`gridFromScene`); glyphs.p0's one path is beside its mode 7 clip's image, which the
-  // clip marks as the page.
-  const overlapping = new Set(['paths.p1', 'text.p1', 'glyphs.p0'])
+  // clip marks as the page. groups.p7's largest path is its hidden mask's fill, under a form in hidden
+  // optional content, which neither side reads; shadings.p5's one path lies inside the clip of its mask's
+  // radial `sh`, which covers it.
+  const overlapping = new Set(['paths.p1', 'text.p1', 'glyphs.p0', 'groups.p7', 'shadings.p5'])
   it('fails when the largest path is lost', () => {
     let pages = 0
     for (const name of fixtures.keys()) {
@@ -761,7 +763,7 @@ describe('every stored page against pdf.js’s own drawing of it', () => {
       expect(grid().canvasOnly, name).toBeGreaterThan(0)
       pages++
     }
-    expect(pages).toBe(13)
+    expect(pages).toBe(25)
   })
 
   it('fails when one glyph loses its Unicode', () => {

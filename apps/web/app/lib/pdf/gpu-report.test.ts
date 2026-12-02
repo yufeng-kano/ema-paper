@@ -3,7 +3,8 @@ import { deviceLine, eventLine, jobLine, notDrawnLine, readLine } from './gpu-re
 import { NotDrawn } from './raster/protocol'
 import { NoteReason } from './scene/scene'
 
-const worker = { ms: 61.4, rows: 576, tiles: 41_000, strips: 30_000, instances: 38_620, alphaBytes: 1_952_000, glyphs: 5433 }
+const worker = { ms: 61.4, rows: 576, tiles: 41_000, strips: 30_000, instances: 38_620, alphaBytes: 1_952_000, glyphs: 5433,
+  layers: 0, layerBytes: 0, reduced: 0, passes: 1, copies: 0 }
 
 describe('the console lines', () => {
   it('name the device once', () => {
@@ -57,6 +58,22 @@ describe('the console lines', () => {
       readbackMs: 3.33, resized: false, heldBytes: 7_822_800,
     })).toBe('[pdf webgpu] job p12 base 1230x1590 at 125%: worker 61 ms (38620 instances, 0 glyphs, 1952 KB alphas), '
       + 'main 0.8 ms, gpu 14 ms, read-back 3.3 ms; held 7.8 MB')
+  })
+
+  // The test above is stage 5's line byte for byte: its worker has no layers.
+  it('add a job’s layers, passes and copies inside the worker’s figures', () => {
+    const job = { kind: 'sharp', width: 3200, height: 2304, zoom: 3, mainMs: 1.2, gpuMs: 30, readbackMs: null, resized: false,
+      heldBytes: 61_000_000 } as const
+    expect(jobLine(5, { ...job, worker: { ...worker, layers: 4, layerBytes: 21_200_000, reduced: 1, passes: 9, copies: 2 } }))
+      .toBe('[pdf webgpu] job p5 sharp 3200x2304 at 300%: worker 61 ms (38620 instances, 5433 glyphs, 1952 KB alphas, '
+        + '4 layers 21 MB, 1 reduced, 9 passes, 2 copies), main 1.2 ms, gpu 30 ms; held 61 MB')
+    // `reduced` only when a layer was drawn smaller; each count singular at 1.
+    expect(jobLine(2, { ...job, worker: { ...worker, layers: 1, layerBytes: 640_000, reduced: 0, passes: 1, copies: 1 } }))
+      .toBe('[pdf webgpu] job p2 sharp 3200x2304 at 300%: worker 61 ms (38620 instances, 5433 glyphs, 1952 KB alphas, '
+        + '1 layer 0.6 MB, 1 pass, 1 copy), main 1.2 ms, gpu 30 ms; held 61 MB')
+    expect(jobLine(2, { ...job, worker: { ...worker, layers: 2, layerBytes: 12_000_000, reduced: 0, passes: 2, copies: 0 } }))
+      .toBe('[pdf webgpu] job p2 sharp 3200x2304 at 300%: worker 61 ms (38620 instances, 5433 glyphs, 1952 KB alphas, '
+        + '2 layers 12 MB, 2 passes, 0 copies), main 1.2 ms, gpu 30 ms; held 61 MB')
   })
 
   it('give each event with its detail', () => {

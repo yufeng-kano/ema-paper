@@ -1,7 +1,8 @@
 /**
  * The WebGPU renderer's developer console lines (docs/pdf-viewer.md § Stage 4: the WebGPU core, *The
- * console report*; § Stage 5: text). English, unlocalised: they are printed only under the developer switch,
- * and carry numbers, feature names and device facts, never PDF text, a file name or a URL.
+ * console report*; § Stage 5: text; § Stage 6: paints and layers). English, unlocalised: they are printed only
+ * under the developer switch, and carry numbers, feature names and device facts, never PDF text, a file name or a
+ * URL.
  */
 
 import { NotDrawn, type RegionStats } from './raster/protocol'
@@ -70,9 +71,14 @@ export function notDrawnLine(page: number, notDrawn: Int32Array, notes: Uint8Arr
 /** `page` from 1; `zoom` is the viewer's scale, 1 = 100%. */
 export function jobLine(page: number, job: JobFigures): string {
   const readback = job.readbackMs === null ? '' : `, read-back ${figure(job.readbackMs)} ms`
+  const { layers, layerBytes, reduced, passes, copies } = job.worker
+  // A job without layers keeps stage 5's line.
+  const layered = layers === 0 ? '' : `, ${counted(layers, 'layer')} ${figure(layerBytes / 1_000_000)} MB`
+    + `${reduced > 0 ? `, ${reduced} reduced` : ''}, ${passes} pass${passes === 1 ? '' : 'es'}, `
+    + `${copies} cop${copies === 1 ? 'y' : 'ies'}`
   return `${REPORT_PREFIX} job p${page} ${job.kind} ${job.width}x${job.height} at ${Math.round(job.zoom * 100)}%: `
     + `worker ${figure(job.worker.ms)} ms (${job.worker.instances} instances, ${job.worker.glyphs} glyphs, `
-    + `${figure(job.worker.alphaBytes / 1000)} KB alphas), `
+    + `${figure(job.worker.alphaBytes / 1000)} KB alphas${layered}), `
     + `main ${figure(job.mainMs)} ms, gpu ${figure(job.gpuMs)} ms${readback}${job.resized ? ', resized' : ''}; `
     + `held ${figure(job.heldBytes / 1_000_000)} MB`
 }

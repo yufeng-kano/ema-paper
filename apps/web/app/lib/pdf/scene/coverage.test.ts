@@ -48,9 +48,10 @@ describe('the op coverage table', () => {
 })
 
 describe('the renderer’s stage', () => {
-  it('is 5: a scene of text, text clips and Type 3 glyphs has nothing pending', () => {
-    expect(RENDERER_STAGE).toBe(5)
-    const b = new SceneBuilder(0, 's', { width: 100, height: 100 })
+  it('is 6: no feature is pending, and a scene of text, text clips and Type 3 glyphs has nothing pending', () => {
+    expect(RENDERER_STAGE).toBe(6)
+    expect(Object.values(Feature).filter((f) => FEATURE_STAGE[f] > RENDERER_STAGE)).toEqual([])
+    const b = new SceneBuilder(0, 's', { width: 100, height: 100, transform: [1, 0, 0, -1, 0, 100] })
     for (const kind of ['outline', 'missing', 'type3'] as const) {
       const font = b.font({ loadedName: kind, kind, css: null, vertical: false, remeasure: false,
         fontMatrix: [0.001, 0, 0, 0.001, 0, 0], bbox: null, procs: {} })
@@ -67,7 +68,7 @@ describe('the renderer’s stage', () => {
 
 describe('feature counts', () => {
   it('count what a scene uses, by row, paint, composite and clip', () => {
-    const b = new SceneBuilder(0, 's', { width: 100, height: 100 })
+    const b = new SceneBuilder(0, 's', { width: 100, height: 100, transform: [1, 0, 0, -1, 0, 100] })
     const font = (kind: FontRecord['kind']) => b.font({ loadedName: kind, kind, css: null, vertical: false, remeasure: false,
       fontMatrix: [0.001, 0, 0, 0.001, 0, 0], bbox: null, procs: {} })
     const run = (fontIndex: number, flags: number, glyphs: number) => {

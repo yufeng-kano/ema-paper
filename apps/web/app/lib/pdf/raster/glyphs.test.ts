@@ -72,7 +72,7 @@ describe('the glyph store', () => {
 
 describe('a scene’s glyph slots', () => {
   it('name an outline by its font and its character, above U+FFFF too, and nothing for a glyph with none to draw', () => {
-    const b = new SceneBuilder(0, 'stamp', { width: 100, height: 100 })
+    const b = new SceneBuilder(0, 'stamp', { width: 100, height: 100, transform: [1, 0, 0, -1, 0, 100] })
     const outline = b.font(font('g_d0_f1', 'outline'))
     const missing = b.font(font('g_d0_f2', 'missing'))
     const type3 = b.font(font('g_d0_f3', 'type3'))

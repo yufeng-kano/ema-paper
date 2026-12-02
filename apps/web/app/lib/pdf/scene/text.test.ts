@@ -30,7 +30,7 @@ function state(ctm: Readonly<Mat6> = IDENTITY): GState {
 }
 
 function place(items: unknown[], s: GState, font = record(), input = INPUT, bounds = BOUNDS) {
-  const b = new SceneBuilder(0, 'stamp', { width: 612, height: 792 })
+  const b = new SceneBuilder(0, 'stamp', { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] })
   const run = placeGlyphs(items, s, font, input, b, bounds)
   const { glyphs, strings } = b.finish()
   const origins = Array.from(glyphs.x, (x, i) => [x, glyphs.y[i]!])

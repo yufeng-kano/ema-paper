@@ -1,8 +1,9 @@
 /**
  * The page scene: one page's objects as a structure of typed arrays, built once per reading of its
  * operator list (docs/pdf-viewer.md § The WebGPU renderer, *The page scene*). Every kind, pool and
- * flag the later stages draw from is here from stage 3, so the layout never changes under them, with two
- * exceptions, which stage 5 adds as version 2: `comps.inherit` and `obj.fontSize`.
+ * flag the later stages draw from is here from stage 3, so the layout never changes under them, with four
+ * exceptions: stage 5 adds `comps.inherit` and `obj.fontSize` as version 2, and stage 6 adds `Flag.HasSoftMask` and
+ * `TilingRecord.matrix` as version 3.
  *
  * Rows are in paint order and form a pre-order tree: a container's children follow it, and `end` is
  * one past its last descendant. Rows `[0, treeEnd)` are the page; the rows after are the out-of-tree
@@ -18,7 +19,7 @@ import { ClipInterner, grow, type Column } from './clips.ts'
 import { EMPTY_BOX, union, type Box4, type Mat6 } from './matrix.ts'
 import { OP_NAMES } from './ops.ts'
 
-export const SCENE_VERSION = 2
+export const SCENE_VERSION = 3
 
 export const Kind = {
   Path: 1,
@@ -56,6 +57,8 @@ export const Flag = {
   NeedsIsolation: 1 << 12,
   Gray: 1 << 13,
   Inline: 1 << 14,
+  /** On a Group or SoftMask row: pdf.js's group carries `hasSoftMask`, which its in-place test reads (build/pdf.mjs 11622). */
+  HasSoftMask: 1 << 15,
 } as const
 
 export const GlyphFlag = { Accent: 1, Rotated: 2, Space: 4, NotInFont: 8 } as const
@@ -175,6 +178,8 @@ export interface ImageRecord { id: string; width: number; height: number; pdfWid
 export interface TilingRecord {
   cell: number
   xform: number
+  /** The xform id of the pattern's own `/Matrix`, or -1: pdf.js scales the cell by its SVD apart from the base transform's (build/pdf.mjs 9386-9391). */
+  matrix: number
   bbox: Box4
   xstep: number
   ystep: number
@@ -189,7 +194,8 @@ export interface PageScene {
   stamp: string
   /** 0-based. */
   page: number
-  view: { width: number; height: number }
+  /** The page's size in CSS px at scale 1, and pdf.js's viewport transform there: PDF user space to page space. */
+  view: { width: number; height: number; transform: Mat6 }
   /** Object rows. */
   count: number
   /** Rows `[0, treeEnd)` are the page tree. */
@@ -296,7 +302,7 @@ export class SceneBuilder {
 
   #page: number
   #stamp: string
-  #view: { width: number; height: number }
+  #view: PageScene['view']
   #treeEnd = -1
   /** The containers opened and not yet closed, innermost last. */
   #open: number[] = []
@@ -373,10 +379,10 @@ export class SceneBuilder {
   #ocProps: unknown[] = []
   #notes = new Pool(4, (n) => ({ row: new Int32Array(n), reason: new Uint8Array(n) }))
 
-  constructor(page: number, stamp: string, view: { width: number; height: number }) {
+  constructor(page: number, stamp: string, view: PageScene['view']) {
     this.#page = page
     this.#stamp = stamp
-    this.#view = { width: view.width, height: view.height }
+    this.#view = { width: view.width, height: view.height, transform: [...view.transform] }
     // Composite 0 is the default every row starts with: source-over, opaque, no mask, no transfer.
     this.comp({ blend: 0, fillAlpha: 1, strokeAlpha: 1, mask: -1, transfer: -1 })
   }
@@ -583,7 +589,7 @@ export class SceneBuilder {
       version: SCENE_VERSION,
       stamp: this.#stamp,
       page: this.#page,
-      view: { ...this.#view },
+      view: { ...this.#view, transform: [...this.#view.transform] },
       count,
       treeEnd: this.#treeEnd < 0 ? count : this.#treeEnd,
       obj: this.#rows.trimmed(),

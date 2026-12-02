@@ -5,7 +5,7 @@ import { applyGState, initialState, setFont, StateStack, type GState, type GStat
 const VIEW: [number, number, number, number, number, number] = [1, 0, 0, -1, 0, 792]
 
 function builder() {
-  return new SceneBuilder(0, 'stamp', { width: 612, height: 792 })
+  return new SceneBuilder(0, 'stamp', { width: 612, height: 792, transform: VIEW })
 }
 
 /** A context whose fonts are numbered in the order asked for, holding one closed soft mask (row 7). */

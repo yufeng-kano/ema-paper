@@ -13,7 +13,7 @@ import { deviceLine, eventLine } from './gpu-report'
 import type { PageRenderer, SurfaceOptions } from './page-view'
 import { within } from './probe-draw'
 import { packGlyphs } from './raster/glyphs'
-import { isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
+import { commandsError, isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
 import { WebGpuSurface } from './webgpu-surface'
 
 type DrawnReply = Extract<RasterReply, { type: 'drawn' }>
@@ -96,10 +96,16 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
         return
       }
       this.#pending.delete(reply.job)
-      if (reply.type === 'drawn') {
+      if (reply.type !== 'drawn') {
+        pending.reject(new Error(reply.message))
+        return
+      }
+      // A list the GPU side cannot encode as it stands fails its job here, before anything reaches the GPU.
+      const error = commandsError(reply.list)
+      if (error === null) {
         pending.resolve(reply)
       } else {
-        pending.reject(new Error(reply.message))
+        pending.reject(new Error(`draw list: ${error}`))
       }
     })
     worker.addEventListener('error', () => this.#fail('the raster worker stopped'))
@@ -236,7 +242,8 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
       device.destroy()
       return
     }
-    this.gpu = { device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D) }
+    this.gpu = { device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D),
+      layerWork: Promise.resolve() }
     this.#watch(device)
     this.state = 'ready'
     this.log(eventLine('recovered', `${Math.round(performance.now() - started)} ms`))
@@ -320,7 +327,8 @@ export async function createWebGpuRenderer(): Promise<WebGpuRenderer | { reason:
     device.destroy()
     return { reason: `no raster worker: ${error instanceof Error ? error.name : String(error)}` }
   }
-  const renderer = new Renderer({ device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D) }, worker)
+  const renderer = new Renderer({ device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D),
+    layerWork: Promise.resolve() }, worker)
   renderer.log(deviceLine(info))
   return renderer
 }

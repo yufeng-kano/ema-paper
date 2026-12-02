@@ -30,7 +30,7 @@ Where the Original view sits in the result viewer is [web.md](./web.md) § Resul
 
 ## Stages
 
-The viewer is built in stages, each delivered on its own. The code is at stage 5.
+The viewer is built in stages, each delivered on its own. The code is at stage 6.
 
 | Stage | What it delivers |
 |-------|------------------|
@@ -40,7 +40,7 @@ The viewer is built in stages, each delivered on its own. The code is at stage 5
 | 3 | The adapter and the page scene, compared in Node with pdf.js's Canvas 2D renderer, drawing nothing |
 | 4 | The WebGPU renderer's core: fills, strokes, clips and images |
 | 5 | Text: glyphs with an outline filled as paths, glyphs without one drawn with `fillText`, text clips and Type 3 glyphs |
-| 6 | Shadings, patterns, transparency groups and blend modes |
+| 6 | Shadings, patterns, transparency groups, soft masks, blend modes and transfer functions |
 | 7 | The WebGPU renderer's memory budget, WebGPU as the default, the device check removed |
 
 - The Original view of a PDF is the stage 1 viewer (§ Stage 1: the Canvas 2D viewer). The browser's own viewer is what *Open in new tab* shows.
@@ -317,8 +317,8 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
   - `sharp.ts` (pure): the base and sharp canvas rules, ported from pdf.js's `PDFPageDetailView`;
   - `gpu-report.ts` (pure): the console lines;
   - `raster.worker.ts`: the raster worker;
-  - `raster/` (pure, beside their tests): the messages, the sparse-strip rasteriser ported from Vello and kurbo, the document's glyph outlines, the placement and coverage of a glyph with no outline, the region job, and the CPU compositor the tests use;
-  - `gpu/`: the device, the strip shader and pipelines, uploads, frames and the sharp canvas; `gpu/bytes.ts` is pure.
+  - `raster/` (pure, beside their tests): the messages, the sparse-strip rasteriser ported from Vello and kurbo, the document's glyph outlines, the placement and coverage of a glyph with no outline, the region job, from stage 6 the draw list's command stream and the gradients, and the CPU compositor the tests use;
+  - `gpu/`: the device, the strip shader and pipelines, from stage 6 the mesh shader, uploads, frames and the sharp canvas; `gpu/bytes.ts` is pure.
 - `app/components/pdf/Viewer.vue` (`PdfViewer`) mounts it in the pane and owns the zoom keys and the live region; `PageIndicator.vue` (`PdfPageIndicator`) is the pill and the page field. The result viewer owns the header around them ([web.md](./web.md) § Result viewer).
 - `app/components/pdf/DocumentError.vue` (`PdfDocumentError`) draws its states through `ViewerStateSheet`, and the viewer's loading bar is `ViewerLoading`, both in `app/components/viewer/`; the pane's keyboard ring is `useKeyboardFocus` (`app/composables/`) with the `.keyboard-pane` and `.keyboard-frame` rules in `app/assets/css/main.css`, which every original's pane shares: the viewer's root is the frame that draws the ring over the pages. The image view and the player share them ([media-viewer.md](./media-viewer.md) § The code).
 - The image view imports `gestures.ts`, and parts of `zoom.ts`, `layout.ts` and `errors.ts`, as they are. Nothing in `app/lib/pdf/` imports `app/lib/media/`, and a change to one of those four files is checked against both viewers.
@@ -477,6 +477,83 @@ As in § Stage 4: each open question has a fallback of the same mechanism, the P
 - **E20** Text sharpness and weight against Safari's own Canvas 2D: a page of body text at 100% and 500% on the Mac at dpr 2 and on the iPhone at 3×, side by side, and a 6 to 8 pt footnote and a superscript at 100%. The strips' exact-area coverage was compared with Skia only. Fallback: a finer flattening tolerance for every fill, which costs about half as much worker time again (the 200% job about 125 ms in Node). No gamma or font smoothing is added, since Canvas 2D fills the same outline with none.
 - Also: fixture `text` p3 and 2010.11929 p18 (Type 3 glyphs) against the switch off; select a line and double-click a word at 100% and 400% in body text and in a Type 3 run, a screenshot each; a page whose text clips an image; a paper in a font that is not embedded and that the system lacks, drawn in the system's sans-serif as with the switch off.
 
+## Stage 6: paints and layers
+
+Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer draws shadings, patterns, groups that need a layer, soft masks, blend modes and transfer functions (§ The WebGPU renderer, *Paints and layers*). Without the switch nothing changes.
+
+- **What it draws**, as pdf.js's Canvas 2D does:
+  - axial and radial shadings, as `sh` and as the paint of a fill, a stroke, text and an image mask, with pdf.js's stops and extends;
+  - function-based and mesh shadings (types 1 and 4 to 7);
+  - coloured and uncoloured tiling patterns, nested, and holding shadings and groups;
+  - transparency groups at any alpha, isolated or not, knockout or not, gray, nested;
+  - soft masks, alpha and luminosity, with a backdrop colour and a transfer function, on fills, strokes, images, text and groups;
+  - the 16 blend modes, on every paint and on a group's composite;
+  - transfer functions on colours, images, gradients and groups.
+- **What it still draws as nothing, and counts.** A job's layer bytes and its 256 render passes are bounds (§ The WebGPU renderer, *Paints and layers*).
+  - A layer takes at most half of the layer bytes still free in its job, at the largest of full, half, quarter and eighth resolution that keeps to that. So on a page of many layers the later ones are drawn softer before any is left out.
+  - A layer that starts as a copy of its backdrop is never drawn smaller, since a copy is pixel for pixel, and may take all that is free.
+  - What fits at no scale, and what would pass 256 passes, is drawn as nothing, and its row is counted as `GroupLayer`, `SoftMask`, `Tiling`, `Shading` or `Blend`. The rows a mask that cannot be drawn would mask are drawn as nothing too, since drawing them unmasked would show what the PDF hides. A knockout element whose blend does not fit draws nothing, its erase included.
+  - Only synthetic pages reach these bounds: the stress pages (a grid of 1,600 blends whose boxes touch, at a scale that is not a whole number, needs a pass apiece, and so does each of 400 groups), and a page of nested soft masks, where three page-size masks and a page-size group that starts as a copy take all the layer bytes, so the mask inside that group fits at no scale.
+  - Layer bytes add up over the job: a layer nothing reads any more gives none back.
+- **Where stage 6 differs from pdf.js**, each measured against pdf.js's Canvas 2D in Node:
+  - a layer drawn at a half, a quarter or an eighth is resampled bilinear: a full-page stress page of four nested groups at 500%, max 13 levels, no pixel over the mark;
+  - a mesh is drawn at device resolution, where pdf.js draws it at 1.1 times, at most 3000 px, and resamples it: a one-pixel ring at its outline differs, 0.51% of the page at most;
+  - a gradient pdf.js draws through a pattern canvas is computed per pixel: only the box's edge row differs;
+  - a pattern is always sampled bilinear, where pdf.js follows the last image's smoothing: cells are drawn one texel a pixel, where the two agree;
+  - a tiling cell larger than 3000 px is not capped, where pdf.js caps it: its layer covers only the painted box;
+  - pdf.js's backdrop for a non-isolated group inside a knockout group is not copied: the group is drawn as one knockout element. No test file has one;
+  - under a soft mask pdf.js clips an antialiased clip edge twice; the renderer clips it once, as the PDF says;
+  - a transfer function maps a colour before it is drawn, as pdf.js does in Node; in a browser pdf.js maps the drawn pixels with an SVG filter, so antialiased edges can differ (E29);
+  - a gray group is Rec. 709 luma, as pdf.js in Node; in a browser pdf.js uses `grayscale(1)` (E33);
+  - one blended text run is one shape, its fills and then its strokes: where two of its glyphs cover the same pixel the ink is blended once, where pdf.js blends each glyph over the one before;
+  - dodge, burn, hard light and the non-separable modes amplify stage 4's one-texel-row difference on an upscaled image;
+  - a tiling cell is drawn at a whole number of texels per period, as in pdf.js, so its content is scaled by up to a texel per period differently on the stretched base and on the sharp canvas during a zoom;
+  - an image mask in a Type 3 glyph shown in a pattern is filled with the pattern, as the PDF says; pdf.js fills it with the last plain colour set;
+  - a stroke under a soft mask keeps its miter tips, which pdf.js cuts off at the box it composites: 0.1% of a test page;
+  - a fill that lies inside one cell of a tiling pattern with a negative step is drawn, where pdf.js draws nothing;
+  - an image mask filled with a mesh shading shows the mesh in place, where pdf.js lays the mesh out in the image's own pixels;
+  - in a knockout group, a path filled and stroked at an alpha below 1, under a blend mode or a soft mask, takes its knockout shape from what its two paints drew together; pdf.js scales the shape by the smaller of the two alphas.
+- **Where pdf.js departs from the PDF specification, the renderer draws pdf.js's picture**: a non-isolated group on a transparent canvas, knockout per paint operation with the drawn alpha as the shape, a soft mask's blend mode taken when the mask is set, pdf.js's luminosity rounding, the worker's mesh lattice and extend stops, and hidden content drawing nothing and masking nothing.
+- **The console report.** A job with layers adds them to its line, inside the worker's figures: `worker 41 ms (212 instances, 0 glyphs, 18 KB alphas, 4 layers 21 MB, 1 reduced, 9 passes, 2 copies)`. `reduced` is printed only when a layer was drawn smaller. A job with no layers prints stage 5's line. A draw list the main thread cannot encode fails its job with `draw list:` and the rule it broke, before anything reaches the GPU.
+- **The pixel check.** A page is compared with pdf.js's Canvas 2D in the same browser, opened with the same options, at device pixel ratio 2, on the base and on the sharp canvas at 100% and 500%:
+  - over the whole page, at most 0.5% of pixels have no neighbour within 48 levels, as in stage 4; the one exception is the base of the mesh test page, at 0.55%, its outline ring;
+  - the not-drawn line is empty on every page but the stress pages and the nested soft mask page;
+  - four closer marks look inside the boxes of one kind of paint, two device pixels in from the box's edge:
+    - a gradient: no channel is more than 3 levels off and the mean difference is at most 0.35 levels. That finds a stop 1% out of place, an extend left off, or the gradient one pixel off;
+    - a blended fill: no channel is more than 8 levels off. That finds the nearest wrong mode;
+    - a soft mask: at most 0.2% of pixels are more than 32 levels off. That finds a hard mask one pixel out of place;
+    - a tiling pattern: at most 2% of pixels are more than 8 levels off. That finds a cell one pixel or one texel out of phase, or a period 1% off;
+  - the check first breaks the reference in each of those four ways, and each must fail its mark.
+- **Where Chromium's own drawing keeps a page from a closer mark**, the mark stays, the page is read by eye and the cause is recorded here. Each was traced to how the reference is drawn:
+  - Chromium dithers a Canvas 2D gradient by one level: a smooth gradient is at most 1 level off, with a mean of 0.36 to 0.51 levels;
+  - an antialiased edge inside a box, of a shape, a clip, a glyph or a stroke, differs as any edge does in stage 4: single pixels up to 113 levels off in a gradient's box and up to 103 in a blend's;
+  - an image under a soft mask lands on a half-pixel tie that Chromium rounds its own way, as in stage 4: up to 1.2% of a mask's box;
+  - a tiling cell with detail under two pixels. Skia resamples a pattern with its phase in steps, and draws a one-pixel line on a diagonal thinner than its area. The cells have the same size and the same period as the renderer's, and 2% to 77% of such a pattern's box is more than 8 levels off, at most 9% of its ink more than 32.
+- **Never blank.** Stage 4's canvas rules are unchanged (§ Canvases). A job with layers is still one submit, so no frame shows a page without its groups, masks or patterns.
+- **Rows stay addressable.** A layer is drawn for its row, and the rows inside it keep their ids. Nothing merges rows or keeps a drawn layer for later.
+
+### The developer test list
+
+As in § Stage 4: each open question has a fallback of the same mechanism, the PR builds none of them, and each result is recorded here. Stage 4's E2, E4, E12 and E13 are run again on the stage 6 pages.
+
+- **E21** Safari draws a layer and samples it in a later pass of the same command buffer, with one submit: fixture `groups` pages 1 to 3 and a soft mask page against the switch off, on the Mac and the iPhone. Fallback: one command encoder per layer depth, all in one `submit`.
+- **E22** A copy from the sharp canvas's current texture in the task that draws it, for a group at the top of a page that needs its backdrop: fixture `groups` pages 1 and 4 at 300%. Fallback: the sharp job draws its top frame into a layer, drawn onto the canvas once at the end, as a page that names a blend mode already is.
+- **E23** The main thread's encode time per render pass: the stress page of 400 groups at 300% (the job line's main time and passes). On SwiftShader, 100 passes took 2.6 ms and 256 took 4.6 ms. Fallback: 128 or 64 passes a job.
+- **E24** Layers in `bgra8unorm`, the canvas's format in Safari: blends and masks on the sharp canvas against the base at the same zoom. Fallback: the sharp job's layers in `rgba8unorm`, with its top frame in one more layer drawn onto the canvas once.
+- **E25** Seams of a tiling cell repeated by the sampler on Apple GPUs: a pattern page at 100% to 500% in steps of 10%, a screenshot each. Fallback: the cells drawn into a layer the size of the pattern's visible box, sampled without repeat (E35).
+- **E26** The iPhone's memory with layers: flick through the groups, soft mask and stress pages at 3×, and the page of four nested full-page groups at 5× (Web Inspector, Memory). Fallback: a layer factor of 2 or 1 on a phone.
+- **E27** The GPU's time for a gradient of 841 stops over the whole sharp canvas at 500% (the job line's GPU time), on the Mac and the iPhone. Fallback: a 64-entry index into the stops, so the search starts near the right stop; the colours stay exact.
+- **E28** The GPU's time of a job of many passes on Apple's tile-based GPUs: the chained-blend stress page at 300%. Fallback: fewer passes a job.
+- **E29** A transfer function's antialiased edges against Safari's pdf.js, which maps them with an SVG filter: the transfer page at 100% and 500%. Fallback: none; a difference is recorded as known.
+- **E30** Mesh triangles on Metal, no gap or doubled edge between them: the mesh pages at 100% to 500%. Fallback: the mesh layer drawn at twice the size and resampled.
+- **E31** The 16 blend modes against Safari's own Canvas 2D, the switch off: the blend page at 100% and 300%, on the Mac and the iPhone. They were calibrated against Chromium's only. Fallback: none in the mechanism, whose formulas are the W3C spec's; a mode that differs is recorded as known, with its levels.
+- **E32** Soft masks and knockout against Safari's pdf.js, which may take its canvas-filter branch where Node does not (a luminosity mask, an alpha mask's transfer function and knockout's shape scaling are then SVG filters): fixture `groups` pages 4 and 6 and the soft mask pages. Fallback: none in the mechanism; the mask table follows whichever branch Safari's pdf.js takes, recorded here.
+- **E33** A gray group against Safari's pdf.js, whose `grayscale(1)` filter may work in another colour space than Rec. 709 luma: the gray group page. Fallback: the filter's coefficients in the comp's gray formula.
+- **E34** Chromium on a hardware GPU (only SwiftShader was run): the whole local pixel check once on a Mac's Chromium. Fallback: none needed past a failed mark, which is fixed in the shader.
+- **E35** The memory of E25's fallback on the densest tiling pages, should it be needed: pdftc_100k_1731 page 2 at 100%, 200% and 500% (computed about 0.7, 3.8 and 19 MB) and pdftc_100k_0138 (not computed). Fallback: the window cut to the visible area of the sharp canvas.
+- **E36** One job with layers at a time on the iPhone: whether the sharp canvas waits visibly behind a base job's GPU work, during a zoom over a soft mask page (the job lines' times). Fallback: the base and the sharp canvas each keep their own last job, with a layer factor of 1.5 each.
+- Also: the groups, blend, mask and pattern pages against the switch off in dark mode; the loss hook during a page of layers; a pinch over a pattern page, sharp within a moment after the fingers lift.
+
 ## What is taken from where
 
 | Problem | Taken from | How |
@@ -492,7 +569,8 @@ As in § Stage 4: each open question has a fallback of the same mechanism, the P
 | The object model and the interface a renderer draws through | PDFium, hayro | the design, rewritten |
 | Filling a path with antialiased coverage (sparse strips) | Vello (`vello_common`) | ported |
 | Strokes, joins, caps and dashes | kurbo | ported |
-| Gradient and blend-mode formulas | Skia | ported |
+| How shadings, patterns, groups, soft masks, knockout and transfer functions are drawn: their boxes, sizes, stops, order and compositing | pdf.js's `CanvasGraphics` and pattern helpers (`src/display/canvas.js`, `src/display/pattern_helper.js`) | ported |
+| A gradient's parameter, and the blend-mode formulas | Vello (`vello_common`, `vello_gpu_shaders`, after the W3C Compositing and Blending spec) | ported |
 
 - A ported file names its source, the source's licence, the revision it was ported from and what was changed in its header.
 - `THIRD_PARTY_NOTICES` lists each of them, from the stage that adds the first.
@@ -512,7 +590,7 @@ As in § Stage 4: each open question has a fallback of the same mechanism, the P
   - Adobe's CMaps (BSD-3-Clause style);
   - the Foxit fonts (PDFium, BSD-3-Clause);
   - OpenJPEG (BSD-2-Clause) and PDFium's JBIG2 decoder (BSD-3-Clause), with pdf.js's wrappers of the two (`LICENSE_PDFJS_OPENJPEG`, BSD-2-Clause; `LICENSE_PDFJS_JBIG2`, Apache-2.0).
-- From stage 4 the notices also carry Vello and kurbo (Apache-2.0 OR MIT, taken under MIT), whose rasteriser and stroker `raster/` and `gpu/shaders.ts` port.
+- From stage 4 the notices also carry Vello and kurbo (Apache-2.0 OR MIT, taken under MIT), whose rasteriser and stroker `raster/` and `gpu/shaders.ts` port; from stage 6 Vello's gradient and blend-mode helpers too (`raster/gradient.ts`, `raster/compose.ts`). `gpu/mesh.ts` ports pdf.js's `MESH_WGSL`, under pdf.js's notice.
 - **The licence check** is a vitest test in `apps/web` (`app/lib/`, node environment). It reads the installed tree of the viewer's libraries (§ Libraries) and fails on a licence outside the list.
   - A package that never reaches a browser is a named exception in the test, with its reason. `@napi-rs/canvas` is one: pdfjs-dist's optional canvas for Node, which pdf.js loads only under Node.
   - It also reads each `scene/`, `raster/` and `gpu/` file whose header says *Ported from*, and checks that the header names an allowed source, its licence, the revision, what was changed and its section of `THIRD_PARTY_NOTICES`.
@@ -549,7 +627,7 @@ From stage 3.
 - **Its rows** are the page's objects in paint order, as a pre-order tree: `Path`, `Text` (a glyph run), `Image`, `ImageMask` and `Shading`, and the containers `Form`, `Group`, `SoftMask`, `Annotation` and `OptionalContent`. The `Type3Glyph` and `TilingCell` containers come after the page tree, outside it, and a glyph or a pattern refers to them by row.
 - **Its columns**: `kind`, `flags`, `parent`, `end`, `bbox`, `clip`, `xform`, `fill`, `stroke`, `style`, `comp`, `d0`, `d1`, `op`, the index of the op the row came from, and `fontSize`, a `Text` row's font size as pdf.js's `setFont` leaves it (the `Tf` size, made positive; 0 for other rows). The run's matrix already holds the size, folded into the text matrix and the CTM, but a glyph with no outline needs it apart: pdf.js sets the canvas font to that size held between 16 and 100 px (§ Text).
 - **Its pools**, interned where values repeat: `xforms`, `pathData` (pdf.js's path encoding, copied), `clips` with `clipRows`, `paints`, `styles` with `dashes`, `comps`, `transfers`, `glyphs`, `fonts`, `images`, `shadings`, `tilings`, `ocProps` and `strings`, with `notes` for content not drawn and `opCounts` for the ops the list had.
-- **Page space** is `page.getViewport({ scale: 1 })`'s: PDF points, y down, `/Rotate` applied. Boxes, hit testing and the stage 3 grid use it.
+- **Page space** is `page.getViewport({ scale: 1 })`'s: PDF points, y down, `/Rotate` applied. Boxes, hit testing and the stage 3 grid use it. The scene keeps that viewport's transform (`view.transform`): a pattern a Type 3 procedure sets is placed against it, or against the CTM of the form its text is in, while the text's own pattern keeps the base it was set against.
 - **A Type 3 glyph is adapted once**, out of the tree, and pdf.js runs its procedure in the state of each text that shows it. So what the procedure does not set comes from that `Text` row when it is drawn: its fill and stroke paints, the stroke fields it leaves alone (`styles.inherit`), the alpha it leaves alone (`comps.inherit`; a `d0` procedure sets both, since pdf.js starts it at full alpha; a group whose inherited alpha is not 1 is a layer pdf.js composites at that alpha once, its content starting at full alpha), and the base transform a pattern it sets is placed against. A procedure that shows text is the exception: the text state it runs in (font and size, `Tz`, `Tc`, `Tw`, `TL`, `Ts`, the render mode) and the line width place that text, give it its mode and width, so it is adapted once per such state it is shown in, and its glyphs name that copy.
 - **A stroked text run's line width is in em units**, as pdf.js strokes glyphs: the line width over the text matrix's scale and the font size.
 - **A remeasured run's box covers pdf.js's centring.** pdf.js draws a glyph of a font it remeasures (one with no outlines) moved along the line to centre it in its PDF width, when the system font draws it narrower: by up to half that width, depending on the width measured as it is drawn. So the box is widened by half the glyph's width along the line. A glyph the system font draws wider pdf.js squeezes into its width wherever text is antialiased, as in a browser.
@@ -558,7 +636,7 @@ From stage 3.
 - **Where pdf.js's Canvas 2D departs from the PDF, the scene follows the PDF.** Two cases are known:
   - pdf.js keeps an even-odd fill's rule pending until a fill is drawn (`pendingEOFill`), so an `f*` it skips, outside the clip or in hidden optional content, makes the next `f`, `B` or `b` even-odd. The scene fills that one nonzero, and stage 4's pixel comparison expects the difference where such a path overlaps itself.
   - pdf.js skips a hidden form's `save` and `restore` but not the `cm` ops inside it, so a `cm` the form's content leaves unbalanced moves what follows the form. The scene keeps the form's own state, as the PDF does. The scene check reports such a page as a mismatch.
-- **Every kind, pool and flag stages 4 to 7 read is there from stage 3**, so the layout does not change as stages add drawing. The two exceptions, which stage 5 adds as scene version 2, are the alpha a Type 3 procedure leaves alone (`comps.inherit`) and a `Text` row's font size (`fontSize`). The ids are § Room for editing's.
+- **Every kind, pool and flag stages 4 to 7 read is there from stage 3**, so the layout does not change as stages add drawing. The exceptions are the alpha a Type 3 procedure leaves alone (`comps.inherit`) and a `Text` row's font size (`fontSize`), which stage 5 adds as scene version 2, and whether pdf.js's group carries a soft mask (`Flag.HasSoftMask`, on `Group` and `SoftMask` rows) and a tiling pattern's own matrix (`TilingRecord.matrix`), which stage 6 adds as scene version 3. The ids are § Room for editing's.
 
 ### Canvases
 
@@ -586,6 +664,27 @@ From stage 5.
 - **Render modes and clips follow pdf.js.** A text clip is one nonzero fill of all the glyphs added to it, and takes effect at the end of its text object; a text object that added no glyph sets no clip. A glyph's stroke takes the fill's alpha, as pdf.js strokes text.
 - **A Type 3 glyph** is drawn from its `Type3Glyph` rows in the state of the text that shows it (§ The page scene), its clips cut by that text's clip.
 - **Nothing new reaches the GPU**: no texture, paint type or pipeline that a path does not use.
+
+### Paints and layers
+
+From stage 6.
+
+- **A draw list is a stream of commands.** *Frame* starts a render pass on the target or on a layer, an offscreen texture exactly its box. *Draw* draws a range of strip instances into it. *Copy* copies a box of one frame into another. *Mesh* draws pdf.js's triangles. The raster worker writes the stream and the main thread encodes it as it comes, in one command encoder and one submit per job, as in stage 4.
+- **One mechanism.** A group that needs a layer, a soft mask's group, a tiling cell, a mesh or function-based shading, an image mask filled with a pattern, what paints twice under a mask, and the page itself when it names a blend mode are each a layer. A later Draw reads a layer in one of three ways:
+  - as an image paint: unsampled at a whole-pixel offset, resampled when the layer was drawn smaller, repeated for a tiling cell;
+  - as a soft mask, its value multiplied into the coverage;
+  - as a backdrop: a blend mode, a knockout group and a group that starts as its parent's pixels read a copy of the frame under them.
+- **Passes in walk order.** The worker writes each frame's Draws when something reads that frame or when it closes, so a layer is always drawn before the pass that reads it. A blend copies its own box into its frame's one backdrop layer and joins the pass under way when its box touches no Draw pending there; one that does touch must read that Draw's pixels, so the pass ends first.
+- **Layers are in the target's format**, `rgba8unorm` on the base and the canvas's format on the sharp canvas, premultiplied, 8 bits a channel: a copy needs one format at both ends.
+- **Layers live for one job.** They are made as the stream names them and destroyed once the GPU has run the job, with no pool. A job's layers hold at most four times its target's bytes, three for its groups, masks and patterns and one for the page layer of a page that names a blend mode: 151 MB for the 4096×2304 sharp canvas and 82 MB for a 1536×3328 phone's, a third more than the canvas's own three surfaces (§ Safari). A layer takes at most half of what is still free, drawn at a half, a quarter or an eighth of its resolution to keep to that (§ Stage 6). Only one job with layers is on the GPU at a time, so the device holds at most one job's layers.
+- **Gradients are a paint**, computed per pixel from pdf.js's own stops, as Canvas 2D evaluates the gradient pdf.js gives it. There is no gradient texture and no lookup table.
+- **Blend modes** are Vello's formulas, the W3C spec's, computed in the fragment shader against the backdrop copy. Every other Draw blends with the GPU's fixed function, as in stage 4.
+- **A knockout group** erases and restores each element's shape, the shape being the paint's own alpha, then draws the element, as pdf.js does per paint operation.
+- **A page that names a blend mode is drawn on clear paper.** As pdf.js does, such a page is drawn into a transparent layer the size of the target, annotations included, and that layer is put over white as the job's last Draw. So a blend at the top of the page finds nothing under it, where on white paper Screen would give white. A page with no blend mode is drawn straight onto its white target.
+- **What paints twice is composited once.** pdf.js puts a paint operator's whole output through the soft mask in force once, and takes it as one knockout element. So a path that is both filled and stroked, a text run whose glyphs are, and an `sh` of a two-circle radial gradient are drawn plain into a layer of their own under a soft mask, and under a blend mode inside a knockout group, and that layer is drawn once with the mask and the mode. A run that is only filled or only stroked needs no layer: it is one shape.
+- **A radial gradient between two circles, neither inside the other, is two gradients**, as pdf.js draws it. As a fill's pattern on pdf.js's pattern-canvas path, the two go into one layer at full opacity, which is then one paint at the fill's alpha.
+- **The sharp canvas is configured with `COPY_SRC`**, so a group at the top of a page that needs its backdrop copies it from the canvas, in the task that draws it (§ Safari).
+- **pdf.js's own `MESH_WGSL` draws a mesh**, at device resolution into a layer over the painted part of its bounds, and cut to those bounds. pdf.js's Canvas 2D draws a mesh on the CPU; the triangles are the same.
 
 ### The op coverage table
 
@@ -650,7 +749,8 @@ The page scene is what an editor would change, so it is kept and never thrown aw
 - The adapter, the page scene and every pure part of the renderer are framework-free modules with vitest tests.
 - The stage 4 rasteriser is tested against an exact reference on generated shapes, and its pictures of the stored fixtures are compared with stored hashes made by `pnpm raster:hashes`. The CPU compositor that makes them rounds once per layer, as the GPU blends.
 - From stage 5 each stored fixture also carries the glyph outlines its page shows, as pdf.js sent them for the document, so the rasteriser draws its text in vitest and the stored hashes cover it. A glyph with no outline is drawn there, in place of the worker's canvas, by a painter that fills the glyph's measured box: the hashes cover where it is drawn and how it is clipped, not the system font's shape, which § Stage 5's developer test list checks.
-- The WebGPU path itself is checked by hand with § Stage 4's and § Stage 5's developer test lists.
+- From stage 6 the CPU compositor follows the draw list's commands as the GPU does, rounding once per store, so the stored hashes cover groups, soft masks, blend modes, transfer functions, patterns and shadings. Every fixture page's command stream is also checked by the same rule the main thread applies before encoding it.
+- The WebGPU path itself is checked by hand with § Stage 4's, § Stage 5's and § Stage 6's developer test lists.
 - The adapter is tested on stored operator lists (`app/lib/pdf/scene/fixtures/*.oplist.json`).
   - The script `scripts/capture-oplists.ts` (`pnpm fixtures:oplists`) captures them with pdf.js in Node 24 or later, from PDFs that `scripts/pdf-fixtures/` writes by hand. It refuses an older Node: pdf.js hands glyph outlines over as half floats where the runtime has them, as Node 24 and the browsers do, and the stored glyph boxes come from those values.
   - Each stored list carries pdf.js's own Canvas 2D boxes and text content, so the tests compare the scene with pdf.js without importing it (§ Stage 3: the scene check).

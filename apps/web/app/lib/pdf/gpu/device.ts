@@ -8,7 +8,18 @@ import type { DeviceInfo } from '../gpu-report'
 import { TimedOut, within } from '../probe-draw'
 import type { Pipelines } from './pipelines'
 
-export interface Gpu { device: GPUDevice; format: GPUTextureFormat; pipelines: Pipelines; maxDim: number }
+export interface Gpu {
+  device: GPUDevice
+  format: GPUTextureFormat
+  pipelines: Pipelines
+  maxDim: number
+  /**
+   * The GPU work of the last job with layers: settles when it is done, or after STEP_TIMEOUT_MS (a lost device may
+   * answer nothing). Only one job with layers is on the GPU at a time (docs/pdf-viewer.md § The WebGPU renderer,
+   * *Paints and layers*).
+   */
+  layerWork: Promise<void>
+}
 export interface Acquired { device: GPUDevice; info: DeviceInfo }
 
 /** navigator.gpu, requestAdapter() and requestDevice() with no options, features or limits, each under within(); never rejects. */
