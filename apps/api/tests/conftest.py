@@ -41,6 +41,7 @@ from sightread.mcp import mcp_session_manager
 from sightread.workspace.layout import user_root
 from tests.fixtures.documents import (
     build_corrupt_pdf,
+    build_framed_pdf,
     build_image,
     build_pdf,
     build_rotated_jpeg,
@@ -278,6 +279,7 @@ def documents(tmp_path_factory) -> dict[str, Path]:
         "mixed_pdf": build_pdf(
             directory / "mixed.pdf", text_layer_page, scanned_page, two_column_page
         ),
+        "framed_pdf": build_framed_pdf(directory / "framed.pdf"),
         "corrupt_pdf": build_corrupt_pdf(directory / "corrupt.pdf"),
         "jpg": build_image(directory / "tiny.jpg", "JPEG"),
         "png": build_image(directory / "tiny.png", "PNG"),

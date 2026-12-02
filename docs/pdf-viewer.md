@@ -45,7 +45,8 @@ The viewer is built in stages, each delivered on its own. The code is at stage 7
 
 - The Original view of a PDF is the stage 1 viewer (§ Stage 1: the Canvas 2D viewer). The browser's own viewer is what *Open in new tab* shows.
 - Stage 1 adds `pdfjs-dist`, and with it `THIRD_PARTY_NOTICES` and a licence check (§ Licences).
-- Stage 2 gives the viewer and the figure boxes one page frame: the box `pdfinfo` sizes a page by and the box `pdftoppm` renders must be the same one ([parsing.md](./parsing.md)).
+- Stage 2 starts from one page frame for the viewer and the figure boxes, and that part is built: a parse sizes and renders a page by its CropBox, turned by its rotation, which is the page view pdf.js draws ([parsing.md](./parsing.md) § The page frame). Find and the figure jump are not built yet.
+  - A figure's box is 0–1000 of that frame from parse `pipeline_version` 11 on. An earlier parse's boxes are 0–1000 of the MediaBox, the same thing unless the page's two boxes differ.
 - Stages 3 to 7 are built in that order, one PR each, and stage 2 after them. No stage waits on a speed measurement.
 - Stage 3 changes nothing a reader's browser loads. Its comparison runs in Node (§ Stage 3: the scene check).
 - In stages 4 to 6 the WebGPU renderer drew only under a developer switch. From stage 7 it draws every document the browser gives a WebGPU device for, the whole document (§ The fallback).

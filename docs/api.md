@@ -169,7 +169,7 @@ A finished parse is kept `PARSE_RETENTION_DAYS` (30) days after it finished ([jo
     "agent": "parse",
     "model": "provider/model",
     "bbox_format": "yxyx_norm1000",
-    "pipeline_version": 10,
+    "pipeline_version": 11,
     "sha256": "…",
     "cached": false,
     "check": { "model": "provider/model", "joins": 2, "edits": 1 },
@@ -198,6 +198,8 @@ A figure's `check` is what the figure check made of its box ([parsing.md](./pars
 - `unverified`: the check could not confirm the box — crop it with a wider margin, or look at it.
 
 `meta.figure_check` counts the three. A result with `pipeline_version` below 10 carries neither.
+
+A PDF page's `width_pt`/`height_pt` are the size of the page as a viewer shows it: its CropBox, turned by its rotation. Figure boxes are 0–1000 of that same frame from `pipeline_version` 11 on. Below 11 they are 0–1000 of the MediaBox, which differs only on a page whose two boxes do ([parsing.md](./parsing.md) § The page frame).
 
 A page's `model` is the model that wrote it: `meta.model` for most, another for a page a fallback or a retry finished ([parsing.md](./parsing.md) § Fallback model). A result written before the field carries none.
 

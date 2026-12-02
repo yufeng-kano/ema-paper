@@ -15,9 +15,10 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
-from sqlalchemy import select
+from PIL import Image
+from sqlalchemy import select, update
 
-from sightread.agents.parse import PIPELINE_VERSION
+from sightread.agents.parse import CROP_BOX_SINCE_PIPELINE, PIPELINE_VERSION
 from sightread.db.models import Job, JobPage, UsageLog
 from sightread.jobs.runner import VisionBudget
 from tests.conftest import (
@@ -118,6 +119,45 @@ async def test_parse_a_mixed_pdf_end_to_end(api_client, sessionmaker, documents)
     figures_dir = Path(api_client.app.state.settings.figures_dir) / job_id
     for page_no in (1, 2, 3):
         assert (figures_dir / f"p{page_no}_0_0_1000_1000.png").is_file()
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("pipeline_version", "frames"),
+    [
+        # Each page's CropBox, turned by its rotation: the frame its size reports.
+        # The last page's CropBox misses its sheet, which leaves the sheet.
+        (PIPELINE_VERSION, [200 / 300, 300 / 200, 612 / 792, 612 / 792]),
+        # A job queued before the frame renders each sheet, as its version did.
+        (CROP_BOX_SINCE_PIPELINE - 1, [612 / 792] * 4),
+    ],
+)
+async def test_a_pdf_page_is_rendered_by_the_frame_its_job_was_queued_under(
+    api_client, sessionmaker, documents, pipeline_version, frames
+) -> None:
+    respx.post(KANO_CHAT_URL).mock(side_effect=vision_stub)
+    accepted = await v1_parse(api_client, documents["framed_pdf"])
+    job_id = accepted.json()["job_id"]
+    async with sessionmaker() as db:
+        await db.execute(
+            update(Job).where(Job.id == uuid.UUID(job_id)).values(pipeline_version=pipeline_version)
+        )
+        await db.commit()
+
+    await drain_queue(api_client, sessionmaker)
+
+    result = (await api_client.get(f"/v1/jobs/{job_id}/result")).json()
+    assert [(page["width_pt"], page["height_pt"]) for page in result["pages"]] == [
+        (200.0, 300.0),
+        (300.0, 200.0),
+        (612.0, 792.0),
+        (0.0, 0.0),
+    ]
+    # The stub's figure is the whole render, so its crop has the render's shape.
+    figures_dir = Path(api_client.app.state.settings.figures_dir) / job_id
+    for page_no, frame in enumerate(frames, start=1):
+        with Image.open(figures_dir / f"p{page_no}_0_0_1000_1000.png") as crop:
+            assert crop.width / crop.height == pytest.approx(frame, rel=0.01)
 
 
 @respx.mock

@@ -30,6 +30,7 @@ PAGE_SIZE_LIST_LIMIT = 100_000
 
 _PAGES_RE = re.compile(r"^Pages:\s+(\d+)$", re.MULTILINE)
 _PAGE_SIZE_RE = re.compile(r"^Page\s+(\d+) size:\s+([\d.]+) x ([\d.]+) pts", re.MULTILINE)
+_PAGE_ROTATION_RE = re.compile(r"^Page\s+(\d+) rot:\s+(\d+)", re.MULTILINE)
 
 
 class PopplerError(Exception):
@@ -42,6 +43,9 @@ class PopplerTimeout(PopplerError):
 
 @dataclass(frozen=True)
 class PageSize:
+    """A page as a viewer shows it: its CropBox, turned by its rotation
+    (docs/parsing.md § The page frame)."""
+
     width_pt: float
     height_pt: float
 
@@ -121,9 +125,13 @@ async def pdf_info(
         raise PopplerError("pdfinfo reported no page count")
     page_count = int(pages_match.group(1))
 
+    # pdfinfo prints the CropBox's size before the rotation, and the rotation on its own line.
+    sideways = {page for page, rotation in _PAGE_ROTATION_RE.findall(text) if int(rotation) % 180}
     sizes = [
-        PageSize(width_pt=float(width), height_pt=float(height))
-        for _, width, height in _PAGE_SIZE_RE.findall(text)
+        PageSize(width_pt=float(height), height_pt=float(width))
+        if page in sideways
+        else PageSize(width_pt=float(width), height_pt=float(height))
+        for page, width, height in _PAGE_SIZE_RE.findall(text)
     ]
     if not sizes:
         raise PopplerError("pdfinfo reported no page dimensions")
@@ -145,16 +153,23 @@ async def render_page(
     size: PageSize,
     *,
     cwd: Path,
+    crop_box: bool = True,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     pass_fds: tuple[int, ...] = (),
 ) -> Path:
-    """Render one page to PNG inside `cwd` and return the file path."""
+    """Render one page to PNG inside `cwd` and return the file path. The render is the
+    page's CropBox, the box `size` measures; `crop_box=False` renders the MediaBox, for a
+    job queued before the two were one (docs/parsing.md § The page frame)."""
+    # A CropBox that misses the sheet is sized 0 x 0 and would render one blank pixel:
+    # such a page is shown by its MediaBox.
+    crop_box = crop_box and size.width_pt > 0 and size.height_pt > 0
     target = cwd / f"page-{page_no}"
     await _run(
         [
             PDFTOPPM,
             "-q",
             "-png",
+            *(["-cropbox"] if crop_box else []),
             "-r",
             str(render_dpi(size)),
             "-f",

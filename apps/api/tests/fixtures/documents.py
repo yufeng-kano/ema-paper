@@ -68,6 +68,25 @@ def build_pdf(path: Path, *pages: Callable[[canvas.Canvas], None]) -> Path:
     return path
 
 
+def build_framed_pdf(path: Path) -> Path:
+    """Pages whose frame is not their sheet as stored: a CropBox inside it, the same turned
+    a quarter, a whole sheet turned a quarter (reportlab stores a turned page's sheet
+    lying on its side, 792 x 612), and a CropBox that misses its sheet."""
+    pdf = canvas.Canvas(str(path), pagesize=letter)
+    for crop, rotation in (
+        ((100, 100, 300, 400), 0),
+        ((100, 100, 300, 400), 90),
+        (None, 270),
+        ((700, 900, 800, 1000), 0),
+    ):
+        pdf.setCropBox(crop)
+        pdf.setPageRotation(rotation)
+        text_layer_page(pdf)
+        pdf.showPage()
+    pdf.save()
+    return path
+
+
 def build_corrupt_pdf(path: Path) -> Path:
     path.write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 4)
     return path

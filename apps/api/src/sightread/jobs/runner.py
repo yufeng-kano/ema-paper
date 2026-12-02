@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ..agents import CHECK
 from ..agents.bbox import convention_for_job, prepare_image
-from ..agents.parse import FIGURE_CHECK_SINCE_PIPELINE
+from ..agents.parse import CROP_BOX_SINCE_PIPELINE, FIGURE_CHECK_SINCE_PIPELINE
 from ..billing import ledger
 from ..config import Settings
 from ..db.models import Document, Job, JobPage, Result, UsageLog, utcnow
@@ -571,7 +571,13 @@ async def _process_pdf_page(
 
     try:
         async with render_slots:
-            image = await poppler.render_page(source, page_no, size, cwd=work_dir)
+            image = await poppler.render_page(
+                source,
+                page_no,
+                size,
+                cwd=work_dir,
+                crop_box=job.pipeline_version >= CROP_BOX_SINCE_PIPELINE,
+            )
     except poppler.PopplerError as exc:
         # The Poppler detail is diagnostic (its stderr), never document content.
         logger.warning("job %s page %d render failed: %s", job.id, page_no, exc)
@@ -601,7 +607,13 @@ async def _restore_pdf_page(
         return outcome
     try:
         async with render_slots:
-            image = await poppler.render_page(source, page_no, size, cwd=work_dir)
+            image = await poppler.render_page(
+                source,
+                page_no,
+                size,
+                cwd=work_dir,
+                crop_box=job.pipeline_version >= CROP_BOX_SINCE_PIPELINE,
+            )
     except poppler.PopplerError as exc:
         logger.warning("job %s page %d render for its crops failed: %s", job.id, page_no, exc)
         return outcome
