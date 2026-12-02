@@ -74,10 +74,10 @@ interface Use {
   mask: number
   blend: number
   /** The space of `row`'s clip nodes (page space, or a tiling cell's) to the current frame's px; re-based at each layer entered. */
-  clipBase: Mat6
+  clipBase: Readonly<Mat6>
   /** The pattern space of `fill` and of `stroke` to the current frame's px, re-based likewise. */
-  fillBase: Mat6
-  strokeBase: Mat6
+  fillBase: Readonly<Mat6>
+  strokeBase: Readonly<Mat6>
 }
 
 /** A soft mask drawn into one frame: its layer (or NO_SLOT when its box misses the frame) and what its comps read. */
@@ -532,10 +532,12 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       }
       const inLayer = multiply(entered.map, device)
       const shape = box ? rectStrips(box as Box4, inLayer) : rectStrips([0, 0, entered.w, entered.h], IDENTITY)
-      for (const d of shape === null ? [] : gradients(inLayer, 255)) {
-        const added = builder.strips(shape.store, shape.start, shape.end, 0, d.paint, 0, stream.width, stream.height)
-        if (added !== null) {
-          stream.draw(added.first, added.count, NO_SLOT, Filter.Nearest, NO_SLOT, Mode.SourceOver, NO_SLOT, added.box)
+      if (shape !== null) {
+        for (const d of gradients(inLayer, 255)) {
+          const added = builder.strips(shape.store, shape.start, shape.end, 0, d.paint, 0, stream.width, stream.height)
+          if (added !== null) {
+            stream.draw(added.first, added.count, NO_SLOT, Filter.Nearest, NO_SLOT, Mode.SourceOver, NO_SLOT, added.box)
+          }
         }
       }
       leave()
