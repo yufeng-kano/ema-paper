@@ -3,16 +3,16 @@
 /**
  * The WebGPU renderer of one document (docs/pdf-viewer.md § Stage 4: the WebGPU core, § The fallback, § Threads):
  * the device, the raster worker and the glyph outlines it was sent, the jobs between them, and the one rule for a
- * lost device and for a failure. Loaded only through the dynamic import under the developer switch.
+ * lost device and for a failure. Loaded through a dynamic import once a document has its device.
  */
 
 import { MAX_CANVAS_DIM } from './budget'
-import { acquireGpu, watchDevice, type Gpu } from './gpu/device'
+import { acquireGpu, watchDevice, type Acquired, type Gpu } from './gpu/device'
 import { createPipelines } from './gpu/pipelines'
+import { within } from './gpu/wait'
 import { deviceLine, eventLine } from './gpu-report'
 import type { PageRenderer, SurfaceOptions } from './page-view'
-import { within } from './probe-draw'
-import { packGlyphs } from './raster/glyphs'
+import { OUTLINE_BYTES, packGlyphs } from './raster/glyphs'
 import { commandsError, isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
 import { WebGpuSurface } from './webgpu-surface'
 
@@ -24,7 +24,7 @@ export interface WebGpuRenderer extends PageRenderer {
   readonly state: 'ready' | 'lost' | 'failed' | 'disposed'
   /**
    * `recovered`: a new device after a loss. `failed`: no new device, or the worker died; the document goes to Canvas 2D.
-   * `failed` is called at once when that happened before this call. Installs the developer hook.
+   * `failed` is called at once when that happened before this call. Under `?pdfRenderer=webgpu` it installs the developer hook.
    */
   watch(handlers: { recovered(): void; failed(): void }): void
   /** Idempotent: ends the worker, destroys the device and every texture. */
@@ -52,8 +52,8 @@ export interface SurfaceHost {
   forget(surface: WebGpuSurface): void
 }
 
-/** The developer hook, typed here rather than on the global `Window`, since only the switch installs it. */
-type HookedWindow = Window & { __pdfWebgpu?: { loseDevice(): void } }
+/** The developer hook, typed here rather than on the global `Window`, since only `?pdfRenderer=webgpu` installs it. */
+type HookedWindow = Window & { __pdfWebgpu?: { loseDevice(): void; dropOutlines(): void } }
 
 class Renderer implements WebGpuRenderer, SurfaceHost {
   readonly kind = 'webgpu'
@@ -66,9 +66,13 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   readonly #queue: RegionRequest[] = []
   /** The outline ids the worker holds: it keeps them until it is terminated, a device loss included (docs/pdf-viewer.md § Threads). */
   readonly #sentGlyphs = new Set<string>()
+  /** The bytes of those outlines, against OUTLINE_BYTES. */
+  #sentGlyphBytes = 0
+  /** `?pdfRenderer=webgpu`: the console report is printed and the hook installed. */
+  readonly #developer: boolean
   /** The job the worker holds, until it answers, and the answer its timeout waits for. */
   #posted: { job: number; answered(): void } | null = null
-  readonly #hook = { loseDevice: () => this.gpu.device.destroy() }
+  readonly #hook = { loseDevice: () => this.gpu.device.destroy(), dropOutlines: () => this.#forgetOutlines() }
   #handlers: { recovered(): void; failed(): void } | null = null
   #readings = 0
   #jobs = 0
@@ -77,9 +81,10 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   #lostOnce = false
   #gpuErrors = 0
 
-  constructor(gpu: Gpu, worker: Worker) {
+  constructor(gpu: Gpu, worker: Worker, developer: boolean) {
     this.gpu = gpu
     this.#worker = worker
+    this.#developer = developer
     worker.addEventListener('message', (event: MessageEvent<unknown>) => {
       const reply = event.data
       if (!isRasterReply(reply)) {
@@ -123,7 +128,9 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
     this.#handlers = handlers
     // Installed here, for the renderer the pages take, not at construction: an opening that was overtaken
     // builds a renderer too, and its dispose would remove the live one's hook.
-    ;(window as HookedWindow).__pdfWebgpu = this.#hook
+    if (this.#developer) {
+      ;(window as HookedWindow).__pdfWebgpu = this.#hook
+    }
     // A failure before the pages took the renderer (the worker script did not load, say) found no handlers.
     if (this.state === 'failed') {
       handlers.failed()
@@ -141,8 +148,15 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   postGlyphs(objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
     { outlines: number; bytes: number; ms: number } {
     const started = performance.now()
-    const request = packGlyphs(ids, (id) => (objs.has(id) ? (objs.get(id) as { path?: ArrayLike<number> }).path ?? null : null),
-      this.#sentGlyphs)
+    // Kept: the iterable is read twice when the bound is met.
+    const wanted = [...ids]
+    const outline = (id: string) => (objs.has(id) ? (objs.get(id) as { path?: ArrayLike<number> }).path ?? null : null)
+    let request = packGlyphs(wanted, outline, this.#sentGlyphs)
+    // The reading's own outlines are posted whatever they weigh: it has no reading of its own to lose yet.
+    if (request !== null && this.#sentGlyphs.size > 0 && this.#sentGlyphBytes + request.paths.byteLength > OUTLINE_BYTES) {
+      this.#forgetOutlines()
+      request = packGlyphs(wanted, outline, this.#sentGlyphs)
+    }
     // Read before the post: the transfer detaches the buffer, and its byteLength becomes 0.
     const bytes = request?.paths.byteLength ?? 0
     if (request !== null) {
@@ -151,6 +165,7 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
       for (const id of request.ids) {
         this.#sentGlyphs.add(id)
       }
+      this.#sentGlyphBytes += bytes
     }
     return { outlines: request?.ids.length ?? 0, bytes, ms: performance.now() - started }
   }
@@ -164,13 +179,15 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   }
 
   log(line: string): void {
-    console.info(line)
+    if (this.#developer) {
+      console.info(line)
+    }
   }
 
   heldBytes(): number {
     let bytes = 0
     for (const surface of this.#surfaces) {
-      bytes += surface.heldBytes
+      bytes += surface.bytes
     }
     return bytes
   }
@@ -195,6 +212,24 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
     if (hooked.__pdfWebgpu === this.#hook) {
       delete hooked.__pdfWebgpu
     }
+  }
+
+  /**
+   * The worker forgets every outline and every scene, and the renderer what it sent. Every page with a reading
+   * loses it and reads again when it next draws; what shows stays. In one task, so the worker reads the drops and
+   * the `forget` before the next reading's outlines and scene.
+   */
+  #forgetOutlines(): void {
+    if (this.state !== 'ready') {
+      return
+    }
+    for (const surface of this.#surfaces) {
+      surface.dropReading()
+    }
+    this.post({ type: 'forget' })
+    this.log(eventLine('outlines dropped', `${this.#sentGlyphs.size} outlines, ${Math.round(this.#sentGlyphBytes / 1_000_000)} MB`))
+    this.#sentGlyphs.clear()
+    this.#sentGlyphBytes = 0
   }
 
   #watch(device: GPUDevice): void {
@@ -305,12 +340,11 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   }
 }
 
-/** The device, its pipelines and the raster worker; a reason when any of them is not to be had. Never rejects. */
-export async function createWebGpuRenderer(): Promise<WebGpuRenderer | { reason: string }> {
-  const acquired = await acquireGpu()
-  if ('reason' in acquired) {
-    return acquired
-  }
+/**
+ * The pipelines and the raster worker for a device the document already has; a reason, with the device destroyed,
+ * when either is not to be had. Never rejects. `developer`: `?pdfRenderer=webgpu` asked for it.
+ */
+export async function createWebGpuRenderer(acquired: Acquired, developer: boolean): Promise<WebGpuRenderer | { reason: string }> {
   const { device, info } = acquired
   const format = navigator.gpu.getPreferredCanvasFormat()
   let pipelines
@@ -328,7 +362,7 @@ export async function createWebGpuRenderer(): Promise<WebGpuRenderer | { reason:
     return { reason: `no raster worker: ${error instanceof Error ? error.name : String(error)}` }
   }
   const renderer = new Renderer({ device, format, pipelines, maxDim: Math.min(MAX_CANVAS_DIM, device.limits.maxTextureDimension2D),
-    layerWork: Promise.resolve() }, worker)
+    layerWork: Promise.resolve() }, worker, developer)
   renderer.log(deviceLine(info))
   return renderer
 }

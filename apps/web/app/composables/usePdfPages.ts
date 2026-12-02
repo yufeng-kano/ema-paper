@@ -1,6 +1,6 @@
 import type { Ref, ShallowRef } from 'vue'
 import { ApiRequestError } from '~/lib/api'
-import { backingSize, canvasLimits, canvasesToRelease, type CanvasLimits, type LiveCanvas } from '~/lib/pdf/budget'
+import { canvasLimits, memoryBudget, pagesToRelease, type CanvasLimits, type LivePage } from '~/lib/pdf/budget'
 import { canvasRenderer } from '~/lib/pdf/canvas-surface'
 import { classifyPageError, type PageErrorKind } from '~/lib/pdf/errors'
 import {
@@ -350,6 +350,18 @@ export function usePdfPages(options: PdfPagesOptions) {
     }
   }
 
+  /** The pages to release, furthest first, so that page `index` holding `bytes` fits the budget beside the others. */
+  function overBudget(index: number, bytes: number, column: Layout, el: HTMLElement): LivePage[] {
+    const live: LivePage[] = [{ index, bytes }]
+    for (const [other, view] of views) {
+      if (other !== index && view.bytes > 0) {
+        live.push({ index: other, bytes: view.bytes })
+      }
+    }
+    const shown = visibleRange(column, el.scrollTop, el.scrollTop + el.clientHeight) ?? { first: index, last: index }
+    return pagesToRelease(live, shown, memoryBudget(limits!, renderer.kind))
+  }
+
   async function draw(index: number, column: Layout, el: HTMLElement) {
     const failure = failures.get(index)
     const info = infos.get(index)
@@ -378,23 +390,15 @@ export function usePdfPages(options: PdfPagesOptions) {
     const height = host.clientHeight
     const key = `${column.scale}:${dpr}:${width}x${height}`
     if (drawnFor.get(index) !== key && width > 0 && height > 0) {
-      // A new base canvas has to fit the total budget beside the others: the furthest pages
-      // give theirs up first, and a page that would still not fit waits.
-      const backing = backingSize(width, height, dpr, limits.cap, limits.maxDim)
-      const live: LiveCanvas[] = [{ index, pixels: backing.width * backing.height }]
-      for (const [other, otherView] of views) {
-        if (other !== index && otherView.pixels > 0) {
-          live.push({ index: other, pixels: otherView.pixels })
-        }
-      }
-      const shown = visibleRange(column, el.scrollTop, el.scrollTop + el.clientHeight) ?? { first: index, last: index }
-      const release = canvasesToRelease(live, shown, limits.total)
-      if (release.some((canvas) => canvas.index === index)) {
+      // What the page is about to hold has to fit the document's budget beside the others: the
+      // furthest pages give theirs up first, and a page that would still not fit waits.
+      const release = overBudget(index, view.estimate(width, height, dpr), column, el)
+      if (release.some((page) => page.index === index)) {
         return
       }
-      for (const canvas of release) {
-        views.get(canvas.index)?.release()
-        drawnFor.delete(canvas.index)
+      for (const page of release) {
+        views.get(page.index)?.release()
+        drawnFor.delete(page.index)
       }
     }
     // A capped page's detail or sharp canvas is drawn once the pane has settled.
@@ -407,6 +411,14 @@ export function usePdfPages(options: PdfPagesOptions) {
       drawnFor.set(index, key)
       drawn.value = true
       stopSpinner(index)
+      if (outcome === 'drawn') {
+        // Again with what the pages hold now: a detail or sharp canvas and a reading's images are
+        // known only once they are there. This page goes too when it is the furthest.
+        for (const page of overBudget(index, view.bytes, options.layout.value ?? column, el)) {
+          views.get(page.index)?.release()
+          drawnFor.delete(page.index)
+        }
+      }
       if (failure?.retrying) {
         // A retry that worked moves focus from its button, which goes, to the page.
         const section = sections.get(index)

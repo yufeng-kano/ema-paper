@@ -120,6 +120,8 @@ export type RasterRequest =
   /** `transform` maps page space (scene.view) to the target's px; `dpr` is devicePixelRatio, for smoothing. */
   | { type: 'region'; job: number; reading: number; width: number; height: number; transform: Mat6; dpr: number }
   | { type: 'drop'; reading: number }
+  /** Every outline and every scene goes: the outlines posted met their bound (glyphs.ts `OUTLINE_BYTES`). */
+  | { type: 'forget' }
 
 /** A text's extent as the painter's canvas measures it, in font px at the size asked: measureText's `width` and its `actualBoundingBox*` values. */
 export interface GlyphMetrics { width: number; left: number; right: number; ascent: number; descent: number }
@@ -164,7 +166,10 @@ export function isRasterRequest(value: unknown): value is RasterRequest {
   if (!isRecord(value)) {
     return false
   }
-  // A glyphs request belongs to the document, not to a reading, so it is checked before `reading` is.
+  // These two belong to the document, not to a reading, so they are checked before `reading` is.
+  if (value.type === 'forget') {
+    return true
+  }
   if (value.type === 'glyphs') {
     const { ids, offsets, paths } = value
     return Array.isArray(ids) && ids.every((id) => typeof id === 'string')

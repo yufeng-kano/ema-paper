@@ -1,4 +1,5 @@
 import { classifyLoadError, type LoadErrorKind } from '~/lib/pdf/errors'
+import { acquireGpu } from '~/lib/pdf/gpu/device'
 import { openPdf, type PdfDocumentHandle, type PdfOpening, type PdfPageInfo, type PdfPasswordRequest } from '~/lib/pdf/pdfjs'
 import { notUsedLine, openOptions, readRendererSwitch } from '~/lib/pdf/renderer'
 import type { WebGpuRenderer } from '~/lib/pdf/webgpu-renderer'
@@ -18,8 +19,9 @@ export interface PdfPasswordPrompt {
 /**
  * The Original view's document, apart from its pane (docs/pdf-viewer.md § Stage 1: the Canvas
  * 2D viewer, *Loading*, *Password*, *Errors*): opening the file through `app/lib/pdf/pdfjs.ts`,
- * the password prompt, the failure kind, page 1, whose size the layout starts from, and under the
- * developer switch the WebGPU renderer it is drawn with (§ Stage 4: the WebGPU core).
+ * the password prompt, the failure kind, page 1, whose size the layout starts from, and the WebGPU
+ * renderer it is drawn with when the browser gives a device (§ Stage 7: the memory budget and the
+ * default).
  *
  * An opening that a newer one (a retry, another URL) or the unmount overtook settles into
  * nothing: every await checks it still belongs to the latest opening, since a destroyed
@@ -32,7 +34,7 @@ export function usePdfDocument() {
   const failure = ref<Exclude<LoadErrorKind, 'cancelled'> | null>(null)
   const handle = shallowRef<PdfDocumentHandle | null>(null)
   const firstPage = shallowRef<PdfPageInfo | null>(null)
-  /** The WebGPU renderer the document was opened with under the developer switch, or null for Canvas 2D. */
+  /** The WebGPU renderer the document was opened with, or null for Canvas 2D. */
   const renderer = shallowRef<WebGpuRenderer | null>(null)
 
   let opening: PdfOpening | null = null
@@ -57,16 +59,32 @@ export function usePdfDocument() {
     status.value = 'opening'
     prompt.value = null
     failure.value = null
-    // The renderer is chosen once per document, and its device is asked for while the file opens. Without
-    // the switch nothing of it is loaded.
+    // The renderer is chosen once per document, and the device comes before the file: the file opens with the
+    // WebGPU options only when there is a device to draw it with. A browser without WebGPU answers at once.
     const requested = readRendererSwitch(window.location.search)
-    const made = requested
-      ? import('~/lib/pdf/webgpu-renderer').then((module) => module.createWebGpuRenderer(), (error: unknown) => ({ reason: String(error) }))
+    const acquired = requested === 'canvas' ? null : await acquireGpu()
+    const gpu = acquired && !('reason' in acquired) ? acquired : null
+    if (mine !== generation) {
+      gpu?.device.destroy()
+      return
+    }
+    if (requested === 'webgpu' && acquired && 'reason' in acquired) {
+      console.info(notUsedLine(acquired.reason))
+    }
+    // The pipelines and the raster worker are made while the file opens.
+    const made = gpu
+      ? import('~/lib/pdf/webgpu-renderer').then(
+          (module) => module.createWebGpuRenderer(gpu, requested === 'webgpu'),
+          (error: unknown) => {
+            gpu.device.destroy()
+            return { reason: String(error) }
+          },
+        )
       : null
     const current = openPdf({
       url,
       assetBase: config.public.pdfjsBase,
-      rendererOptions: openOptions(requested),
+      rendererOptions: openOptions(gpu ? 'webgpu' : 'canvas2d'),
       onPassword(asked) {
         if (mine !== generation) {
           return
@@ -87,7 +105,7 @@ export function usePdfDocument() {
         }
         return
       }
-      if (result && 'reason' in result) {
+      if (requested === 'webgpu' && result && 'reason' in result) {
         console.info(notUsedLine(result.reason))
       }
       renderer.value = result && !('reason' in result) ? result : null

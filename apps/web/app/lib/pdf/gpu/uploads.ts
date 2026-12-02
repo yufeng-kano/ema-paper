@@ -5,7 +5,7 @@
  * premultiplied with its whole mip chain, uploaded in slices of the main thread. One route per kind of
  * object pdf.js delivers: a bitmap is copied by the queue, an inline image's pixels are written.
  */
-import { TimedOut, within } from '../probe-draw'
+import { TimedOut, within } from './wait'
 import { MAX_TEXTURE_SIDE } from '../raster/protocol'
 import { mipLevelCount, textureSize } from '../raster/sampling'
 import { SLICE_MS, type SliceClock } from '../scene/slice'

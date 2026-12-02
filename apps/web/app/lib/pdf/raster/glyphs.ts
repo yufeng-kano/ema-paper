@@ -3,9 +3,15 @@ import { GlyphFlag, type PageScene } from '../scene/scene.ts'
 import type { GlyphsRequest } from './protocol.ts'
 
 /**
- * Every outline the worker was sent for its document, in one Float32Array, by slot. Never shrinks in stage 5:
- * pdf.js keeps every outline in commonObjs too, so stage 7's budget can drop the store and the renderer's sent set
- * together and let the next readings resend.
+ * How many bytes of outlines the renderer posts before it has the worker forget them all, with every scene, and
+ * forgets what it sent (docs/pdf-viewer.md § Stage 7: the memory budget and the default). pdf.js keeps every outline
+ * in commonObjs, so the readings that follow send theirs again.
+ */
+export const OUTLINE_BYTES = 32 * 1024 * 1024
+
+/**
+ * Every outline the worker was sent for its document, in one Float32Array, by slot. It never shrinks: at the bound
+ * the worker starts a new store.
  */
 export class GlyphStore {
   /** DrawOPS entries, grown by doubling from 16,384. */

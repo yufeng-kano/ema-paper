@@ -5,7 +5,7 @@
  * *Paints and layers*): a base texture that is read back for the base 2D canvas, or the sharp canvas's current
  * texture. One encoder and one submit per draw, with one render pass per Frame command of its list.
  */
-import { TimedOut, within } from '../probe-draw'
+import { TimedOut, within } from './wait'
 import {
   COMMAND_WORDS, DATA_ROW_BYTES, DATA_TEXTURE_WIDTH, LAYER_SLOT, Mode, NO_SLOT, Op, type DrawList,
 } from '../raster/protocol'

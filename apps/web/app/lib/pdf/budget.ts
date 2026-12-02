@@ -1,8 +1,8 @@
 /**
- * How many device pixels the Original view's canvases may hold (docs/pdf-viewer.md § Stage 1:
- * the Canvas 2D viewer, *Render budget*): the cap on one page's canvas, a capped page's detail
- * canvas over the part in view, and which canvases give their memory up when all of them
- * together pass the total.
+ * How much the Original view's pages may hold (docs/pdf-viewer.md § Stage 1: the Canvas 2D
+ * viewer, *Render budget*; § Stage 7: the memory budget and the default): the cap on one page's
+ * canvas, a capped page's detail canvas over the part in view, a document's total in bytes, and
+ * which pages give up what they hold when all of them together pass it.
  *
  * The arithmetic is pdf.js's own, `OutputScale#limitCanvas` and `PDFPageDetailView#update`
  * (web/pdf_viewer.mjs, Apache-2.0), ported to plain numbers so vitest covers it in node.
@@ -18,6 +18,12 @@ export const DESKTOP_CANVAS_CAP = 16_777_216
 
 /** The longest side a canvas may have, as pdf.js's `maxCanvasDim`. */
 export const MAX_CANVAS_DIM = 32_767
+
+/** What a 2D canvas holds for each device pixel. */
+export const CANVAS_2D_BYTES_PER_PIXEL = 4
+
+/** What a WebGPU canvas holds for each device pixel: three surfaces (docs/pdf-viewer.md § Safari). */
+export const WEBGPU_CANVAS_BYTES_PER_PIXEL = 12
 
 /** What of `navigator` the platform is read from. */
 export interface PlatformLike {
@@ -43,6 +49,15 @@ export function canvasLimits(platform: PlatformLike): CanvasLimits {
   const mobile = ios || /Android/.test(platform.userAgent)
   const cap = mobile ? MOBILE_CANVAS_CAP : DESKTOP_CANVAS_CAP
   return { cap, total: (ios ? 3 : 4) * cap, maxDim: MAX_CANVAS_DIM }
+}
+
+/**
+ * The bytes every page of a document together may hold. A Canvas 2D document's are its canvases,
+ * `total` pixels of them. A WebGPU document's add the bound of its sharp canvases, which together
+ * never pass one cap, so its bases and image textures share what stage 1 had for its canvases.
+ */
+export function memoryBudget(limits: CanvasLimits, renderer: 'canvas2d' | 'webgpu'): number {
+  return CANVAS_2D_BYTES_PER_PIXEL * limits.total + (renderer === 'webgpu' ? WEBGPU_CANVAS_BYTES_PER_PIXEL * limits.cap : 0)
 }
 
 /** A canvas's backing store for a box of CSS px, and the scale from CSS px to it. */
@@ -120,35 +135,35 @@ export function containsRect(outer: Rect, inner: Rect): boolean {
   )
 }
 
-/** A live canvas: a page's base or detail canvas, and the device pixels it holds. */
-export interface LiveCanvas {
+/** A page and the bytes it holds, or would once drawn. */
+export interface LivePage {
   index: number
-  pixels: number
+  bytes: number
 }
 
 /**
- * The canvases to release, in order, so that the rest fit `total`: the furthest pages from
+ * The pages to release, in order, so that the rest fit `total`: the furthest pages from
  * `visible` first, a page above it before one the same distance below (the reader is more
- * likely reading on). A page in view keeps its canvases even over the total, so passing the
- * canvas about to be drawn with the live ones tells whether it can be drawn at all.
+ * likely reading on). A page in view keeps what it holds even over the total, so passing the
+ * page about to be drawn with the live ones tells whether it can be drawn at all.
  */
-export function canvasesToRelease<T extends LiveCanvas>(live: readonly T[], visible: PageRange, total: number): T[] {
+export function pagesToRelease<T extends LivePage>(live: readonly T[], visible: PageRange, total: number): T[] {
   let held = 0
-  for (const canvas of live) {
-    held += canvas.pixels
+  for (const page of live) {
+    held += page.bytes
   }
   if (held <= total) {
     return []
   }
   const away = (index: number) => (index < visible.first ? visible.first - index + 0.5 : index > visible.last ? index - visible.last : 0)
-  const candidates = live.filter((canvas) => away(canvas.index) > 0).sort((a, b) => away(b.index) - away(a.index))
+  const candidates = live.filter((page) => away(page.index) > 0).sort((a, b) => away(b.index) - away(a.index))
   const released: T[] = []
-  for (const canvas of candidates) {
+  for (const page of candidates) {
     if (held <= total) {
       break
     }
-    released.push(canvas)
-    held -= canvas.pixels
+    released.push(page)
+    held -= page.bytes
   }
   return released
 }

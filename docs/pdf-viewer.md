@@ -30,11 +30,11 @@ Where the Original view sits in the result viewer is [web.md](./web.md) § Resul
 
 ## Stages
 
-The viewer is built in stages, each delivered on its own. The code is at stage 6.
+The viewer is built in stages, each delivered on its own. The code is at stage 7.
 
 | Stage | What it delivers |
 |-------|------------------|
-| 0 | These rules and the device check (§ The device check) |
+| 0 | These rules and the device check (§ Recorded devices) |
 | 1 | The in-app viewer on pdf.js's Canvas 2D renderer, with its own layout, zoom, page indicator, text layer and links, in place of the browser's own viewer in a frame |
 | 2 | Find in the original, and a jump from a figure to its box on the page |
 | 3 | The adapter and the page scene, compared in Node with pdf.js's Canvas 2D renderer, drawing nothing |
@@ -48,7 +48,7 @@ The viewer is built in stages, each delivered on its own. The code is at stage 6
 - Stage 2 gives the viewer and the figure boxes one page frame: the box `pdfinfo` sizes a page by and the box `pdftoppm` renders must be the same one ([parsing.md](./parsing.md)).
 - Stages 3 to 7 are built in that order, one PR each, and stage 2 after them. No stage waits on a speed measurement.
 - Stage 3 changes nothing a reader's browser loads. Its comparison runs in Node (§ Stage 3: the scene check).
-- In stages 4 to 6 the WebGPU renderer draws only under a developer switch, for the whole document (§ The fallback).
+- In stages 4 to 6 the WebGPU renderer drew only under a developer switch. From stage 7 it draws every document the browser gives a WebGPU device for, the whole document (§ The fallback).
 
 ## Stage 1: the Canvas 2D viewer
 
@@ -113,7 +113,8 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
 - **A capped page also gets one detail canvas**, over its visible part and a margin, bounded by the same cap, at full device resolution.
   - It is drawn with `page.render({ canvas, viewport, transform: [dpr, 0, 0, dpr, -minX·dpr, -minY·dpr] })`, the transform pdf.js's own detail view uses.
   - It is drawn again once a scroll or a zoom has settled for 150 ms and the visible part has left the part it drew.
-- **All live canvases share one budget**: 3 × the cap on iOS, 4 × the cap elsewhere. The pages furthest from the viewport give theirs up first.
+- **All live canvases share one budget**: 3 × the cap on iOS, 4 × the cap elsewhere, at 4 bytes a device pixel (60 MiB on iOS, 80 on Android, 256 elsewhere). The pages furthest from the viewport give theirs up first.
+  - It is applied before a page's base is drawn, with the base it is about to get, and again after every draw, with what the pages hold then, so a detail canvas makes its room at once. From stage 7 the same rule counts what a WebGPU document's pages hold (§ Stage 7: the memory budget and the default).
 - **Releasing a page** cancels its `RenderTask`, sets its canvases' `width` and `height` to 0, as pdf.js does, and calls `page.cleanup()`. A page that leaves the render window is released.
 - **Pages render on the main thread.** `disableWorkerRendering: true` is passed and `GlobalWorkerOptions.rendererSrc` is never set: a canvas handed to pdf.js 6's renderer worker could not be released as above. Stage 3 keeps it: the WebGPU renderer also reads pdf.js on the main thread (§ The WebGPU renderer, *Threads*).
 - Pages are drawn with the `canvas` render parameter, not the legacy `canvasContext`, on the default white background, with `annotationMode` left at its default.
@@ -155,9 +156,9 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
 - **A copy on the Original view copies the selection as plain text**, its whitespace normalised. The Markdown view's serializer ([web.md](./web.md) § Result viewer, *Find and copy*) does not run there.
 - **The text layer carries `lang` only when the document names its language** (`TextContent.lang`, the file's `/Lang`). Otherwise its `lang` is empty, so a screen reader does not read an English paper in the page's zh-Hant voice.
 - **Fonts.** `cMapUrl` (with `cMapPacked: true`) and `standardFontDataUrl` point at same-origin copies of pdfjs-dist's `cmaps/` and of the Foxit files of its `standard_fonts/` (§ Stage 1: the Canvas 2D viewer, *Files served beside the build*).
-  - In a document opened without the WebGPU renderer's switch, a font that is neither embedded nor a Foxit one, such as Helvetica or Arial, is drawn with a system font (`useSystemFonts`, on by default).
+  - In a Canvas 2D document, a font that is neither embedded nor a Foxit one, such as Helvetica or Arial, is drawn with a system font (`useSystemFonts`, on by default).
   - Where the device has none, it takes the CSS generic family of its kind, such as `sans-serif`.
-  - A document opened under the switch is opened with `disableFontFace: true` and `useSystemFonts: false`, whichever renderer then draws it (§ Stage 4: the WebGPU core).
+  - A document that has its WebGPU device is opened with `disableFontFace: true` and `useSystemFonts: false` (§ Stage 4: the WebGPU core), and keeps them if it later goes to Canvas 2D (§ The fallback). The WebGPU renderer draws such a font's glyphs with the system's fonts itself (§ The WebGPU renderer, *Text*).
     - Glyph outlines then reach the display side as `commonObjs["<loadedName>_path_<fontChar>"]`.
     - Times, Courier, Symbol and ZapfDingbats that are not embedded are drawn from the Foxit files.
     - Every other font that is not embedded has no outline: the Helvetica family and Arial too, since pdf.js would take Liberation for them and the build does not serve it (§ Licences). The renderer draws such a font with `fillText` in pdf.js's own CSS font string (§ The WebGPU renderer, *Text*).
@@ -183,7 +184,7 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
   - The modern build calls the newest built-ins without a guard — `Map.prototype.getOrInsertComputed` on every render, `Promise.try` on every request that waits for a reply, `Math.sumPrecise`, `Uint8Array.prototype.toHex`, the iterator helpers — and an engine that lacks one fails part way through a page rather than at the start. The legacy build polyfills them.
   - The probe tests those built-ins on the main thread, which stands for the worker: both run on the same engine.
   - Each build runs with its own worker (`build/pdf.worker.min.mjs` or `legacy/build/pdf.worker.min.mjs`), set as `GlobalWorkerOptions.workerSrc`. The two report the same version, so a mismatched pair passes pdf.js's check and fails later.
-- **The document opens with** `getDocument({ url, cMapUrl, cMapPacked: true, standardFontDataUrl, wasmUrl, useWasm: false, useWorkerFetch: true, enableXfa: false, disableWorkerRendering: true, verbosity: VerbosityLevel.ERRORS })`, and under the WebGPU renderer's switch with `disableFontFace: true` and `useSystemFonts: false` besides (§ Stage 4: the WebGPU core).
+- **The document opens with** `getDocument({ url, cMapUrl, cMapPacked: true, standardFontDataUrl, wasmUrl, useWasm: false, useWorkerFetch: true, enableXfa: false, disableWorkerRendering: true, verbosity: VerbosityLevel.ERRORS })`, and for a document that has its WebGPU device with `disableFontFace: true` and `useSystemFonts: false` besides (§ Stage 4: the WebGPU core).
   - The asset URLs are absolute, built against the page's origin, because the worker resolves a relative one against its own `/_nuxt/` address.
   - Range requests, streaming and the background fetch keep their defaults, so a large file shows its first pages before it is all downloaded, and the rest keeps arriving.
 - **Closing the viewer destroys the loading task** (`loadingTask.destroy()`). Every step that awaits pdf.js checks, when it resumes, that it still belongs to the document on screen, since a destroyed task's promise can stay pending for ever.
@@ -299,7 +300,7 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
 - Pure, framework-free modules in `app/lib/pdf/`, each with its vitest test, none importing `pdfjs-dist`:
   - `zoom.ts`: the zoom's mode and scale, the limits, the ladder, fit width and fit page, the opening zoom, a phone's multiples, the anchored scroll of a zoom commit, the percentage, which menu preset is checked, and the viewer's state as the result viewer reads it;
   - `layout.ts`: the page boxes, their tops, the column width, the render window, the pages that need a size, the current page, a jump's offset, the correction for a size change above the viewport and a destination's offset;
-  - `budget.ts`: the cap by platform, a page's backing size, the detail canvas's part and size, and which canvases go under the total budget;
+  - `budget.ts`: the cap by platform, a page's backing size, the detail canvas's part and size, a document's total in bytes by its renderer, and which pages give up what they hold under it;
   - `page-input.ts`: the page field's parsing, clamping and commit or cancel, for Enter and for leaving;
   - `errors.ts`: a failure read as corrupt, network, signed out, gone or cancelled, and a page's own failure;
   - `links.ts`: the external URL filter, a link's box on the page, an explicit destination's page and top, and a named action's step;
@@ -309,7 +310,7 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
   - `page-view.ts`: one page's section, text layer and link layer, and its drawing half, Canvas 2D or WebGPU as the document was opened;
   - `text-selection.ts`: the selection fix and the plain-text copy, ported from pdf.js's `TextLayerBuilder`;
   - `gestures.ts`: pinch from `wheel` with `ctrlKey`, WebKit's gesture events and two-finger touch, and the double tap.
-- The stage 4 renderer, loaded only under the developer switch except `renderer.ts`:
+- The WebGPU renderer, loaded once a document has its device, except `renderer.ts` and `gpu/device.ts`, which every document's open reads:
   - `renderer.ts` (pure): the switch and the open options;
   - `canvas-surface.ts`: the Canvas 2D drawing half, moved from `page-view.ts`;
   - `webgpu-renderer.ts`: the device, the raster worker, losses and the console report;
@@ -318,7 +319,7 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
   - `gpu-report.ts` (pure): the console lines;
   - `raster.worker.ts`: the raster worker;
   - `raster/` (pure, beside their tests): the messages, the sparse-strip rasteriser ported from Vello and kurbo, the document's glyph outlines, the placement and coverage of a glyph with no outline, the region job, from stage 6 the draw list's command stream and the gradients, and the CPU compositor the tests use;
-  - `gpu/`: the device, the strip shader and pipelines, from stage 6 the mesh shader, uploads, frames and the sharp canvas; `gpu/bytes.ts` is pure.
+  - `gpu/`: the device, the bound on a wait for it (`wait.ts`), the strip shader and pipelines, from stage 6 the mesh shader, uploads, frames and the sharp canvas; `gpu/bytes.ts` is pure.
 - `app/components/pdf/Viewer.vue` (`PdfViewer`) mounts it in the pane and owns the zoom keys and the live region; `PageIndicator.vue` (`PdfPageIndicator`) is the pill and the page field. The result viewer owns the header around them ([web.md](./web.md) § Result viewer).
 - `app/components/pdf/DocumentError.vue` (`PdfDocumentError`) draws its states through `ViewerStateSheet`, and the viewer's loading bar is `ViewerLoading`, both in `app/components/viewer/`; the pane's keyboard ring is `useKeyboardFocus` (`app/composables/`) with the `.keyboard-pane` and `.keyboard-frame` rules in `app/assets/css/main.css`, which every original's pane shares: the viewer's root is the frame that draws the ring over the pages. The image view and the player share them ([media-viewer.md](./media-viewer.md) § The code).
 - The image view imports `gestures.ts`, and parts of `zoom.ts`, `layout.ts` and `errors.ts`, as they are. Nothing in `app/lib/pdf/` imports `app/lib/media/`, and a change to one of those four files is checked against both viewers.
@@ -419,13 +420,13 @@ Stage 3 builds each page's scene and checks it against pdf.js's own Canvas 2D dr
 
 ## Stage 4: the WebGPU core
 
-`?pdfRenderer=webgpu` on the files page opens the document with `disableFontFace: true` and `useSystemFonts: false`, so pdf.js hands over glyph outlines as stage 3's scene check read them, and asks for a WebGPU device while the file opens. With a device the whole document is drawn by WebGPU; without one it is drawn by Canvas 2D with the same options, and the console says why. Without the switch nothing of the WebGPU renderer is loaded and no device is asked for.
+A document asks for a WebGPU device and then opens its file (§ Stage 7: the memory budget and the default, *The device comes before the file*). With a device it opens with `disableFontFace: true` and `useSystemFonts: false`, so pdf.js hands over glyph outlines as stage 3's scene check read them, and the whole document is drawn by WebGPU. Without one it opens and is drawn as a Canvas 2D document. In stages 4 to 6 only `?pdfRenderer=webgpu` on the files page did this; from stage 7 that switch adds the console report and the hooks.
 
 - **What it draws.** Fills and strokes in a solid colour (dashes, joins, caps, the one-pixel minimum width), clips, images and image masks with pdf.js's placement, smoothing and pre-halving, constant alpha, optional content, forms, annotation appearances, and groups that need no layer: a group at alpha 1, and a translucent group holding one paint (one fill or stroke of a path, one image or image mask; from stage 5 one glyph's fill or stroke).
 - **What it draws as nothing, and counts.** Text and text clips, which stage 5 draws (§ Stage 5: text); shadings, patterns, groups that need a layer, soft masks, blend modes and transfer functions (stage 6). A soft mask's content, a transparent paint and a group at alpha 0 draw nothing and are not counted.
-- **The console report.** Lines start with `[pdf webgpu]`: the device once; per page the reading (operator list, adapter time and slices, scene size, clone time, uploads), what was not drawn, and each job (its size, the worker's time, the main thread's time, the GPU's time and the memory held).
-- **The loss hook.** `__pdfWebgpu.loseDevice()` in the console loses the device on purpose.
-- **An expected 404.** With `useSystemFonts: false`, pdf.js may ask for a Liberation font the build does not ship (§ Licences); the 404 is harmless.
+- **The console report**, under `?pdfRenderer=webgpu` only. Lines start with `[pdf webgpu]`: the device once; per page the reading (operator list, adapter time and slices, scene size, clone time, uploads), what was not drawn, and each job (its size, the worker's time, the main thread's time, the GPU's time and the memory held).
+- **The loss hook.** Under `?pdfRenderer=webgpu`, `__pdfWebgpu.loseDevice()` in the console loses the device on purpose.
+- **An expected 404.** With `useSystemFonts: false`, pdf.js may ask for a Liberation font the build does not ship (§ Licences); the 404 is harmless. From stage 7 any reader's browser may make that request, for a document with such a font.
 - **The pixel check.** Outside text, a page agrees with pdf.js's Canvas 2D drawn with its text operators left out: at most 0.5% of pixels have no neighbour within 48 levels. The known differences are the dot of a zero-length subpath with a round cap, which the PDF asks for and Canvas 2D does not draw; the edge pixels where a stroke's outline overlaps itself, at its joins, where the strips add the coverage of the overlapping pieces (Vello's analytic coverage) and Canvas 2D takes their union, so such an edge can be up to twice as dark; and `pendingEOFill` (§ The page scene).
 
 ### The developer test list
@@ -451,7 +452,7 @@ Each open question has a fallback of the same mechanism; the PR builds none of t
 
 ## Stage 5: text
 
-Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer draws the page's text (§ The WebGPU renderer, *Text*). Without the switch nothing changes.
+With stage 4's open options, the WebGPU renderer draws the page's text (§ The WebGPU renderer, *Text*).
 
 - **What it draws.** Every glyph in each render mode: filled, stroked, both, and added to the text clip in modes 4 to 7, with a glyph's fill and stroke drawn before the next glyph's. Text clips, Type 3 glyphs, vertical text, and text inside forms, annotations and Type 3 procedures. A run in a font pdf.js made up itself for an annotation's or a form field's text is drawn as pdf.js draws it: one `fillText` of the run's text at its start, in the fill colour.
   - One known difference: text a Type 3 procedure shows with no `BT` of its own, which the PDF forbids, is placed where the first run to show that glyph in that text state ends, for every glyph that shows it; pdf.js places it at each showing glyph's own start, which would take a copy of the procedure per glyph.
@@ -479,7 +480,7 @@ As in § Stage 4: each open question has a fallback of the same mechanism, the P
 
 ## Stage 6: paints and layers
 
-Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer draws shadings, patterns, groups that need a layer, soft masks, blend modes and transfer functions (§ The WebGPU renderer, *Paints and layers*). Without the switch nothing changes.
+With stage 4's open options, the WebGPU renderer draws shadings, patterns, groups that need a layer, soft masks, blend modes and transfer functions (§ The WebGPU renderer, *Paints and layers*).
 
 - **What it draws**, as pdf.js's Canvas 2D does:
   - axial and radial shadings, as `sh` and as the paint of a fill, a stroke, text and an image mask, with pdf.js's stops and extends;
@@ -554,6 +555,45 @@ As in § Stage 4: each open question has a fallback of the same mechanism, the P
 - **E36** One job with layers at a time on the iPhone: whether the sharp canvas waits visibly behind a base job's GPU work, during a zoom over a soft mask page (the job lines' times). Fallback: the base and the sharp canvas each keep their own last job, with a layer factor of 1.5 each.
 - Also: the groups, blend, mask and pattern pages against the switch off in dark mode; the loss hook during a page of layers; a pinch over a pattern page, sharp within a moment after the fingers lift.
 
+## Stage 7: the memory budget and the default
+
+The WebGPU renderer draws every document the browser gives a device for, within a memory budget. The device check is gone (§ Recorded devices keeps its answers).
+
+- **The default.** A document is drawn by WebGPU when the browser gives an adapter and a device, and by Canvas 2D otherwise (§ The fallback). Nothing else decides: no page, font, op or size.
+- **The switch**, on the files page's URL, read once when a document opens:
+  - `?pdfRenderer=canvas` has the document drawn by Canvas 2D, as in stage 1, and asks for no device. It is there to compare the two renderers, and for a reader a page looks wrong to.
+  - `?pdfRenderer=webgpu` is the default with the console report (§ Stage 4: the WebGPU core) and the hooks `__pdfWebgpu.loseDevice()` and `__pdfWebgpu.dropOutlines()`. Without it the renderer prints nothing and installs nothing.
+  - Any other value is no switch.
+- **The device comes before the file.** A document waits for the adapter and the device, and only then opens the file.
+  - With a device it opens with the WebGPU options and is drawn by WebGPU. Without one it opens exactly as in stage 1, so a browser without WebGPU never draws its glyphs as paths or goes without the system's fonts.
+  - The wait is the browser's answer to `requestAdapter()` and to `requestDevice()`, each given 8 s at most (§ The fallback). A browser without `navigator.gpu` does not wait. The two recorded devices answered in under 5 ms (§ Recorded devices).
+  - The renderer's own module, the pipelines and the raster worker are loaded and made while the file opens. When they cannot be, the document is drawn by Canvas 2D with the WebGPU options, as after a loss.
+- **One budget, in bytes, for what a document's pages hold** (`budget.ts`). A page reports what it holds: a 2D canvas at 4 bytes a device pixel, a WebGPU canvas at 12 (§ Safari), an image texture at its size with its mip chain.
+  - **The total of a Canvas 2D document** is stage 1's: 3 caps on iOS and 4 elsewhere, which is 60 MiB on iOS, 80 on Android and 256 elsewhere.
+  - **The total of a WebGPU document** adds the bound of its sharp canvases, one cap at 12 bytes a pixel: 120 MiB on iOS, 140 on Android and 448 elsewhere. The sharp canvases of the pages in view never pass that bound together (§ Canvases), so the rest of the total is what stage 1 had for its canvases, and here the bases and the image textures share it.
+  - **The rule is stage 1's**: the pages furthest from the viewport give up what they hold first, a page above before one as far below, and a page in view keeps its own even over the total.
+  - **It is applied twice.** Before a page's base is drawn, with what the page will hold out of view: its base, and the image textures its last reading had. And after every draw, with what the pages hold then, since a reading's images and a sharp canvas are known only once they are there. A page that would itself be the one to go is not drawn, and waits for room.
+  - **A page that gives up what it holds** gives up its base, its sharp canvas, its image textures and its scene in the raster worker, and pdf.js cleans the page up, as in stage 1.
+  - **What the total does not count.** A job's layers, which live for that job and have their own bound (§ Paints and layers). The raster worker's scenes, which are those of the render window. The glyph outlines, which have the bound below. pdf.js's own memory, as in stage 1.
+  - An image is made smaller only to fit the texture limit of 8192 px a side, so a page in view holds its images whatever they weigh.
+- **Glyph outlines have a bound of their own**: 32 MiB of outline data posted to the raster worker (§ Threads).
+  - When a reading's new outlines would pass it, the renderer has the worker forget every outline and every scene, forgets what it had sent, and that reading sends all of its own outlines. What shows stays on screen, and every other page reads again when it next draws.
+  - A paper in Latin script posts about 300 KB and one in CJK an estimated 5 to 7 MB, so neither meets the bound. A document that embeds a fresh subset of 1,000 CJK outlines on every page meets it about every 32 pages.
+  - `__pdfWebgpu.dropOutlines()` does the same on purpose, and the console report says `outlines dropped`.
+- **Layers still add up over a job** (§ Stage 6: paints and layers, *What it still draws as nothing*). Giving a finished layer's bytes back to its job is not built: every page of a paper in the corpus meets its mark without it.
+- **The device check is removed**: the page `/pdf-probe`, its modules, its copy and its crawler rule. The one piece the renderer shared with it, the bound on a wait for the GPU, is `gpu/wait.ts`.
+
+### The developer test list
+
+Nothing of the renderer has run on Safari yet: stages 4 to 7 were checked on Chromium only, and the lists of stages 4 to 6 (E1 to E36) are still open. On Safari each is now run on the default path, and `?pdfRenderer=webgpu` adds the console report. Each question below has a fallback of the same mechanism; the PR builds none of them, and each result is recorded here.
+
+- **E37** The WebGPU total on the iPhone, 120 MiB: flick through a long scanned paper at 3× and at fit width, and watch for the tab reloading. The job line's `held` is the figure the budget counts. Fallback: a smaller total on iOS.
+- **E38** The wait for the device before the file opens, in Safari on the Mac and the iPhone: the device line's adapter and device times. Fallback: ask for the adapter when the files page mounts.
+- **E39** Neighbouring pages kept drawn on the iPhone: at fit width, whether the page below is already drawn when it scrolls in, on a paper with full-page images. Fallback: a smaller sharp area factor on a phone, which leaves the neighbours more of the total.
+- **E40** The outline bound on a CJK book of several hundred pages: whether `outlines dropped` appears, and the time the pages in view take to read again. Fallback: a larger bound.
+- **E41** A page that looks wrong on Safari: the same page with `?pdfRenderer=canvas`, and the two screenshots. Fallback: the default goes back to Canvas 2D, one line in `usePdfDocument.ts`, until the page is fixed.
+- Also: a browser with WebGPU switched off opens a document as stage 1 did, with no console line and no 404 for a font.
+
 ## What is taken from where
 
 | Problem | Taken from | How |
@@ -597,7 +637,7 @@ As in § Stage 4: each open question has a fallback of the same mechanism, the P
 
 ## The WebGPU renderer
 
-The design stages 4 to 7 build on the scene stage 3 makes. Nothing of it draws before stage 4. The developer switch, from stage 4, is `?pdfRenderer=webgpu` on the page's URL, read once when a document opens (§ Stage 4: the WebGPU core). Until stage 7 the renderer draws only under it.
+The design stages 4 to 7 build on the scene stage 3 makes. Nothing of it draws before stage 4. The developer switch, from stage 4, is `?pdfRenderer=webgpu` on the page's URL, read once when a document opens (§ Stage 4: the WebGPU core). Until stage 7 the renderer drew only under it (§ Stage 7: the memory budget and the default).
 
 ### Threads
 
@@ -612,9 +652,9 @@ From stage 4; the adapter's part from stage 3.
 - **The scene copies pdf.js's buffers and never holds them**, since pdf.js caches a path's buffer per op.
 - **Glyph outlines go to the raster worker once per document.** pdf.js sends an outline once per document, into `commonObjs`, while the first page that shows it is read, and keeps it there.
   - Just before a page's scene is posted, the renderer posts that page's outlines it has not posted before, in one message with its buffers transferred, so the worker has them before the scene.
-  - The worker keeps them until it is terminated, with the document or at a switch to Canvas 2D. A device loss keeps them. A message the worker cannot read stops it, which switches the document to Canvas 2D (§ The fallback), so a lost outline never leaves text undrawn unnoticed.
+  - The worker keeps them until it is terminated, with the document or at a switch to Canvas 2D, or until their bound is met (below). A device loss keeps them. A message the worker cannot read stops it, which switches the document to Canvas 2D (§ The fallback), so a lost outline never leaves text undrawn unnoticed.
   - pdf.js's own buffers are not touched, so after a switch Canvas 2D reads them as it always does. The viewer never calls `pdfDocument.cleanup()`, which would empty `commonObjs`.
-  - Stage 5 never evicts: about 300 KB for a paper in Latin script, an estimated 5 to 7 MB for one in CJK. Stage 7's budget may drop the worker's outlines and the renderer's record of them together, and let the next readings send them again.
+  - About 300 KB are posted for a paper in Latin script, an estimated 5 to 7 MB for one in CJK. From stage 7, a reading whose new outlines would take what was posted past 32 MiB has the worker forget every outline and every scene, and the renderer what it sent, in the task that then posts that reading's own outlines and its scene. Every other page reads again when it next draws, and sends the outlines it shows (§ Stage 7: the memory budget and the default).
   - Its starting figures, measured in Node 24 with the worker's own store for a document that embeds a fresh subset on every page: the store holds outlines as 32-bit floats, about twice what pdf.js keeps in `commonObjs` in half floats, and grows by doubling, so it holds up to twice what it uses, and the old copy too while it grows. That copy is one step of the worker's, ahead of the reading's jobs. 300 pages of 140 new Latin outlines (120 entries each): 19 MB used, 32 MB held, the worst add 8 ms. 300 pages of 1,000 new CJK outlines (about 1 KB each, as a CJK paper's are): 298 MB used, 512 MB held, the process at 736 MB, and the worst add 208 ms, a doubling.
 - **Images** are pdf.js's `ImageBitmap` or `VideoFrame` objects in `page.objs`, which `page.cleanup()` closes. They are uploaded as soon as the scene is built, and the reading cleans the page up once the GPU has run the uploads. Their object ids change on every reading.
   - A page released before its reading has had the page whole from pdf.js is not cleaned up: pdf.js would run that cleanup as the operator list lands and empty `page.objs` under the page's next reading, which shares the list. The page's objects stay until that next reading cleans up, or until the document closes.
@@ -695,18 +735,19 @@ From stage 3.
 
 ## The fallback
 
-- The renderer is chosen once, when a document opens, for the whole document. Until stage 7, a document opened without the developer switch is drawn by Canvas 2D.
+- The renderer is chosen once, when a document opens, for the whole document: WebGPU when the browser gives a device, Canvas 2D otherwise or under `?pdfRenderer=canvas` (§ Stage 7: the memory budget and the default).
 - From stage 4, Canvas 2D draws the whole document when:
-  - the browser has no WebGPU, or gives no adapter or device. Safari has WebGPU from macOS 26 and iOS 26 on;
+  - the browser has no WebGPU, or gives no adapter or device. Safari has WebGPU from macOS 26 and iOS 26 on. The file is opened only once that is known, so such a document opens as a Canvas 2D document does;
+  - or the pipelines or the raster worker cannot be made while the file opens;
   - or the device is lost and a new one cannot be had, or lost a second time, or the raster worker stops.
 - A lost device keeps every base canvas on screen and asks once for a new device. One that comes back reads every page again and draws its sharp canvas; a base that still fits is kept. When none comes, or the raster worker stops, the whole document switches to Canvas 2D on the same open document, each page keeping its base until Canvas 2D has drawn its own.
-- A GPU wait the renderer depends on (a base's read-back, the end of a page's uploads, the pipelines' error scope) that answers nothing within 8 s counts as a loss, since some browsers' lost devices answer nothing at all: the renderer destroys the device and the rule above runs. While the document opens, it means no device.
+- A GPU wait the renderer depends on (a base's read-back, the end of a page's uploads, the pipelines' error scope) that answers nothing within 8 s counts as a loss, since some browsers' lost devices answer nothing at all: the renderer destroys the device and the rule above runs. Before the document opens, it means no device.
 - A failed sharp redraw keeps the base, and is not tried again while the part it was for would still serve the view by § Canvases' redraw rules: a zoom, a change of `devicePixelRatio`, a scroll that leaves that part or makes its margin lopsided, or the page's next reading tries it again. A failed base is the page's failure, with its Retry.
 - A page is never drawn half by each renderer, and no font, op or size sends a page to Canvas 2D. A feature the renderer does not draw yet is drawn as nothing and counted in the developer report.
 
 ## Safari
 
-Safari 27.2 is WebKit 625.2.8. These rules come from that source and from WebKit's bug tracker. The device check asks the first three of a real device (§ The device check), and § Recorded devices holds its answers; no check exercises the rest.
+Safari 27.2 is WebKit 625.2.8. These rules come from that source and from WebKit's bug tracker. The device check asked the first three of a real device, and § Recorded devices holds its answers; no check exercised the rest.
 
 - **A canvas the reader sees is never read through a 2D canvas or made into a bitmap.** In Safari 27.2 `drawImage`, `toDataURL`, `toBlob` and `createImageBitmap` of a WebGPU canvas leave it showing a buffer nothing was drawn to, which is black, until the canvas is drawn again. A Mac and an iPhone on Safari 27.2 both show it: the canvas the check reads this way is black afterwards, and a second read gives opaque black. Chromium reads an empty frame from a canvas whose frame has been shown. A thumbnail or a print is drawn into a texture the renderer owns.
 - **Pixels are read from the GPU**, with `copyTextureToBuffer` and `mapAsync`.
@@ -718,7 +759,7 @@ Safari 27.2 is WebKit 625.2.8. These rules come from that source and from WebKit
 - **No multisampling.** Safari 27.2 loses the device with it, transient attachments or not (WebKit bug 329089).
 - **A lost device may leave the page with no adapter** until it is reloaded (WebKit bug 331190). That is the second case of § The fallback.
 - **A texture view lives for the pass that uses it.** On iOS 27.2 a view that is kept makes the GPU process's memory grow without bound (WebKit bug 329399).
-- **A WebGPU canvas costs three surfaces of its full size**, about 12 bytes for each device pixel. Stage 7's memory budget counts them, and a page out of view gives its canvas up. Until then, under WebGPU the total-canvas gate still estimates a page about to be drawn at its Canvas 2D backing, which only makes it release far pages earlier; stage 7 gives the gate the renderer's own figure. The stage 1 viewer's Canvas 2D canvases have their own budget (§ Stage 1: the Canvas 2D viewer, *Render budget*).
+- **A WebGPU canvas costs three surfaces of its full size**, about 12 bytes for each device pixel. The memory budget counts them at that, and a page out of view gives its canvas up (§ Stage 7: the memory budget and the default).
 - **A frame is few command buffers, all submitted.** A thousand command buffers made and never submitted lose the device.
 
 ## Room for editing
@@ -759,65 +800,11 @@ The page scene is what an editor would change, so it is kept and never thrown aw
 - The renderer's pictures are compared with stored hashes of its own earlier output, per test file. They are not compared pixel for pixel with Poppler's renders: two correct renderers differ at every antialiased edge.
 - What needs a GPU is checked by hand on real devices, Safari on a Mac and on an iPhone first.
 
-## The device check
+## Recorded devices
 
-`/pdf-probe` runs a fixed set of WebGPU checks in the browser that opens it and shows the answers. It exists so that the renderer's design is checked on real phones and laptops before the renderer is built.
+Before the renderer was built, a page at `/pdf-probe` ran a fixed set of WebGPU checks in the browser that opened it, so that the renderer's design was checked on real phones and laptops first. Stage 7 removed it. It asked: whether there is WebGPU, an adapter and a device, and in how long; whether `Float16Array` exists; whether a texture reads back the colour it was cleared to; whether one device draws five canvases in one task; what `drawImage` reads from a WebGPU canvas; what a worker's device draws, and what the page reads from a worker's frame handed over as a bitmap, three ways; whether a worker draws a canvas the page handed it; and whether a new device draws again after a loss without a reload.
 
-- **Who sees it.** Any signed-in account, under `/en` and `/zh-TW`. Nothing links to it and crawlers are kept off it ([web.md](./web.md) § Search engines).
-- **It sends nothing.** The checks run on the device, and the answers stay on the page until the reader copies them.
-- **It goes at stage 7**, when the WebGPU renderer is the default.
-
-The checks, in the order they are listed:
-
-| Check | What it answers |
-|-------|-----------------|
-| WebGPU available | Whether `navigator.gpu` exists |
-| Graphics adapter found | Whether `requestAdapter()` gives one, and in how long |
-| Graphics device created | Whether `requestDevice()` gives one, and in how long |
-| Half-float arrays | Whether `Float16Array` exists, which packs the renderer's half-float data |
-| A drawing read back from the GPU | Whether a texture that is no canvas's holds the color it was cleared to |
-| Five canvases from one device | Whether one device draws five canvases in one task — a sharp canvas for each visible page |
-| A canvas read through a 2D canvas | What `drawImage` reads from a WebGPU canvas, as a thumbnail or a print would: in the task that drew it, and once the frame has been shown |
-| WebGPU in a background worker | Whether a worker gets a device and draws a texture that reads back right, and in how long by the worker's own clock |
-| A worker's frame handed over as a bitmap | What the page reads from a worker's `OffscreenCanvas` frame: from `transferToImageBitmap()` and from `createImageBitmap()` in the task that drew it, and from `transferToImageBitmap()` once `onSubmittedWorkDone()` has resolved, each on a canvas of its own |
-| A worker drawing a canvas of the page | Whether a worker draws a canvas the page handed it with `transferControlToOffscreen()` |
-| Recovery after the device is lost | Whether, after a device is destroyed, a new adapter and device draw the same canvas again without a reload, and in how long |
-
-**What a check reads, and what only the screen says.**
-
-- **A drawing is read back from the GPU itself**: the texture is cleared to a color, copied to a buffer in the same submit, and the middle pixel is compared with that color. A canvas's texture is read this way in the task that drew it, before the browser presents it.
-- **Reading a canvas through a 2D canvas is a check of its own**, on a canvas of its own, since the read may change what the canvas then shows.
-- **No check can read what a canvas shows on the screen.** So each way of drawing has canvases of its own, and no way touches another's:
-
-  | Canvases | How they are drawn |
-  |----------|--------------------|
-  | Five | Once, from one device, never read through a 2D canvas |
-  | One | Once, then read through a 2D canvas |
-  | One | Again on every frame |
-  | One | By a worker, once, after the page handed it over |
-  | One | By a device that is then destroyed, and again by the one that replaces it |
-
-- **Under each canvas is a dot in the color it should show**, drawn by CSS. A screenshot of the page is the answer for the screen, and the page asks for one with the copied results.
-- **A wrong pixel is reported with what was read**, as four bytes beside the four that were drawn: black, transparent and a swap of red and blue read differently.
-- **Every run draws on new canvases.** A canvas a device was configured on, or one handed to a worker, is not used again.
-- **The device that is destroyed is the loss check's own.** The device the other canvases are drawn from stays.
-
-**What the page shows.**
-
-- **The checks run one at a time**, so no check's time includes another's work. The canvas drawn on every frame starts after the last check.
-- **A step the browser throws on fails its own check only**, with the browser's message. The other checks still run.
-- **The worker answers stage by stage.** A stage that never answers is noted as out of time, and the stages that did answer still count.
-- **A check that could not run is shown as skipped**, with the earlier failure above it.
-- **What a check adds to its status is a note**, said in the page's language: how many canvases drew, the pixel read, why the device was lost, that the browser gave no adapter. An error's message is the browser's own words and is printed as it is.
-- **A page that is not on HTTPS has no WebGPU**, on any device. The check says so in place of *no WebGPU*, and the report carries whether the page was a secure context.
-- **The page lists**, under the checks, the browser's user agent, whether the page is a secure context, the device pixel ratio, the processor count, the preferred canvas format, the adapter's name, the adapter limits the renderer is sized by and the adapter's features.
-- ***Copy results*** copies all of it as plain text: one `name: value` line per fact and no name twice, the checks first. It is in English whatever the page's language, a note as its code and what it carries (`drawn(count=5, total=5)`), so that a pasted report reads the same from every device.
-- **A run that starts clears the last run's answers**, so nothing copied is older than the colors on the page. A run that cannot finish says so, with the error's message where the browser gave one.
-- **The code.** `app/pages/pdf-probe.vue` draws and lists. `app/lib/pdf/probe.ts` holds what a run records and the copied text, and is unit tested. `probe-gpu.ts` runs the checks, `probe.worker.ts` is the worker's half and `probe-draw.ts` what the two share: the drawing, the read-back and the worker's messages. The page loads `probe-gpu.ts` only when a check is started, so no other page asks for a GPU device.
-
-### Recorded devices
-
-What the check answered on the devices the renderer is designed for. A row is added when a device's copied report is in hand.
+What it answered on the devices the renderer is designed for:
 
 | Device | Browser | Checks passed | Largest texture | Notes |
 |--------|---------|---------------|-----------------|-------|

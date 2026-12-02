@@ -5,7 +5,7 @@
  * no options, features or limits, so every limit is WebGPU's default, and watched for its loss.
  */
 import type { DeviceInfo } from '../gpu-report'
-import { TimedOut, within } from '../probe-draw'
+import { TimedOut, within } from './wait'
 import type { Pipelines } from './pipelines'
 
 export interface Gpu {

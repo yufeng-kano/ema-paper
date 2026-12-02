@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   backingSize,
-  canvasesToRelease,
   canvasLimits,
   containsRect,
   DESKTOP_CANVAS_CAP,
   detailCanvas,
   MAX_CANVAS_DIM,
+  memoryBudget,
   MOBILE_CANVAS_CAP,
+  pagesToRelease,
 } from './budget'
 
 const MAC = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15', platform: 'MacIntel', maxTouchPoints: 0 }
@@ -106,29 +107,42 @@ describe('the detail canvas', () => {
 
 describe('the total budget', () => {
   const visible = { first: 10, last: 11 }
-  const canvas = (index: number, pixels = 100) => ({ index, pixels })
+  const page = (index: number, bytes = 100) => ({ index, bytes })
+  const MIB = 1024 * 1024
+
+  it('gives a Canvas 2D document stage 1’s canvases at 4 bytes a pixel', () => {
+    expect(memoryBudget(canvasLimits(IPHONE), 'canvas2d')).toBe(60 * MIB)
+    expect(memoryBudget(canvasLimits(ANDROID), 'canvas2d')).toBe(80 * MIB)
+    expect(memoryBudget(canvasLimits(MAC), 'canvas2d')).toBe(256 * MIB)
+  })
+
+  it('adds the sharp canvases’ bound, one cap at 12 bytes a pixel, for a WebGPU document', () => {
+    expect(memoryBudget(canvasLimits(IPHONE), 'webgpu')).toBe(120 * MIB)
+    expect(memoryBudget(canvasLimits(ANDROID), 'webgpu')).toBe(140 * MIB)
+    expect(memoryBudget(canvasLimits(MAC), 'webgpu')).toBe(448 * MIB)
+  })
 
   it('releases nothing while everything fits', () => {
-    expect(canvasesToRelease([canvas(9), canvas(10), canvas(11), canvas(12)], visible, 400)).toEqual([])
+    expect(pagesToRelease([page(9), page(10), page(11), page(12)], visible, 400)).toEqual([])
   })
 
   it('releases the furthest pages first, until the rest fit', () => {
-    const live = [canvas(5), canvas(9), canvas(10), canvas(11), canvas(12), canvas(20)]
-    expect(canvasesToRelease(live, visible, 400).map((c) => c.index)).toEqual([20, 5])
+    const live = [page(5), page(9), page(10), page(11), page(12), page(20)]
+    expect(pagesToRelease(live, visible, 400).map((c) => c.index)).toEqual([20, 5])
   })
 
   it('on a tie releases the page above before the page below', () => {
-    const live = [canvas(9), canvas(10), canvas(11), canvas(12)]
-    expect(canvasesToRelease(live, visible, 300).map((c) => c.index)).toEqual([9])
+    const live = [page(9), page(10), page(11), page(12)]
+    expect(pagesToRelease(live, visible, 300).map((c) => c.index)).toEqual([9])
   })
 
   it('never releases a page in view, even over the total', () => {
-    const live = [canvas(10, 500), canvas(11, 500), canvas(12, 100)]
-    expect(canvasesToRelease(live, visible, 400).map((c) => c.index)).toEqual([12])
+    const live = [page(10, 500), page(11, 500), page(12, 100)]
+    expect(pagesToRelease(live, visible, 400).map((c) => c.index)).toEqual([12])
   })
 
-  it('hands back the very canvases it was given, so the caller knows which to release', () => {
-    const detail = { index: 3, pixels: 300, kind: 'detail' as const }
-    expect(canvasesToRelease([detail, canvas(10, 200)], visible, 250)).toEqual([detail])
+  it('names the page about to be drawn when it is the one that would go', () => {
+    const next = page(14, 300)
+    expect(pagesToRelease([next, page(10, 200), page(12, 100)], visible, 400)).toEqual([next])
   })
 })

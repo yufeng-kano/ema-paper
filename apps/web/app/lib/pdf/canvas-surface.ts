@@ -5,7 +5,7 @@
  */
 
 import type { PageViewport, PDFPageProxy, RenderTask } from 'pdfjs-dist'
-import { backingSize, containsRect, detailCanvas } from './budget'
+import { backingSize, CANVAS_2D_BYTES_PER_PIXEL, containsRect, detailCanvas } from './budget'
 import { CSS_UNITS, type Rect } from './layout'
 import type { DrawOutcome, DrawView, PageRenderer, PageSurface, SurfaceOptions } from './page-view'
 import { pdfFailure } from './pdfjs'
@@ -72,8 +72,16 @@ export class Canvas2DSurface implements PageSurface {
     return this.#painted
   }
 
-  get pixels(): number {
-    return (this.#base ? this.#base.width * this.#base.height : 0) + (this.#detail ? this.#detail.width * this.#detail.height : 0)
+  get bytes(): number {
+    return CANVAS_2D_BYTES_PER_PIXEL
+      * ((this.#base ? this.#base.width * this.#base.height : 0) + (this.#detail ? this.#detail.width * this.#detail.height : 0))
+  }
+
+  /** The base; a detail canvas is a page in view's. */
+  estimate(width: number, height: number, dpr: number): number {
+    const { cap, maxDim } = this.#options.limits
+    const backing = backingSize(width, height, dpr, cap, maxDim)
+    return CANVAS_2D_BYTES_PER_PIXEL * backing.width * backing.height
   }
 
   /**

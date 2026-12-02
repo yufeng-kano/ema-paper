@@ -67,8 +67,10 @@ export interface SurfaceOptions {
 export interface PageSurface {
   /** A base canvas shows. */
   readonly painted: boolean
-  /** Device pixels the surface's canvases hold, for the total budget. */
-  readonly pixels: number
+  /** The bytes the surface holds now, for the document's budget (`budget.ts`). */
+  readonly bytes: number
+  /** The bytes it would hold out of view once drawn for a box of `width` × `height` CSS px at `dpr`. */
+  estimate(width: number, height: number, dpr: number): number
   /** Rejects with a `PdfFailure` when the page cannot be drawn. */
   draw(scale: number, dpr: number, view: DrawView): Promise<DrawOutcome>
   /** Stops work in flight; what shows stays. */
@@ -111,9 +113,14 @@ export class PageView {
     return this.#surface.painted
   }
 
-  /** Device pixels the page's canvases hold now, for the total budget. */
-  get pixels(): number {
-    return this.#surface.pixels
+  /** The bytes the page's drawing half holds now, for the document's budget. */
+  get bytes(): number {
+    return this.#surface.bytes
+  }
+
+  /** The bytes it would hold out of view once drawn for a box of `width` × `height` CSS px at `dpr`. */
+  estimate(width: number, height: number, dpr: number): number {
+    return this.#surface.estimate(width, height, dpr)
   }
 
   /**
@@ -153,8 +160,8 @@ export class PageView {
   }
 
   /**
-   * Gives the canvases' memory back, for the total budget or as the page leaves the render
-   * window. The text and link layers stay. The page is a white placeholder again until its next
+   * Gives back what the drawing half holds, for the document's budget or as the page leaves the
+   * render window. The text and link layers stay. The page is a white placeholder again until its next
    * `draw`.
    */
   release(): void {

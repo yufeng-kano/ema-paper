@@ -8,9 +8,9 @@
  */
 
 import type { PDFPageProxy } from 'pdfjs-dist'
-import { backingSize, type CanvasLimits } from './budget'
+import { backingSize, CANVAS_2D_BYTES_PER_PIXEL, WEBGPU_CANVAS_BYTES_PER_PIXEL, type CanvasLimits } from './budget'
 import { newCanvas, zero } from './canvas-surface'
-import { CANVAS_BYTES_PER_PIXEL, textureBytes } from './gpu/bytes'
+import { textureBytes } from './gpu/bytes'
 import { createSharpCanvas, placeSharpCanvas, releaseSharpCanvas, type SharpCanvas } from './gpu/canvas'
 import { drawBase, drawSharp, whenLayersIdle, type ImageTexture } from './gpu/frame'
 import { uploadImages, type UploadSource } from './gpu/uploads'
@@ -78,6 +78,8 @@ export class WebGpuSurface implements PageSurface {
    * shares the list, so `release` leaves the cleanup to that reading.
    */
   #inputPending = false
+  /** What the last reading's image textures weighed, kept past a release: the next reading uploads the same images. */
+  #imageBytes = 0
   #painted = false
   #destroyed = false
 
@@ -98,19 +100,17 @@ export class WebGpuSurface implements PageSurface {
     return this.#painted
   }
 
-  get pixels(): number {
-    return (this.#base ? this.#base.width * this.#base.height : 0)
-      + (this.#sharp ? this.#sharp.canvas.width * this.#sharp.canvas.height : 0)
+  /** The base's pixels, the sharp canvas's three surfaces and the image textures. */
+  get bytes(): number {
+    return (this.#base ? CANVAS_2D_BYTES_PER_PIXEL * this.#base.width * this.#base.height : 0)
+      + (this.#sharp ? WEBGPU_CANVAS_BYTES_PER_PIXEL * this.#sharp.canvas.width * this.#sharp.canvas.height : 0)
+      + (this.#reading?.held ? this.#imageBytes : 0)
   }
 
-  /** The base's pixels, the sharp canvas's three surfaces and the image textures, for the job line. */
-  get heldBytes(): number {
-    let bytes = (this.#base ? 4 * this.#base.width * this.#base.height : 0)
-      + (this.#sharp ? CANVAS_BYTES_PER_PIXEL * this.#sharp.canvas.width * this.#sharp.canvas.height : 0)
-    for (const image of this.#reading?.held ?? []) {
-      bytes += image ? textureBytes(image.width, image.height, image.levels) : 0
-    }
-    return bytes
+  /** The base and the images; a sharp canvas is a page in view's. */
+  estimate(width: number, height: number, dpr: number): number {
+    const backing = backingSize(width, height, dpr, basePixels(this.#limits), Math.min(this.#limits.maxDim, this.#host.gpu.maxDim))
+    return CANVAS_2D_BYTES_PER_PIXEL * backing.width * backing.height + this.#imageBytes
   }
 
   async draw(scale: number, dpr: number, view: DrawView): Promise<DrawOutcome> {
@@ -330,6 +330,14 @@ export class WebGpuSurface implements PageSurface {
     this.#host.forget(this)
   }
 
+  /** The raster worker forgot its outlines and scenes: the reading goes, and what shows stays. */
+  dropReading(): void {
+    if (this.#reading) {
+      this.cancel()
+      this.#forgetReading()
+    }
+  }
+
   /** The device is gone: the base and what it was drawn for stay, everything of the device goes. */
   lose(): void {
     this.#generation++
@@ -408,6 +416,10 @@ export class WebGpuSurface implements PageSurface {
       // Only now: pdf.js closes its bitmaps on cleanup, and the queue has run the copies from them.
       this.#page.cleanup()
       reading.held = uploaded.textures
+      this.#imageBytes = 0
+      for (const image of uploaded.textures) {
+        this.#imageBytes += image ? textureBytes(image.width, image.height, image.levels) : 0
+      }
       figures.uploadMs = uploaded.ms
       figures.longestUploadSliceMs = uploaded.longestSliceMs
       figures.missing = uploaded.missing
