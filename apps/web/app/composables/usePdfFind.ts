@@ -27,6 +27,8 @@ export interface PdfFindOptions {
   textLayers(): Map<number, readonly HTMLElement[]>
   /** Scrolls a point of a page, in fractions from its top left, to a third down the pane. */
   scrollToPoint(page: number, x: number, y: number): void
+  /** Find is about to scroll the pane itself: a scroll the viewer still owes no longer applies. */
+  claimScroll(): void
 }
 
 /**
@@ -111,11 +113,19 @@ export function usePdfFind(options: PdfFindOptions) {
     }
   }
 
-  /** A new query: its hits in the pages read so far, and the first at or after the current page. */
+  /**
+   * A new query: its hits in the pages read so far, and the first at or after where the reader
+   * is. That is the hit they are on, while there is one, so a query typed further stays on its
+   * hit for as long as it matches; otherwise the current page.
+   */
   function search() {
-    anchor = options.currentPage()
+    const on = current.value
+    const at = on ? (hits.value[on.page]?.[on.hit] ?? 0) : 0
+    anchor = on ? on.page : options.currentPage()
     hits.value = texts.map((page) => (page && needle.value ? findInPage(page, needle.value) : undefined))
-    current.value = needle.value ? (firstHitFrom(hits.value, anchor) ?? (done.value ? firstHitFrom(hits.value, 0) : null)) : null
+    current.value = needle.value
+      ? (firstHitFrom(hits.value, anchor, at) ?? (done.value ? firstHitFrom(hits.value, 0) : null))
+      : null
     paint()
     reveal()
   }
@@ -172,12 +182,17 @@ export function usePdfFind(options: PdfFindOptions) {
     if (rect && (rect.width || rect.height)) {
       approximate = false
       const view = el.getBoundingClientRect()
+      const down = rect.top < view.top + MARGIN || rect.bottom > view.bottom - MARGIN
+      const across = rect.left < view.left + MARGIN || rect.right > view.right - MARGIN
       // Already comfortably in view: typing the next letter of a query must not move the page.
-      if (rect.top < view.top + MARGIN || rect.bottom > view.bottom - MARGIN) {
+      if (down || across) {
+        options.claimScroll()
+      }
+      if (down) {
         // A third down the pane, not at its top: a hit needs the lines above it to be read.
         el.scrollTop += rect.top - view.top - el.clientHeight / 3
       }
-      if (rect.left < view.left + MARGIN || rect.right > view.right - MARGIN) {
+      if (across) {
         el.scrollLeft += rect.left - view.left - (el.clientWidth - rect.width) / 2
       }
       return

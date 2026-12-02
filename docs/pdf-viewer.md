@@ -397,7 +397,7 @@ Stage 2 adds two things to the Original view of a PDF: find over the whole file,
   - The header's Find button opens it on the Original view of a PDF, and Ctrl/⌘F does while the viewer's dialog is the topmost one. The browser's own find is suppressed there.
   - On a phone it is More's first item, *Find*, and the bar lies across the pane's top.
   - The button is disabled until the document is open. An image's Original view has no Find.
-  - Enter and Shift+Enter step, Escape closes the bar and not the viewer. Closing it returns focus to the pane.
+  - Enter and Shift+Enter step. Escape closes the bar and not the viewer, from the field and from anywhere in the pane, so a reader who clicked a page to select text over a hit does not close the document with it. Closing it returns focus to the pane.
 - **It searches the whole file, not the pages mounted.**
   - The first time the bar opens for a document, the viewer reads every page's text in page order with `page.getTextContent({ includeMarkedContent: true, disableNormalization: true })`: the options the text layer's own stream is read with, so the two give the same items in the same order.
   - The text is kept for as long as the document is open. Nothing is read for a reader who never opens the bar.
@@ -407,11 +407,12 @@ Stage 2 adds two things to the Original view of a PDF: find over the whole file,
   - Both the text and the query are folded: Unicode NFKC, then lower case, a base character with its combining marks taken together. So `fi` finds the ligature *ﬁ* and half-width letters find full-width ones.
   - A hit lies within one page. A word hyphenated at a line end and a sentence that runs over a page break are not found. These are known limits.
   - Hits never overlap, and they are counted in page order.
-- **The current hit.** A new query takes the first hit at or after the current page, and wraps to the file's first hit when there is none. The counter reads as on the Markdown view, *n / total*.
+- **The current hit.** A new query takes the first hit at or after the current page, and wraps to the file's first hit when there is none. A query typed further stays on the hit it is on for as long as that still matches, and otherwise takes the next one after it. The counter reads as on the Markdown view, *n / total*.
 - **Stepping scrolls to the hit and keeps the zoom.**
   - A hit already inside the pane, 48px clear of its edges, moves nothing.
   - Otherwise the pane scrolls so the hit is a third down it, and sideways to it when the page is wider than the pane.
   - A hit on a page with no text layer yet is scrolled to by its text item's place on the page, then placed exactly once the layer is built.
+  - A scroll of find's, and any scroll of the reader's own, drops a landing the viewer still owes: a link's destination or a jump's box on a page whose size was not read yet.
 - **Hits are painted with the CSS Custom Highlight API** on the text layers' own text nodes, under the Markdown view's two highlight names. The layers are never rewritten, so selection and copy are unchanged. Only the pages in the render window hold ranges; they are made again when a page's layer is built or dropped.
   - Every hit takes the accent as a wash (`--find`), as on the Markdown view.
   - The current hit takes `--find-current` at 45%, not solid with white text as the Markdown view has it. The glyphs a reader sees are the canvas's, under the text layer, and the layer's own text is a substitute font stretched to each run's width: a solid fill would hide the real glyphs, show the substitute ones, and leave the edge of a real glyph beside it wherever the two differ.
@@ -428,7 +429,7 @@ Stage 2 adds two things to the Original view of a PDF: find over the whole file,
 - **Where it goes.** It shows the Original view at the block's page, the zoom as the reader last left it there.
   - A figure goes to the page its placeholder names, and its box is centred in the pane. Any other block goes to the page it sits in, by that page's marker, with the page's top one gap below the pane's top. A block above the first marker goes to page 1.
   - A page number past the file's last page goes to the last page.
-  - It does not write the document's remembered view: the reader is looking something up, not changing how the document opens.
+  - It does not write the document's remembered view: the reader is looking something up, not changing how the document opens. For the same reason, leaving the Original view while the pill still shows keeps the page the reader last had there (the zoom is the one they leave at), so More's *Original* still goes back to where they were reading the file.
 - **A figure's box is outlined on the page**: a 2px `--accent` outline at `--radius-sm`, filled with the accent wash (`--find`) that fades over 0.7 s and leaves the outline. With *Reduce motion* the wash is not drawn.
   - The box is the figure's `bbox`, 0–1000 of the page frame, drawn in percentages of the page's content layer, so it holds through any zoom.
   - A parse older than `pipeline_version` 11 measured its boxes on the MediaBox, so on a page whose CropBox differs the outline is off by that difference. This is a known limit; parsing the file again corrects it.

@@ -144,7 +144,14 @@ const pages = usePdfPages({
 })
 const { failures, slow } = pages
 
-const find = usePdfFind({ handle, pane, currentPage: () => current.value, textLayers: pages.textLayers, scrollToPoint })
+const find = usePdfFind({
+  handle,
+  pane,
+  currentPage: () => current.value,
+  textLayers: pages.textLayers,
+  scrollToPoint,
+  claimScroll: dropOwedScroll,
+})
 const { open: findOpen, query: findQuery, count: findCount, canStep: findCanStep } = find
 watch(findOpen, (open) => emit('finding', open))
 
@@ -234,6 +241,7 @@ async function start() {
   const mine = ++starts
   pages.reset(null)
   find.reset()
+  placing = null
   placed = false
   layout.value = null
   pinch.value = null
@@ -347,6 +355,14 @@ function onScroll() {
 function onTouchStart() {
   touchDown = true
   touchScrolled = true
+  dropOwedScroll()
+}
+
+/** The reader, or find, moves the pane: a link's landing or a jump's place still waiting on a
+ *  page's size would otherwise pull it back when the size arrives. */
+function dropOwedScroll() {
+  landing = null
+  placing = null
 }
 
 function onTouchEnd(event: TouchEvent) {
@@ -502,7 +518,7 @@ function scrollToPoint(index: number, x: number, y: number) {
     return
   }
   const box = pageRect(column, index, paneSize.value.width)
-  landing = null
+  dropOwedScroll()
   el.scrollTop = Math.max(0, box.top + y * box.height - paneSize.value.height / 3)
   if (column.width > paneSize.value.width) {
     el.scrollLeft = Math.max(0, box.left + x * box.width - paneSize.value.width / 2)
@@ -590,7 +606,7 @@ function zoomStep(direction: 'in' | 'out') {
 /**
  * ⌘+, ⌘− and ⌘0 (Ctrl elsewhere), taken from the browser so the web page itself never zooms,
  * and ⌘F, which opens find over the file in place of the browser's own, which would search only
- * the pages mounted. Only while this viewer's dialog is the topmost one, so a dialog opened over
+ * the pages mounted, and Escape while the find bar is open. Only while this viewer's dialog is the topmost one, so a dialog opened over
  * it keeps its keys. In the capture phase, as the result viewer's own keys, ahead of the
  * dialog's handler.
  */
@@ -598,6 +614,14 @@ function onDocumentKey(event: KeyboardEvent) {
   const own = root.value?.closest('[aria-modal="true"]')
   const dialogs = document.querySelectorAll('[aria-modal="true"]')
   if (!own || dialogs[dialogs.length - 1] !== own) {
+    return
+  }
+  // Escape closes an open find bar from anywhere in the viewer, so a reader who clicked the page
+  // to select text over a hit does not close the document with it. The page field keeps its own.
+  const target = event.target instanceof Element ? event.target : null
+  if (event.key === 'Escape' && findOpen.value && target && root.value?.contains(target) && !target.closest('[data-escape-owner]')) {
+    event.stopPropagation()
+    closeFind()
     return
   }
   if (event.key === 'f' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && ready.value) {
@@ -768,6 +792,9 @@ defineExpose({
       :aria-busy="busy ? 'true' : undefined"
       :style="paneStyle"
       @scroll.passive="onScroll"
+      @wheel.passive="dropOwedScroll"
+      @pointerdown="dropOwedScroll"
+      @keydown="dropOwedScroll"
       @touchstart.passive="onTouchStart"
       @touchend.passive="onTouchEnd"
       @touchcancel.passive="onTouchEnd"

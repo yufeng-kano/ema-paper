@@ -99,6 +99,13 @@ describe('hits across pages', () => {
     expect(firstHitFrom([[], [3]], 2)).toBeNull()
   })
 
+  it('keeps to a place on the page: the first hit at or after it, else the next page’s', () => {
+    expect(firstHitFrom(hits, 0, 9)).toEqual({ page: 0, hit: 1 })
+    expect(firstHitFrom(hits, 0, 5)).toEqual({ page: 0, hit: 1 })
+    expect(firstHitFrom(hits, 0, 10)).toEqual({ page: 3, hit: 0 })
+    expect(firstHitFrom(hits, 3, 2)).toBeNull()
+  })
+
   it('steps over pages with no hit and goes round', () => {
     expect(stepHit(hits, { page: 0, hit: 0 }, 1)).toEqual({ page: 0, hit: 1 })
     expect(stepHit(hits, { page: 0, hit: 1 }, 1)).toEqual({ page: 3, hit: 0 })

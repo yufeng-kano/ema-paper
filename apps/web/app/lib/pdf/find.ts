@@ -192,9 +192,18 @@ export function hitNumber(hits: PageHits, ref: HitRef): number {
   return before + ref.hit + 1
 }
 
-/** The first hit on `page` or after it, which a new query starts on, or null. */
-export function firstHitFrom(hits: PageHits, page: number): HitRef | null {
-  for (let index = Math.max(0, page); index < hits.length; index++) {
+/**
+ * The first hit at or after a place, which a new query starts on, or null: on `page` from the
+ * folded offset `at`, else on a later page. A query typed further keeps the hit it was on while
+ * that still matches, since it starts where it did.
+ */
+export function firstHitFrom(hits: PageHits, page: number, at = 0): HitRef | null {
+  const first = Math.max(0, page)
+  const own = hits[first]?.findIndex((start) => start >= at) ?? -1
+  if (own !== -1) {
+    return { page: first, hit: own }
+  }
+  for (let index = first + 1; index < hits.length; index++) {
     if (hits[index]?.length) {
       return { page: index, hit: 0 }
     }

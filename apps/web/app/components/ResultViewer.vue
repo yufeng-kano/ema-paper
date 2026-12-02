@@ -4231,21 +4231,24 @@ watch(tab, async (view) => {
     closeOverBlocks()
     return
   }
-  // A jump's place and its pill go with the Original view, however it is left.
+  // A jump's place and its pill go with the Original view, however it is left. While they
+  // still showed, the reader was looking something up: the place they had in the original
+  // before it is kept, with the zoom they left at.
+  const lookup = originalPlace.value !== null
   originalPlace.value = null
   pdfFinding.value = false
   // The PDF viewer goes with the Original view: where it stood is kept for the way back,
   // unless it never got that far (a password prompt or an error).
   const left = pdfState.value
   if (left?.ready && left.page > 0) {
-    pdfReturn.value = { page: left.page, zoom: left.zoom }
+    pdfReturn.value = { page: lookup ? (pdfReturn.value?.page ?? 1) : left.page, zoom: left.zoom }
   }
   pdfState.value = null
   // The image view goes the same way, and may read the file again on the way back: it is
   // served `no-store`.
   const leftImage = imageState.value
   const centre = image.value?.centre()
-  if (leftImage?.ready && centre) {
+  if (leftImage?.ready && centre && !lookup) {
     imageReturn.value = { zoom: leftImage.zoom, centre }
   }
   imageState.value = null
