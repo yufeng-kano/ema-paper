@@ -151,8 +151,8 @@ describe('the command stream', () => {
     }
     expect(stream.blend(1, 1, NO_SLOT, 0, NO_SLOT, 1, [0, 0, 1, 1])).toBe(false)
     expect([stream.layers, stream.copies, stream.layerBytes]).toEqual([LAYER_FACTOR, LAYER_FACTOR, LAYER_FACTOR * 400])
-    expect(finished(stream).commands).toEqual([...frame(T), ...draw(0, 1), ...copy(T, L(0), 0, 0, 10, 10),
-      ...copy(T, L(1), 0, 0, 10, 10), ...copy(T, L(2), 0, 0, 10, 10)])
+    expect(finished(stream).commands).toEqual([...frame(T), ...draw(0, 1),
+      ...Array.from({ length: LAYER_FACTOR }, (_, k) => copy(T, L(k), 0, 0, 10, 10)).flat()])
   })
 
   it('appends nothing for a blend whose flush does not fit, and still takes one that needs none', () => {
@@ -175,15 +175,16 @@ describe('the command stream', () => {
 
   it('answers for a knockout element’s blends before any is drawn: the backdrop over all their boxes, a flush each', () => {
     const stream = new Stream(10, 10)
-    stream.copyOut(0, 0, 10, 10)
-    stream.copyOut(0, 0, 10, 10)
+    for (let i = 0; i < LAYER_FACTOR - 1; i += 1) {
+      stream.copyOut(0, 0, 10, 10)
+    }
     // 400 bytes are left: a backdrop over (0, 0)..(10, 10) fits, and 11 px tall is cut to the frame's 10.
     expect(stream.canBlend([[0, 0, 4, 4], [6, 6, 10, 11]])).toBe(true)
     stream.copyOut(0, 0, 1, 1)
     expect(stream.canBlend([[0, 0, 4, 4], [6, 6, 10, 10]])).toBe(false)
     expect(stream.canBlend([[0, 0, 4, 4], [6, 6, 9, 11]])).toBe(true)
     // Asking changes nothing.
-    expect([stream.layers, stream.layerBytes]).toEqual([3, 804])
+    expect([stream.layers, stream.layerBytes]).toEqual([LAYER_FACTOR, (LAYER_FACTOR - 1) * 400 + 4])
     const passes = new Stream(64, 64)
     for (let i = 0; i < MAX_PASSES - 3; i += 1) {
       passes.draw(i, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 4, 4])

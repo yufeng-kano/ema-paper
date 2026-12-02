@@ -291,7 +291,7 @@ describe('the constants the WGSL and the GPU side assume', () => {
     expect(PaintType).toEqual({ Solid: 0, LinearGradient: 2, RadialGradient: 3, Image: 6, Mask: 7 })
     expect(Filter).toEqual({ Nearest: 0, Linear: 1, Repeat: 2 })
     expect([IMAGE_TEXELS, GRADIENT_TEXELS, COMP_TEXELS, TABLE_TEXELS, MESH_WORDS]).toEqual([2, 4, 2, 64, 3])
-    expect(LAYER_FACTOR).toBe(3)
+    expect(LAYER_FACTOR).toBe(4)
     expect(MAX_PASSES).toBe(256)
     expect(MIN_LAYER_SCALE).toBe(1 / 8)
   })

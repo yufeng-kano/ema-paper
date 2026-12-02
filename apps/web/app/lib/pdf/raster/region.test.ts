@@ -1109,11 +1109,12 @@ describe('runRegion Type 3 glyphs', () => {
 
   it('records what a glyph does not draw against the page’s Text row, once per glyph drawn', () => {
     // Two nested non-isolated knockout groups over the whole target: each takes a backdrop copy and a layer, 4 × 100 ×
-    // 100 bytes each. The first glyph's inner layer passes the bound, and the second glyph's outer backdrop does.
+    // 100 bytes each. The first glyph's two groups fill the bound; the second and the third glyph's outer group does
+    // not fit.
     let row = -1
     const page = render(type3Page((b) => {
       rectRow(b, [0, 0, 10, 10])
-      row = show(b, ['e', 'e'])
+      row = show(b, ['e', 'e', 'e'])
     }, {
       e: (b) => {
         const outer = b.open(Kind.Group, 0, { flags: Flag.Knockout, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 1, 1, 3) })
@@ -1283,6 +1284,67 @@ describe('runRegion compositing', () => {
     expect(draw(synthetic([colour('#0000ff'), fillRect(10, 10, 50, 50)]), 100, 100).stats.layers).toBe(0)
   })
 
+  /** A text row of em squares 40 px wide at `xs`, under an alpha soft mask of 128/255 over the page. */
+  const maskedRun = (xs: number[], flags: number) => render(built((b) => {
+    const mask = b.open(Kind.SoftMask, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), d0: 0, d1: 0 })
+    rectRow(b, [0, 0, 100, 100], { comp: alphas(b, 0.5, 0.5) })
+    b.close(mask)
+    textRow(b, b.font(fontRecord('outline', 'f')), xs.map((x) => ({ x, y: 70 })), [40, 0, 0, -40, 0, 0],
+      { flags, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.2),
+        comp: b.comp({ blend: 0, fillAlpha: 1, strokeAlpha: 1, mask, transfer: -1 }) })
+  }))
+
+  it('puts a run through its soft mask once: glyphs that overlap are one shape', () => {
+    // Glyphs over x 20-60 and 40-80. Red at 128/255 over white; masked glyph by glyph, the overlap would be red at 3/4.
+    const page = maskedRun([20, 40], Flag.Fill)
+    expect(page.notDrawn.length).toBe(0)
+    expect(page.stats.layers).toBe(1)
+    expect(page.at(30, 50)).toEqual([255, 127, 127])
+    expect(page.at(50, 50)).toEqual([255, 127, 127])
+  })
+
+  it('draws a run or a path that is filled and stroked under a soft mask into a layer of its own, masked once', () => {
+    // The stroke is 8 px wide on the glyph's edge at x 20: its inner half lies over the fill. Masked once, that px is
+    // the stroke's blue at 128/255 over white; masked as two paints, the fill's red would show through it.
+    const run = maskedRun([20], Flag.Fill | Flag.Stroke)
+    expect([run.notDrawn.length, run.stats.layers]).toEqual([0, 2])
+    expect(run.at(22, 50)).toEqual([127, 127, 255])
+    expect(run.at(40, 50)).toEqual([255, 127, 127])
+    // The same for a path painted with B: a square over x 30-70, its stroke 16 wide.
+    const square = new Float32Array([0, 30, 30, 1, 70, 30, 1, 70, 70, 1, 30, 70, 4])
+    const path = draw(synthetic([...softMask('Alpha', [HALF, fillRect(0, 0, 100, 100)]), [OPS.setGState, [[['ca', 1]]]],
+      [OPS.setFillRGBColor, ['#ff0000']], [OPS.setStrokeRGBColor, ['#0000ff']], [OPS.setLineWidth, [16]],
+      [OPS.constructPath, [OPS.fillStroke, [square], new Float32Array([30, 30, 70, 70])]]]), 100, 100)
+    expect([path.notDrawn.length, path.stats.layers]).toEqual([0, 2])
+    const pixels = composeList(path.list, [])
+    expect(rgb(pixels, 100, 34, 50)).toEqual([127, 127, 255])
+    expect(rgb(pixels, 100, 50, 50)).toEqual([255, 127, 127])
+    // With no mask the two paints go straight to the target.
+    const bare = draw(synthetic([[OPS.setLineWidth, [16]], [OPS.constructPath, [OPS.fillStroke, [square],
+      new Float32Array([30, 30, 70, 70])]]]), 100, 100)
+    expect(bare.stats.layers).toBe(0)
+  })
+
+  it('blends a filled and stroked path in a knockout group once, as the one element it is', () => {
+    // An isolated knockout group has no backdrop, so under Multiply the element is its own colours: the stroke's inner
+    // half is the stroke over the fill. Blended as two paints, the stroke would multiply the fill there.
+    const square = new Float32Array([0, 30, 30, 1, 70, 30, 1, 70, 70, 1, 30, 70, 4])
+    const scene = synthetic(group([[OPS.setGState, [[['BM', 'multiply']]]], [OPS.setFillRGBColor, ['#ff8080']],
+      [OPS.setStrokeRGBColor, ['#8080ff']], [OPS.setLineWidth, [16]],
+      [OPS.constructPath, [OPS.fillStroke, [square], new Float32Array([30, 30, 70, 70])]]], { knockout: true, isolated: true }))
+    const { list, notDrawn } = draw(scene, 100, 100)
+    expect([notDrawn.length, commandsError(list)]).toEqual([0, null])
+    // Layer 0 is the page's, layer 1 the group, layer 2 the path's own, layer 3 the group's blend backdrop: one
+    // element of one Draw.
+    expect(drawsIn(list, LAYER_SLOT + 2).map((command) => command[6])).toEqual([Mode.SourceOver])
+    expect(drawsIn(list, LAYER_SLOT + 1).map((command) => [command[3], command[6]])).toEqual([[LAYER_SLOT + 2, Mode.Erase],
+      [LAYER_SLOT + 2, 1]])
+    const pixels = composeList(list, [])
+    expect(rgb(pixels, 100, 34, 50)).toEqual([128, 128, 255])
+    expect(rgb(pixels, 100, 50, 50)).toEqual([255, 128, 128])
+    expect(rgb(pixels, 100, 10, 50)).toEqual(WHITE)
+  })
+
   it('draws a blended run in mode 2 as all its fills, then all its strokes, and a Normal one glyph by glyph', () => {
     const run = (blend: number) => render(built((b) => {
       textRow(b, b.font(fontRecord('outline', 'f')), [10, 26, 42, 58, 74].map((x) => ({ x, y: 60 })), [12, 0, 0, -12, 0, 0],
@@ -1371,9 +1433,9 @@ describe('runRegion paints', () => {
   it('paints a mesh nowhere past its bounds, at a lower resolution too', () => {
     const mesh = ['Mesh', 4, Float32Array.of(10, 10, 90, 10, 10, 90), Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255), 3,
       [10, 10, 90, 90], null, [255, 255, 0]]
-    // Two page-size layers and a 100 x 60 one leave 16 000 bytes: the mesh's 80 x 80 layer fits at 1/2 only.
+    // Three page-size layers leave 40 000 bytes: the mesh's 80 x 80 layer, 25 600, is over half of them and is drawn at 1/2.
     const full = group([fillRect(0, 0, 100, 100), fillRect(0, 0, 100, 100)])
-    const before: [number, unknown][] = [HALF, ...full, ...full, ...group([fillRect(0, 0, 100, 60), fillRect(0, 0, 100, 60)])]
+    const before: [number, unknown][] = [HALF, ...full, ...full, ...full]
     const scene = synthetic([...before, [OPS.setFillColorN, ['Shading', 'sh', null]], fillRect(0, 0, 100, 100)], {}, { sh: mesh })
     const { list, stats } = draw(scene, 100, 100)
     expect([Array.from(list.layers.subarray(6)), stats.reduced]).toEqual([[40, 40], 1])
@@ -1448,36 +1510,43 @@ describe('runRegion under the job’s bound', () => {
   const FULL = layered(0, 0, 100, 100)
   const lastGroup = (scene: PageScene) => scene.obj.kind.lastIndexOf(Kind.Group)
 
-  it('reduces a later layer that does not fit at full resolution, and records a group that fits at no scale', () => {
-    // 400 bytes, then two full layers of 40 000, against 3 × 40 000: the last full layer fits at 1/2.
-    const reduced = draw(synthetic([HALF, ...layered(0, 0, 10, 10), ...FULL, ...FULL, ...FULL]), 100, 100)
-    expect([Array.from(reduced.list.layers), reduced.stats.reduced, reduced.notDrawn.length])
-      .toEqual([[10, 10, 100, 100, 100, 100, 50, 50], 1, 0])
-    expect(reduced.stats.layerBytes).toBeLessThanOrEqual(LAYER_FACTOR * 4 * 100 * 100)
-    const composite = drawsIn(reduced.list, NO_SLOT).find((command) => command[3] === LAYER_SLOT + 3)!
+  it('gives a layer at most half of the bytes still free, at the largest scale that keeps to it, and records one that fits at no scale', () => {
+    // 4 × 40 000 bytes. Three whole layers leave 40 000; then 1/2 (10 000 of the 20 000 allowed), 1/2, 1/2, 1/4, 1/4.
+    const eight = draw(synthetic([HALF, ...Array.from({ length: 8 }, () => FULL).flat()]), 100, 100)
+    expect([Array.from(eight.list.layers), eight.stats.reduced, eight.notDrawn.length])
+      .toEqual([[100, 100, 100, 100, 100, 100, 50, 50, 50, 50, 50, 50, 25, 25, 25, 25], 5, 0])
+    expect(eight.stats.layerBytes).toBeLessThanOrEqual(LAYER_FACTOR * 4 * 100 * 100)
+    const composite = drawsIn(eight.list, NO_SLOT).find((command) => command[3] === LAYER_SLOT + 3)!
     expect(composite[4]).toBe(Filter.Linear)
-    const texel = instanceWords(reduced.list, composite, 4)[0]! & PAINT_TEXEL_MASK
-    const uv = Array.from(new Float32Array(reduced.list.paints.buffer, reduced.list.paints.byteOffset + 16 * texel, 6))
+    const texel = instanceWords(eight.list, composite, 4)[0]! & PAINT_TEXEL_MASK
+    const uv = Array.from(new Float32Array(eight.list.paints.buffer, eight.list.paints.byteOffset + 16 * texel, 6))
     expect(uv.map((v) => v + 0)).toEqual([0.5 / 50, 0, 0, 0.5 / 50, 0, 0].map(Math.fround))
-    // Three full layers fill the bound: a fourth fits at no scale and adds no instances.
-    const three = synthetic([HALF, ...FULL, ...FULL, ...FULL])
-    const four = synthetic([HALF, ...FULL, ...FULL, ...FULL, ...FULL])
-    const result = draw(four, 100, 100)
-    expect(Array.from(result.notDrawn)).toEqual([lastGroup(four), NotDrawn.GroupLayer])
-    expect(result.list.instances.length).toBe(draw(three, 100, 100).list.instances.length)
+    // A small layer first, and the third page-size layer is over half of what is left: it is drawn at 1/2.
+    const small = draw(synthetic([HALF, ...layered(0, 0, 10, 10), ...FULL, ...FULL, ...FULL]), 100, 100)
+    expect(Array.from(small.list.layers)).toEqual([10, 10, 100, 100, 100, 100, 50, 50])
+    // After eleven, 1 148 bytes are free: a twelfth is 676 bytes at 1/8, over half of them, and adds no instances.
+    const eleven = synthetic([HALF, ...Array.from({ length: 11 }, () => FULL).flat()])
+    const twelve = synthetic([HALF, ...Array.from({ length: 12 }, () => FULL).flat()])
+    const result = draw(twelve, 100, 100)
+    expect(Array.from(result.notDrawn)).toEqual([lastGroup(twelve), NotDrawn.GroupLayer])
+    expect(result.list.instances.length).toBe(draw(eleven, 100, 100).list.instances.length)
   })
 
-  it('never reduces a copy-backed layer', () => {
-    // After two full layers and a 100 x 60 one, 16 000 bytes are left: another 100 x 60 group fits at 1/2.
-    const plain = draw(synthetic([HALF, ...FULL, ...FULL, ...layered(0, 0, 100, 60), ...layered(0, 0, 100, 60)]), 100, 100)
-    expect([plain.stats.reduced, plain.notDrawn.length]).toEqual([1, 0])
-    // After two full layers, 40 000 are left: a 100 x 60 knockout group's backdrop copy takes 24 000, and its layer,
-    // which the copy is read against, fits at full resolution or not at all.
-    const scene = synthetic([HALF, ...FULL, ...FULL, ...layered(0, 0, 100, 60, { knockout: true })])
+  it('never reduces a copy-backed layer, which may take all that is free', () => {
+    // After three full layers 40 000 bytes are free: a 100 x 60 group is over half of them and is drawn at 1/2.
+    const plain = draw(synthetic([HALF, ...FULL, ...FULL, ...FULL, ...layered(0, 0, 100, 60)]), 100, 100)
+    expect([Array.from(plain.list.layers.subarray(6)), plain.stats.reduced, plain.notDrawn.length]).toEqual([[50, 30], 1, 0])
+    // An isolated knockout group's layer is whole or nothing: the page-size one takes the 40 000.
+    const whole = draw(synthetic([HALF, ...FULL, ...FULL, ...FULL, ...layered(0, 0, 100, 100, { knockout: true, isolated: true })]),
+      100, 100)
+    expect([Array.from(whole.list.layers.subarray(6)), whole.stats.reduced, whole.notDrawn.length]).toEqual([[100, 100], 0, 0])
+    // A 100 x 60 knockout group that is not isolated takes a backdrop copy of 24 000 and a layer as large, which the
+    // copy is read against at full resolution: 48 000 do not fit.
+    const scene = synthetic([HALF, ...FULL, ...FULL, ...FULL, ...layered(0, 0, 100, 60, { knockout: true })])
     const refused = draw(scene, 100, 100)
     expect(Array.from(refused.notDrawn)).toEqual([lastGroup(scene), NotDrawn.GroupLayer])
     // The copy is not made for a layer that will not fit beside it.
-    expect([refused.stats.layers, refused.stats.copies]).toEqual([2, 0])
+    expect([refused.stats.layers, refused.stats.copies]).toEqual([3, 0])
   })
 
   it('draws nothing of a knockout element whose blend does not fit, its erase included', () => {
@@ -1496,7 +1565,8 @@ describe('runRegion under the job’s bound', () => {
   })
 
   it('records a soft mask that fits at no scale against every row it masks, which draw nothing', () => {
-    const full = [HALF, ...FULL, ...FULL, ...FULL, [OPS.setGState, [[['ca', 1]]]]] as [number, unknown][]
+    // Eleven page-size layers leave too little for a twelfth at 1/8.
+    const full = [HALF, ...Array.from({ length: 11 }, () => FULL).flat(), [OPS.setGState, [[['ca', 1]]]]] as [number, unknown][]
     const scene = synthetic([...full, ...softMask('Alpha', [fillRect(0, 0, 100, 100)]), fillRect(10, 10, 30, 30),
       fillRect(60, 60, 80, 80)])
     const { notDrawn, list } = draw(scene, 100, 100)

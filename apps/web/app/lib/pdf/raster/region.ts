@@ -261,15 +261,17 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     return layer
   }
   /**
-   * A layer over `box` ([x, y, w, h] in the current frame's px) at the largest scale that fits the job's bounds, or
-   * null at none. A copy-backed layer (`init`, a knockout group) is full resolution or nothing: a copy cannot scale.
+   * A layer over `box` ([x, y, w, h] in the current frame's px) at the largest scale at which it takes no more than
+   * half of the job's layer bytes still free, so the layers after it are drawn smaller rather than not at all; null
+   * at none. A copy-backed layer (`init`, a knockout group) is full resolution or nothing, since a copy cannot
+   * scale, and may take all that is free.
    */
   const enter = (box: Readonly<Box4>, init: boolean, knockout: Frame['knockout'], level: number, copyBacked: boolean):
     { layer: number; scale: number; w: number; h: number; map: Mat6 } | null => {
     for (const s of copyBacked ? [1] : LAYER_SCALES) {
       const w = Math.ceil(box[2] * s)
       const h = Math.ceil(box[3] * s)
-      if (w <= MAX_TEXTURE_SIDE && h <= MAX_TEXTURE_SIDE && stream.fits(4 * w * h, 2)) {
+      if (w <= MAX_TEXTURE_SIDE && h <= MAX_TEXTURE_SIDE && stream.fits((copyBacked ? 4 : 8) * w * h, 2)) {
         const map: Mat6 = [s, 0, 0, s, -box[0] * s, -box[1] * s]
         const layer = open(w, h, init ? [box[0], box[1]] : null, multiply(map, frames.at(-1)!.page), knockout, level, s)
         return { layer, scale: s, w, h, map }
@@ -645,7 +647,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         oy = Math.floor(tb[1]) - 1
         wy = Math.ceil(tb[3]) + 1 - oy
       }
-      if (wx > MAX_TEXTURE_SIDE || wy > MAX_TEXTURE_SIDE || !stream.fits(4 * wx * wy, 2)) {
+      // Half of the bytes still free at most, as `enter` keeps.
+      if (wx > MAX_TEXTURE_SIDE || wy > MAX_TEXTURE_SIDE || !stream.fits(8 * wx * wy, 2)) {
         continue
       }
       const uv = multiply([1 / wx, 0, 0, 1 / wy, -ox / wx, -oy / wy], pxToTexel)
@@ -736,10 +739,11 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
   /**
    * Rows [first, last) under `transform` (their space to the current frame's px), inside a Type 3 glyph when `use` is
    * set. `paintBase` maps the pattern space to frame px, `inheritRgb` is an uncoloured cell's colour (-1 for none),
-   * and `layered` is set inside a layer, whose content starts at ca 1, no blend and no mask (B 11714).
+   * and `layered` is set inside a layer, whose content starts at ca 1, no blend and no mask (B 11714). `plain` draws
+   * one leaf into the layer made for it, without its mask and blend, which that layer's composite carries.
    */
   const walk = (first: number, last: number, transform: Readonly<Mat6>, use: Use | null, cache: ClipCache,
-    paintBase: Readonly<Mat6>, inheritRgb: number, layered: boolean): void => {
+    paintBase: Readonly<Mat6>, inheritRgb: number, layered: boolean, plain = false): void => {
     const matrixOf = (id: number): Mat6 => multiply(transform, local(id))
     /** A row's stroke fields; inside a Type 3 glyph, the showing text's for each field its procedure left unset. */
     const strokeStyle = (s: number): StrokeParams => {
@@ -887,10 +891,59 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       box: Readonly<Box4>): void => {
       const inherit = inherits ? comps.inherit[c]! : 0
       // Inside a Type 3 glyph, a procedure that set no mask or blend runs under the showing text's (B 11458-11466).
-      const leafMask = comps.mask[c]! >= 0 ? comps.mask[c]! : inherits ? use!.mask : -1
-      const leafBlend = comps.blend[c] !== 0 ? comps.blend[c]! : inherits ? use!.blend : 0
+      const ownMask = comps.mask[c]! >= 0 ? comps.mask[c]! : inherits ? use!.mask : -1
+      const leafMask = plain || ownMask < 0 || hiddenMask(ownMask) ? -1 : ownMask
+      const leafBlend = plain ? 0 : comps.blend[c] !== 0 ? comps.blend[c]! : inherits ? use!.blend : 0
       const leafTransfer = comps.transfer[c]!
       if (k === Kind.Path && d0[leaf]! < 0) {
+        return
+      }
+      // pdf.js composites what one operator paints once: through the soft mask after both the fill and the stroke
+      // (compose, B 10702-10717, 10988-10994, 11417), and as one knockout element under its blend mode (B 10632-10700).
+      // A leaf that paints the same px twice is drawn into a layer of its own, which is then the one paint.
+      let twice = (f & Flag.Fill) !== 0 && (f & Flag.Stroke) !== 0
+      if (k === Kind.Text) {
+        twice &&= d1[leaf]! > 0 && scene.fonts[glyphs.font[d0[leaf]!]!]!.kind !== 'type3'
+      } else if (k === Kind.Shading) {
+        // An sh of circles that do not contain each other draws two gradients, unless a transfer makes it one raster.
+        const ir = d0[leaf]! < 0 ? null : scene.shadings[d0[leaf]!] as unknown[]
+        twice = ir !== null && leafTransfer < 0 && ir[0] === 'RadialAxial' && ir[1] === 'radial'
+          && areConic(ir[4] as [number, number], ir[6] as number, ir[5] as [number, number], ir[7] as number)
+      } else if (k !== Kind.Path) {
+        twice = false
+      }
+      if (twice && (leafMask >= 0 || (leafBlend !== 0 && frames.at(-1)!.knockout !== null))) {
+        const composite = compOf(leafMask, -1, false, leafBlend, transform, use, paintBase, inheritRgb)
+        if (composite === null) {
+          notDrawn.push(owner, NotDrawn.SoftMask)
+          return
+        }
+        const layerBox = frameBox(leaf, transform)
+        if (layerBox === null) {
+          return
+        }
+        const entered = enter(layerBox, false, null, 0, false)
+        if (entered === null) {
+          notDrawn.push(owner, NotDrawn.GroupLayer)
+          return
+        }
+        const inner = multiply(entered.map, transform)
+        const inUse = rebased(use, entered.map)
+        // The row is walked a second time, and counted once.
+        rows -= 1
+        walk(leaf, leaf + 1, inner, inUse, use === null && leaf < scene.treeEnd ? frames.at(-1)!.pageClips
+          : frameCache(inner, inUse), multiply(entered.map, paintBase), inheritRgb, !inherits, true)
+        leave()
+        const d = layerPaint(entered.layer, layerBox, entered.scale, entered.w, entered.h, 1)
+        shapes.clear()
+        const own = rasterise(rectPath(layerBox[0], layerBox[1], layerBox[0] + layerBox[2], layerBox[1] + layerBox[3]), 0, 13,
+          IDENTITY, false, shapes)
+        const added = own === null ? null
+          : builder.strips(own.store, own.start, own.end, 0, d.paint, composite.comp, stream.width, stream.height)
+        if (added !== null && !emit({ first: added.first, count: added.count, slot: d.slot, filter: d.filter,
+          mask: composite.mask, mode: leafBlend, box: added.box })) {
+          notDrawn.push(owner, NotDrawn.Blend)
+        }
         return
       }
       // A solid colour carries its transfer in itself; the mask, if any, is drawn here, before anything else.
@@ -1020,11 +1073,11 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         }
         // The style only matters to a stroke: a fill-only row has none.
         const params = strokeDrawn === null ? null : strokeStyle(style[leaf]!)
-        // pdf.js paints each glyph's fill, then its stroke, before the next glyph (B 11169-11199). A blended run is
-        // drawn as all its fills, then all its strokes, each one Draw (N11 in the docs). Its glyphs' coverage is made one
-        // shape first: a blend Draw writes every px of its instances, so two glyphs' instances sharing a tile would each
-        // write it, the later over the earlier's ink.
-        const blended = leafBlend !== 0
+        // pdf.js paints each glyph's fill, then its stroke, before the next glyph (B 11169-11199), and puts the run
+        // through its soft mask once (B 11417). A blended or masked run is drawn as all its fills, then all its
+        // strokes, each one Draw of its glyphs' coverage made one shape (N11 in the docs): glyph by glyph, a px two
+        // glyphs cover would be blended or masked twice.
+        const blended = leafBlend !== 0 || leafMask >= 0
         const split = blended && fillDrawn !== null && strokeDrawn !== null
         for (const pass of split ? ['fill', 'stroke'] : ['both']) {
           const fills = pass !== 'stroke' ? fillDrawn : null

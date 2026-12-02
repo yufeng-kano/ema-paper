@@ -47,8 +47,8 @@ export const COMP_TEXELS = 2
 export const TABLE_TEXELS = 64
 /** A mesh vertex: x and y as f32 bits in its layer's px, then rgba8 (r low, a 255). */
 export const MESH_WORDS = 3
-/** A job's layers hold at most LAYER_FACTOR times its target's bytes (docs/pdf-viewer.md § Stage 6). */
-export const LAYER_FACTOR = 3
+/** A job's layers hold at most LAYER_FACTOR times its target's bytes: three, and one for the layer a page with a blend mode is drawn into (docs/pdf-viewer.md § Stage 6). */
+export const LAYER_FACTOR = 4
 /** Render passes per job, at most: Frame commands. */
 export const MAX_PASSES = 256
 /** The smallest scale a layer is drawn at under the bound. */
