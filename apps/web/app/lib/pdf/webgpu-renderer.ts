@@ -12,7 +12,7 @@ import { createPipelines } from './gpu/pipelines'
 import { within } from './gpu/wait'
 import { deviceLine, eventLine } from './gpu-report'
 import type { PageRenderer, SurfaceOptions } from './page-view'
-import { OUTLINE_BYTES, packGlyphs } from './raster/glyphs'
+import { forgetsOutlines, packGlyphs } from './raster/glyphs'
 import { commandsError, isRasterReply, type RasterReply, type RasterRequest } from './raster/protocol'
 import { WebGpuSurface } from './webgpu-surface'
 
@@ -39,9 +39,9 @@ export interface SurfaceHost {
   post(request: RasterRequest): void
   /**
    * Posts the outlines of `ids` the worker does not hold yet, in one `glyphs` request with its buffers transferred.
-   * Called by a reading immediately before its `scene` post, in the same task.
+   * Called by reading `reading` immediately before its `scene` post, in the same task.
    */
-  postGlyphs(objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
+  postGlyphs(reading: number, objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
     { outlines: number; bytes: number; ms: number }
   /** Queues a region job, posted once the worker has answered the one before; `cancel` resolves `reply` to null at once. Rejects on 'failed'. */
   job(request: Omit<RegionRequest, 'type' | 'job'>): { reply: Promise<DrawnReply | null>; cancel(): void }
@@ -64,10 +64,14 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   readonly #pending = new Map<number, { resolve(reply: DrawnReply | null): void; reject(error: Error): void }>()
   /** Region jobs not yet posted, first in first out: the worker holds at most one job at a time. */
   readonly #queue: RegionRequest[] = []
-  /** The outline ids the worker holds: it keeps them until it is terminated, a device loss included (docs/pdf-viewer.md § Threads). */
-  readonly #sentGlyphs = new Set<string>()
-  /** The bytes of those outlines, against OUTLINE_BYTES. */
+  /**
+   * The outlines the worker holds, each with its bytes: it keeps them through a device loss, until it is terminated
+   * or `#forgetOutlines` empties both sides (docs/pdf-viewer.md § Threads).
+   */
+  readonly #sentGlyphs = new Map<string, number>()
   #sentGlyphBytes = 0
+  /** The outline ids each reading the worker holds uses, for `forgetsOutlines`. */
+  readonly #readingGlyphs = new Map<number, string[]>()
   /** `?pdfRenderer=webgpu`: the console report is printed and the hook installed. */
   readonly #developer: boolean
   /** The job the worker holds, until it answers, and the answer its timeout waits for. */
@@ -142,29 +146,31 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
   }
 
   post(request: RasterRequest): void {
+    if (request.type === 'drop') {
+      this.#readingGlyphs.delete(request.reading)
+    }
     this.#worker.postMessage(request)
   }
 
-  postGlyphs(objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
+  postGlyphs(reading: number, objs: { has(id: string): boolean; get(id: string): unknown }, ids: Iterable<string>):
     { outlines: number; bytes: number; ms: number } {
     const started = performance.now()
-    // Kept: the iterable is read twice when the bound is met.
     const wanted = [...ids]
     const outline = (id: string) => (objs.has(id) ? (objs.get(id) as { path?: ArrayLike<number> }).path ?? null : null)
     let request = packGlyphs(wanted, outline, this.#sentGlyphs)
-    // The reading's own outlines are posted whatever they weigh: it has no reading of its own to lose yet.
-    if (request !== null && this.#sentGlyphs.size > 0 && this.#sentGlyphBytes + request.paths.byteLength > OUTLINE_BYTES) {
+    if (request !== null && forgetsOutlines(this.#sentGlyphs, this.#sentGlyphBytes, request, [wanted, ...this.#readingGlyphs.values()])) {
       this.#forgetOutlines()
       request = packGlyphs(wanted, outline, this.#sentGlyphs)
     }
+    this.#readingGlyphs.set(reading, wanted)
     // Read before the post: the transfer detaches the buffer, and its byteLength becomes 0.
     const bytes = request?.paths.byteLength ?? 0
     if (request !== null) {
+      const { ids: posted, offsets } = request
+      const sizes = posted.map((_, k) => Float32Array.BYTES_PER_ELEMENT * (offsets[k + 1]! - offsets[k]!))
       this.#worker.postMessage(request, [request.offsets.buffer, request.paths.buffer])
       // Only once posted: a post that threw sent nothing, and the next reading must send these again.
-      for (const id of request.ids) {
-        this.#sentGlyphs.add(id)
-      }
+      posted.forEach((id, k) => this.#sentGlyphs.set(id, sizes[k]!))
       this.#sentGlyphBytes += bytes
     }
     return { outlines: request?.ids.length ?? 0, bytes, ms: performance.now() - started }
@@ -230,6 +236,7 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
     this.log(eventLine('outlines dropped', `${this.#sentGlyphs.size} outlines, ${Math.round(this.#sentGlyphBytes / 1_000_000)} MB`))
     this.#sentGlyphs.clear()
     this.#sentGlyphBytes = 0
+    this.#readingGlyphs.clear()
   }
 
   #watch(device: GPUDevice): void {
@@ -257,7 +264,7 @@ class Renderer implements WebGpuRenderer, SurfaceHost {
       surface.lose()
     }
     const started = performance.now()
-    const acquired = await acquireGpu()
+    const acquired = await acquireGpu(this.#developer)
     if ('reason' in acquired) {
       this.#fail(`${acquired.reason} after a loss`)
       return

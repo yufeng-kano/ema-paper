@@ -1,5 +1,6 @@
 import { classifyLoadError, type LoadErrorKind } from '~/lib/pdf/errors'
 import { acquireGpu } from '~/lib/pdf/gpu/device'
+import { OPEN_TIMEOUT_MS } from '~/lib/pdf/gpu/wait'
 import { openPdf, type PdfDocumentHandle, type PdfOpening, type PdfPageInfo, type PdfPasswordRequest } from '~/lib/pdf/pdfjs'
 import { notUsedLine, openOptions, readRendererSwitch } from '~/lib/pdf/renderer'
 import type { WebGpuRenderer } from '~/lib/pdf/webgpu-renderer'
@@ -60,9 +61,10 @@ export function usePdfDocument() {
     prompt.value = null
     failure.value = null
     // The renderer is chosen once per document, and the device comes before the file: the file opens with the
-    // WebGPU options only when there is a device to draw it with. A browser without WebGPU answers at once.
+    // WebGPU options only when there is a device to draw it with. A browser without WebGPU answers at once, and a
+    // GPU on the CPU is taken only under the switch.
     const requested = readRendererSwitch(window.location.search)
-    const acquired = requested === 'canvas' ? null : await acquireGpu()
+    const acquired = requested === 'canvas' ? null : await acquireGpu(requested === 'webgpu', OPEN_TIMEOUT_MS)
     const gpu = acquired && !('reason' in acquired) ? acquired : null
     if (mine !== generation) {
       gpu?.device.destroy()

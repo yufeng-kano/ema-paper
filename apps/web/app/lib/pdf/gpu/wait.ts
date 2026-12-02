@@ -6,6 +6,13 @@
 /** How long a step that waits on the GPU may take before it counts as lost. */
 export const STEP_TIMEOUT_MS = 8000
 
+/**
+ * How long a document's open waits for the adapter, and then for the device, before it opens as a Canvas 2D
+ * document: the file is not asked for until this is over (docs/pdf-viewer.md § Stage 7: the memory budget and the
+ * default).
+ */
+export const OPEN_TIMEOUT_MS = 2000
+
 /** What `within` rejects with when the time is up. */
 export class TimedOut extends Error {}
 

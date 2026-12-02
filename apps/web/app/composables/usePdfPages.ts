@@ -74,6 +74,8 @@ export function usePdfPages(options: PdfPagesOptions) {
   const sections = new Map<number, HTMLElement>()
   /** What each page's base canvas was last drawn for, to tell whether a draw makes a new one. */
   const drawnFor = new Map<number, string>()
+  /** What each page's image textures weighed when it was last read, kept while its layers come and go. */
+  const imageBytes = new Map<number, number>()
   const slowTimers = new Map<number, ReturnType<typeof setTimeout>>()
   let windowPages = new Set<number>()
   let pendingSizes: PageSizeChange[] = []
@@ -125,6 +127,7 @@ export function usePdfPages(options: PdfPagesOptions) {
     infos.clear()
     measuring.clear()
     drawnFor.clear()
+    imageBytes.clear()
     for (const timer of slowTimers.values()) {
       clearTimeout(timer)
     }
@@ -382,6 +385,7 @@ export function usePdfPages(options: PdfPagesOptions) {
         onNavigate: options.onNavigate,
         renderer,
         pane: () => options.paneSize.value,
+        imageBytes: imageBytes.get(index) ?? 0,
       })
       views.set(index, view)
     }
@@ -411,13 +415,13 @@ export function usePdfPages(options: PdfPagesOptions) {
       drawnFor.set(index, key)
       drawn.value = true
       stopSpinner(index)
-      if (outcome === 'drawn') {
-        // Again with what the pages hold now: a detail or sharp canvas and a reading's images are
-        // known only once they are there. This page goes too when it is the furthest.
-        for (const page of overBudget(index, view.bytes, options.layout.value ?? column, el)) {
-          views.get(page.index)?.release()
-          drawnFor.delete(page.index)
-        }
+      // Again with what the pages hold now: a detail or sharp canvas and a reading's images are
+      // known only once they are there, and a page that only read again holds its images again.
+      // This page goes too when it is the furthest.
+      imageBytes.set(index, view.imageBytes)
+      for (const page of overBudget(index, view.bytes, options.layout.value ?? column, el)) {
+        views.get(page.index)?.release()
+        drawnFor.delete(page.index)
       }
       if (failure?.retrying) {
         // A retry that worked moves focus from its button, which goes, to the page.

@@ -77,6 +77,9 @@ export class Canvas2DSurface implements PageSurface {
       * ((this.#base ? this.#base.width * this.#base.height : 0) + (this.#detail ? this.#detail.width * this.#detail.height : 0))
   }
 
+  /** pdf.js holds a page's images, and the budget counts none of pdf.js's memory. */
+  readonly imageBytes = 0
+
   /** The base; a detail canvas is a page in view's. */
   estimate(width: number, height: number, dpr: number): number {
     const { cap, maxDim } = this.#options.limits

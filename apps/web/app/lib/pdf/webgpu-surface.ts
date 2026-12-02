@@ -78,8 +78,8 @@ export class WebGpuSurface implements PageSurface {
    * shares the list, so `release` leaves the cleanup to that reading.
    */
   #inputPending = false
-  /** What the last reading's image textures weighed, kept past a release: the next reading uploads the same images. */
-  #imageBytes = 0
+  /** What the last reading's image textures weighed, or the viewer's figure for the page: the next reading uploads the same images. */
+  #imageBytes: number
   #painted = false
   #destroyed = false
 
@@ -89,6 +89,7 @@ export class WebGpuSurface implements PageSurface {
     this.#el = options.host
     this.#page = options.page
     this.#limits = options.limits
+    this.#imageBytes = options.imageBytes
     // Another renderer's base stays on screen until this surface's first base replaces it.
     if (options.base) {
       this.#base = options.base
@@ -100,17 +101,24 @@ export class WebGpuSurface implements PageSurface {
     return this.#painted
   }
 
-  /** The base's pixels, the sharp canvas's three surfaces and the image textures. */
+  /**
+   * The base's pixels, the sharp canvas's three surfaces and the image textures. A reading counts its images from
+   * its start when an earlier one weighed them, so pages that read again are over the budget before they upload.
+   */
   get bytes(): number {
     return (this.#base ? CANVAS_2D_BYTES_PER_PIXEL * this.#base.width * this.#base.height : 0)
       + (this.#sharp ? WEBGPU_CANVAS_BYTES_PER_PIXEL * this.#sharp.canvas.width * this.#sharp.canvas.height : 0)
-      + (this.#reading?.held ? this.#imageBytes : 0)
+      + (this.#reading ? this.#imageBytes : 0)
   }
 
-  /** The base and the images; a sharp canvas is a page in view's. */
+  get imageBytes(): number {
+    return this.#imageBytes
+  }
+
+  /** The base; a sharp canvas is a page in view's. */
   estimate(width: number, height: number, dpr: number): number {
     const backing = backingSize(width, height, dpr, basePixels(this.#limits), Math.min(this.#limits.maxDim, this.#host.gpu.maxDim))
-    return CANVAS_2D_BYTES_PER_PIXEL * backing.width * backing.height + this.#imageBytes
+    return CANVAS_2D_BYTES_PER_PIXEL * backing.width * backing.height
   }
 
   async draw(scale: number, dpr: number, view: DrawView): Promise<DrawOutcome> {
@@ -390,7 +398,7 @@ export class WebGpuSurface implements PageSurface {
       const id = this.#host.nextReading()
       const bytes = sceneBytes(scene)
       // In the same task as the scene and just before it, so the worker holds the scene's outlines when it reads it.
-      const outlines = this.#host.postGlyphs(this.#page.commonObjs, input.read.glyphBoxes.keys())
+      const outlines = this.#host.postGlyphs(id, this.#page.commonObjs, input.read.glyphBoxes.keys())
       const cloneStarted = performance.now()
       this.#host.post({ type: 'scene', reading: id, scene, ocVisible, inlineSizes })
       figures = {
