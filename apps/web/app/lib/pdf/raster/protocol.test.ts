@@ -203,6 +203,11 @@ describe('the command stream check', () => {
     expect(commandsError(streamList([...program(), [Op.Frame]]))).toMatch(/^the arrays are not whole/)
     expect(commandsError(streamList(program(), [8, 8, 4, 4, 2]))).toMatch(/^the arrays are not whole/)
     expect(commandsError(streamList(program(), [8, 8, 4, 4], 3 * MESH_WORDS + 1))).toMatch(/^the arrays are not whole/)
+    expect(commandsError({ ...streamList(program()), instances: new Uint32Array(3 * 6 + 1) })).toBe('the instances are not whole: 19 words')
+    // A data texture is whole rows, at least one: an empty or a short array would make a texture of no height.
+    expect(commandsError({ ...streamList(program()), alphas: new Uint8Array(0) })).toMatch(/^alphas holds 0 bytes/)
+    expect(commandsError({ ...streamList(program()), alphas: new Uint8Array(65_537) })).toMatch(/^alphas holds 65537 bytes/)
+    expect(commandsError({ ...streamList(program()), paints: new Uint32Array(4) })).toMatch(/^paints holds 16 bytes/)
   })
 
   it('2: refuses a layer side outside 1..MAX_TEXTURE_SIDE', () => {
@@ -234,15 +239,24 @@ describe('the command stream check', () => {
     expect(commandsError(changed((c) => { c[7]![3] = LAYER_SLOT + 2 }))).toMatch(/^command 7: Draw's slot \d+ names no layer/)
   })
 
-  it('8: refuses a mask or backdrop that names no layer', () => {
-    expect(commandsError(changed((c) => { c[7]![5] = LAYER_SLOT + 2 }))).toMatch(/^command 7: Draw's mask .* names no layer/)
-    expect(commandsError(changed((c) => { c[7]![7] = 7 }))).toMatch(/^command 7: Draw's mask .* backdrop 7 names no layer/)
+  it('8: refuses a mask that names no layer, a blend or restore without a backdrop layer, and a backdrop on any other mode', () => {
+    const refused = /^command 7: Draw of mode \d+ with mask \d+ and backdrop \d+/
+    expect(commandsError(changed((c) => { c[7]![5] = LAYER_SLOT + 2 }))).toMatch(refused)
+    expect(commandsError(changed((c) => { c[7]![7] = 7 }))).toMatch(refused)
+    for (const mode of [1, 15, Mode.Restore]) {
+      expect(commandsError(changed((c) => { c[7]![6] = mode }))).toBeNull()
+      expect(commandsError(changed((c) => { c[7]![6] = mode; c[7]![7] = NO_SLOT })), String(mode)).toMatch(refused)
+    }
+    for (const mode of [Mode.SourceOver, Mode.Erase]) {
+      expect(commandsError(changed((c) => { c[7]![6] = mode; c[7]![7] = NO_SLOT }))).toBeNull()
+      expect(commandsError(changed((c) => { c[7]![6] = mode })), String(mode)).toMatch(refused)
+    }
   })
 
   it('9: refuses a Draw that samples its own frame', () => {
     expect(commandsError(changed((c) => { c[4]![3] = L0 }))).toBe('command 4: Draw samples its own frame')
     expect(commandsError(changed((c) => { c[4]![5] = L0 }))).toBe('command 4: Draw samples its own frame')
-    expect(commandsError(changed((c) => { c[4]![7] = L0 }))).toBe('command 4: Draw samples its own frame')
+    expect(commandsError(changed((c) => { c[4]![6] = 3; c[4]![7] = L0 }))).toBe('command 4: Draw samples its own frame')
   })
 
   it('10: refuses a Copy between wrong frames or past a frame\'s edge', () => {

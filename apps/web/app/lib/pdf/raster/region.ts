@@ -345,12 +345,16 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
   /**
    * pdf.js #endKnockoutElement (B 10655-10700): the element's shape taken out of the knockout group's layer, the
    * group's backdrop put back under it when the group is not isolated, then the element drawn, all over the same
-   * instances. False when the element's own blend does not fit.
+   * instances. False when the element's own blend does not fit: nothing of it is drawn then, its erase included.
    */
   const endElement = (): boolean => {
     const frame = frames.at(-1)!
     const element = frame.element!
     frame.element = null
+    const blended = element.filter((d) => d.mode !== Mode.SourceOver)
+    if (blended.length > 0 && !stream.canBlend(blended.map((d) => d.box))) {
+      return false
+    }
     for (const d of element) {
       stream.draw(d.first, d.count, d.slot, d.filter, d.mask, Mode.Erase, NO_SLOT, d.box)
     }
@@ -359,11 +363,10 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         stream.draw(d.first, d.count, d.slot, d.filter, d.mask, Mode.Restore, frame.knockout!.backdrop, d.box)
       }
     }
-    let fits = true
     for (const d of element) {
-      fits = emit(d) && fits
+      emit(d)
     }
-    return fits
+    return true
   }
 
   /** Whether a SoftMask row is defined under hidden optional content: pdf.js's beginGroup returns there and `SMask` finds no mask (B 11610, 10333). */
@@ -792,7 +795,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       const init = !isolated && needsIsolation && groupMask >= 0
       let backdrop = NO_SLOT
       if (knockout && !isolated) {
-        if (!stream.fits(4 * box[2] * box[3], 2)) {
+        // The backdrop's copy and the group's layer, which is as large: both fit, or neither is made.
+        if (!stream.fits(8 * box[2] * box[3], 3)) {
           notDrawn.push(owner, NotDrawn.GroupLayer)
           return false
         }
@@ -1369,8 +1373,30 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     }
   }
 
+  // pdf.js draws a page whose resources name a blend mode on a transparent canvas and puts that over white at the end
+  // (W 34349; B 9958-9964, 10051-10056), so a blend over bare paper has no backdrop and is its source. A blend mode in
+  // an annotation alone does not count: hasBlendModes reads the page's resources.
+  let blends = false
+  for (let row = 0; row < scene.treeEnd && !blends;) {
+    if (kind[row] === Kind.Annotation) {
+      row = end[row]!
+      continue
+    }
+    blends = comps.blend[comp[row]!] !== 0
+    row += 1
+  }
+  // The first layer of the job, so it fits whole.
+  const paper = blends ? enter([0, 0, job.width, job.height], false, null, 0, false)! : null
   // A notDrawn entry from inside a Type 3 glyph is recorded once per glyph drawn, against the showing Text row.
-  walk(0, scene.treeEnd, job.transform, null, frames[0]!.pageClips, job.transform, -1, false)
+  walk(0, scene.treeEnd, job.transform, null, frames.at(-1)!.pageClips, job.transform, -1, false)
+  if (paper !== null) {
+    leave()
+    const d = layerPaint(paper.layer, [0, 0, job.width, job.height], 1, job.width, job.height, 1)
+    shapes.clear()
+    const own = rasterise(rectPath(0, 0, job.width, job.height), 0, 13, IDENTITY, false, shapes)!
+    const added = builder.strips(own.store, own.start, own.end, 0, d.paint, 0, job.width, job.height)!
+    stream.draw(added.first, added.count, d.slot, d.filter, NO_SLOT, Mode.SourceOver, NO_SLOT, added.box)
+  }
 
   const { commands, layers } = stream.finish()
   const list = builder.finish(commands, layers, job.width, job.height)

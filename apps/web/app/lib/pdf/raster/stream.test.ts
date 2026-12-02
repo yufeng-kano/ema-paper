@@ -126,8 +126,8 @@ describe('the command stream', () => {
     const { commands, layers } = stream.finish()
     expect(Array.from(layers)).toEqual([64, 28])
     expect(Array.from(commands.subarray(24, 32))).toEqual(copy(T, L(0), 56, 20, 8, 8, 56, 20))
-    const list: DrawList = { width: 64, height: 48, instances: new Uint32Array(3 * INSTANCE_WORDS), alphas: new Uint8Array(0),
-      paints: new Uint32Array(0), commands, layers, mesh: new Uint32Array(0) }
+    const list: DrawList = { width: 64, height: 48, instances: new Uint32Array(3 * INSTANCE_WORDS), alphas: new Uint8Array(65_536),
+      paints: new Uint32Array(16_384), commands, layers, mesh: new Uint32Array(0) }
     expect(commandsError(list)).toBeNull()
   })
 
@@ -171,6 +171,28 @@ describe('the command stream', () => {
     const { commands } = stream.finish()
     expect(commands.filter((_, i) => i % 8 === 0 && commands[i] === Op.Frame).length).toBe(MAX_PASSES)
     expect(commands.filter((_, i) => i % 8 === 1 && commands[i - 1] === Op.Draw && commands[i] === MAX_PASSES + 1).length).toBe(0)
+  })
+
+  it('answers for a knockout element’s blends before any is drawn: the backdrop over all their boxes, a flush each', () => {
+    const stream = new Stream(10, 10)
+    stream.copyOut(0, 0, 10, 10)
+    stream.copyOut(0, 0, 10, 10)
+    // 400 bytes are left: a backdrop over (0, 0)..(10, 10) fits, and 11 px tall is cut to the frame's 10.
+    expect(stream.canBlend([[0, 0, 4, 4], [6, 6, 10, 11]])).toBe(true)
+    stream.copyOut(0, 0, 1, 1)
+    expect(stream.canBlend([[0, 0, 4, 4], [6, 6, 10, 10]])).toBe(false)
+    expect(stream.canBlend([[0, 0, 4, 4], [6, 6, 9, 11]])).toBe(true)
+    // Asking changes nothing.
+    expect([stream.layers, stream.layerBytes]).toEqual([3, 804])
+    const passes = new Stream(64, 64)
+    for (let i = 0; i < MAX_PASSES - 3; i += 1) {
+      passes.draw(i, 1, NO_SLOT, 0, NO_SLOT, 0, NO_SLOT, [0, 0, 4, 4])
+      passes.copyOut(0, 0, 1, 1)
+    }
+    // The target owes one pass: two blends, a flush each, are the last two; a third is one too many.
+    expect(passes.passes).toBe(MAX_PASSES - 2)
+    expect(passes.canBlend([[0, 0, 4, 4], [0, 0, 4, 4]])).toBe(true)
+    expect(passes.canBlend([[0, 0, 4, 4], [0, 0, 4, 4], [0, 0, 4, 4]])).toBe(false)
   })
 
   it('joins source-over Draws, never blended or knockout ones, and never across instances or frames', () => {

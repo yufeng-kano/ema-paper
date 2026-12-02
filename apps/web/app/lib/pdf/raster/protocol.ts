@@ -229,6 +229,15 @@ export function commandsError(list: DrawList): string | null {
   if (commands.length % COMMAND_WORDS !== 0 || layers.length % 2 !== 0 || mesh.length % MESH_WORDS !== 0) {
     return `the arrays are not whole: ${commands.length} command words, ${layers.length} layer words, ${mesh.length} mesh words`
   }
+  // encodeFrame makes each data texture byteLength / DATA_ROW_BYTES rows high: a part row or none is no texture.
+  for (const [name, bytes] of [['alphas', list.alphas.byteLength], ['paints', list.paints.byteLength]] as const) {
+    if (bytes === 0 || bytes % DATA_ROW_BYTES !== 0 || bytes > MAX_DATA_ROWS * DATA_ROW_BYTES) {
+      return `${name} holds ${bytes} bytes, not 1..${MAX_DATA_ROWS} rows of ${DATA_ROW_BYTES}`
+    }
+  }
+  if (list.instances.length % INSTANCE_WORDS !== 0) {
+    return `the instances are not whole: ${list.instances.length} words`
+  }
   for (let k = 0; k < layers.length; k += 2) {
     if (!isSide(layers[k]) || !isSide(layers[k + 1])) {
       return `layer ${k / 2} is ${layers[k]}x${layers[k + 1]}, outside 1..${MAX_TEXTURE_SIDE}`
@@ -269,8 +278,11 @@ export function commandsError(list: DrawList): string | null {
       if (slot >= LAYER_SLOT && slot !== NO_SLOT && !isLayer(slot)) {
         return `command ${i}: Draw's slot ${slot} names no layer`
       }
-      if ((mask !== NO_SLOT && !isLayer(mask)) || (backdrop !== NO_SLOT && !isLayer(backdrop))) {
-        return `command ${i}: Draw's mask ${mask} or backdrop ${backdrop} names no layer`
+      // A blend or a restore reads its backdrop at each pixel it covers, so it has one; no other mode binds one.
+      // That the backdrop reaches those pixels is the worker's to keep: the coverage that decides them is not read here.
+      const reads = (mode >= 1 && mode < Mode.Erase) || mode === Mode.Restore
+      if ((mask !== NO_SLOT && !isLayer(mask)) || (reads ? !isLayer(backdrop) : backdrop !== NO_SLOT)) {
+        return `command ${i}: Draw of mode ${mode} with mask ${mask} and backdrop ${backdrop}`
       }
       // WebGPU forbids one texture as the pass's attachment and as a binding of the same pass.
       if (frame !== NO_SLOT && (slot === frame || mask === frame || backdrop === frame)) {

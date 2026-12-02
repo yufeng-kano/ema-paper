@@ -1209,16 +1209,34 @@ describe('runRegion compositing', () => {
     expect(list.paints[4 * (comp - 1)]! & Comp.AlphaMask).toBe(Comp.AlphaMask)
   })
 
+  it('draws a page that names a blend mode on clear paper put over white at the end, as pdf.js does', () => {
+    const colour = (hex: string): [number, unknown] => [OPS.setFillRGBColor, [hex]]
+    const screen: [number, unknown] = [OPS.setGState, [[['BM', 'screen']]]]
+    // An opaque square, then a Screen square half over it and half over bare paper.
+    const scene = synthetic([colour('#0000ff'), fillRect(10, 10, 50, 50), screen, colour('#ff0000'), fillRect(30, 10, 70, 50)])
+    const { list, stats } = draw(scene, 100, 100)
+    const pixels = composeList(list, [])
+    // Over the blue it screens to magenta; over bare paper it has no backdrop and stays red, where white would screen to white.
+    expect(rgb(pixels, 100, 40, 70)).toEqual([255, 0, 255])
+    expect(rgb(pixels, 100, 60, 70)).toEqual([255, 0, 0])
+    expect(rgb(pixels, 100, 80, 70)).toEqual(WHITE)
+    // The page's layer and its blend backdrop; a page with no blend mode has neither.
+    expect(stats.layers).toBe(2)
+    expect(draw(synthetic([colour('#0000ff'), fillRect(10, 10, 50, 50)]), 100, 100).stats.layers).toBe(0)
+  })
+
   it('draws a blended run in mode 2 as all its fills, then all its strokes, and a Normal one glyph by glyph', () => {
     const run = (blend: number) => render(built((b) => {
       textRow(b, b.font(fontRecord('outline', 'f')), [10, 26, 42, 58, 74].map((x) => ({ x, y: 60 })), [12, 0, 0, -12, 0, 0],
         { flags: Flag.Fill | Flag.Stroke, clip: -1, fill: b.solid(RED), stroke: b.solid(BLUE), style: strokeStyle(b, 0.1),
           comp: b.comp({ blend, fillAlpha: 1, strokeAlpha: 1, mask: -1, transfer: -1 }) })
     }))
-    /** How many runs of one payload the instances make. */
-    const runs = (instances: Uint32Array) => payloads(instances).filter((word, n, all) => n === 0 || word !== all[n - 1]).length
+    /** How many runs of one payload the solid instances make: a page with a blend has its layer's instances after them. */
+    const runs = (instances: Uint32Array) => payloads(instances).filter((_, n) => instances[INSTANCE_WORDS * n + 4] === 0)
+      .filter((word, n, all) => n === 0 || word !== all[n - 1]).length
     const blended = run(1)
-    expect(drawsIn(blended.list, NO_SLOT).map((command) => command[6])).toEqual([1, 1])
+    // In the page's layer.
+    expect(drawsIn(blended.list, LAYER_SLOT).map((command) => command[6])).toEqual([1, 1])
     expect(runs(blended.list.instances)).toBe(2)
     expect(runs(run(0).list.instances)).toBe(10)
   })
@@ -1362,7 +1380,25 @@ describe('runRegion under the job’s bound', () => {
     // After two full layers, 40 000 are left: a 100 x 60 knockout group's backdrop copy takes 24 000, and its layer,
     // which the copy is read against, fits at full resolution or not at all.
     const scene = synthetic([HALF, ...FULL, ...FULL, ...layered(0, 0, 100, 60, { knockout: true })])
-    expect(Array.from(draw(scene, 100, 100).notDrawn)).toEqual([lastGroup(scene), NotDrawn.GroupLayer])
+    const refused = draw(scene, 100, 100)
+    expect(Array.from(refused.notDrawn)).toEqual([lastGroup(scene), NotDrawn.GroupLayer])
+    // The copy is not made for a layer that will not fit beside it.
+    expect([refused.stats.layers, refused.stats.copies]).toEqual([2, 0])
+  })
+
+  it('draws nothing of a knockout element whose blend does not fit, its erase included', () => {
+    // 252 passes of chained blends in the page's layer, which owes a pass as the target does, then an isolated
+    // knockout group: its layer's pass, one more for the red element's blend, and none for the green one's.
+    const multiply: [number, unknown] = [OPS.setGState, [[['BM', 'multiply']]]]
+    const scene = synthetic([multiply, ...Array.from({ length: 252 }, () => fillRect(10, 10, 30, 30)),
+      [OPS.setGState, [[['BM', 'normal']]]],
+      ...group([fillRect(40, 40, 80, 80), multiply, fillRect(50, 50, 70, 70), fillRect(60, 60, 90, 90)], { knockout: true, isolated: true })])
+    const { list, notDrawn, stats } = draw(scene, 100, 100)
+    expect(commandsError(list)).toBeNull()
+    expect(stats.passes).toBe(MAX_PASSES)
+    expect(Array.from(notDrawn)).toEqual([scene.obj.kind.lastIndexOf(Kind.Path), NotDrawn.Blend])
+    // Layer 0 is the page's, layer 1 its backdrop, layer 2 the group: the blue and the red element, and no third erase.
+    expect(drawsIn(list, LAYER_SLOT + 2).map((command) => command[6])).toEqual([Mode.Erase, Mode.SourceOver, Mode.Erase, 1])
   })
 
   it('records a soft mask that fits at no scale against every row it masks, which draw nothing', () => {
@@ -1382,6 +1418,8 @@ describe('runRegion under the job’s bound', () => {
     expect(commandsError(blends.list)).toBeNull()
     const reasons = Array.from(blends.notDrawn).filter((_, n) => n % 2 === 1)
     expect(new Set(reasons)).toEqual(new Set([NotDrawn.Blend]))
-    expect(reasons.length + drawsIn(blends.list, NO_SLOT).length).toBe(300)
+    // The Draws are in the page's layer; the target takes that layer alone.
+    expect(reasons.length + drawsIn(blends.list, LAYER_SLOT).length).toBe(300)
+    expect(drawsIn(blends.list, NO_SLOT).map((command) => command[3])).toEqual([LAYER_SLOT])
   })
 })

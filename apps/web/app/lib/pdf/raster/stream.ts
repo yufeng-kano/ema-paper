@@ -177,6 +177,21 @@ export class Stream {
     return true
   }
 
+  /**
+   * Whether blended Draws over `boxes`, each after a flush, stay within the bounds. `blend` refuses one Draw at a time;
+   * this asks for a knockout element's Draws before any of them, or its erase, is in the stream.
+   */
+  canBlend(boxes: readonly Readonly<Box4>[]): boolean {
+    const current = this.#frames.at(-1)!
+    let width = current.backdropWidth
+    let height = current.backdropHeight
+    for (const box of boxes) {
+      width = Math.max(width, Math.min(box[2], current.width))
+      height = Math.max(height, Math.min(box[3], current.height))
+    }
+    return this.fits(4 * (width * height - current.backdropWidth * current.backdropHeight), boxes.length)
+  }
+
   /** Appends a Mesh to the current frame, which must be a layer. */
   mesh(first: number, count: number): void {
     const current = this.#frames.at(-1)!
