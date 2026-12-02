@@ -4,8 +4,8 @@
 
 All PDF work of the API and the worker goes through Poppler CLI tools in short-lived subprocesses:
 
-- `pdfinfo` — page count + page dimensions (points).
-- `pdftoppm -png -r <dpi>` — page rendering for vision calls, scaled so the long edge ≤ **2000 px** (large images destabilize VLM detection).
+- `pdfinfo -box` — page count + page dimensions (points).
+- `pdftoppm -png -cropbox -r <dpi>` — page rendering for vision calls, scaled so the long edge ≤ **2000 px** (large images destabilize VLM detection).
 - `pdftotext -enc UTF-8 <file> -` — only for the chat agent's PDFs, never for a parse:
   - a PDF attached to a chat message ([chat.md](./chat.md) § What a user message carries), kept to `CHAT_ATTACHMENT_TEXT_MAX_CHARS` characters;
   - a PDF that `read_url` fetches ([chat.md](./chat.md) § Tools), kept to `CHAT_TOOL_RESULT_MAX_CHARS` characters.
@@ -24,6 +24,25 @@ The rule binds the API and the worker, which import no PDF library. The tests bu
 The browser is the other side of the rule: the web app draws a PDF's pages itself, with libraries under permissive licences only ([pdf-viewer.md](./pdf-viewer.md)).
 
 Every subprocess gets a timeout (default 60 s/page) and runs against the job's temp directory only.
+
+### The page frame
+
+A PDF page has two boxes that matter here: the MediaBox, the sheet, and the CropBox, the part a viewer shows. Most files give one box for both. A cropped page, a slide exported with bleed or a scan with its margins cut away gives two.
+
+**The frame of a page is its CropBox, clipped to its MediaBox, turned by the page's rotation.** Everything that describes a page uses it:
+
+- `pdfinfo` sizes a page by that box. It prints the size before the rotation and the rotation on a line of its own, so a page turned by 90 or 270 degrees has its width and height exchanged: a page's `width_pt`/`height_pt` are the size of the page as shown. A rotation that is no multiple of 90 turns nothing, in Poppler and in pdf.js alike.
+- `pdftoppm` renders the MediaBox unless told otherwise, so every render passes `-cropbox`. It applies the rotation itself.
+- A figure's box is 0–1000 of the rendered image (§ Coordinate contract), so it is 0–1000 of the frame.
+- A CropBox that misses the MediaBox, on one axis or both, leaves nothing to show: `pdfinfo` gives that page a width or a height of 0. Its frame is then its MediaBox, which `pdfinfo -box` prints: the page is sized by it and rendered without `-cropbox`. pdf.js shows such a page by its MediaBox too.
+- The web viewer draws the same frame: pdf.js's page view is the CropBox clipped to the MediaBox, with the rotation applied ([pdf-viewer.md](./pdf-viewer.md)). A figure's box therefore lands on the same place of the page in the viewer as in the render.
+
+The frame is part of the pipeline, and `PIPELINE_VERSION` 11 is the first with it:
+
+- Up to version 10 a page was rendered by its MediaBox while its DPI and `width_pt`/`height_pt` came from the CropBox, unrotated. On a page whose boxes differ, the render showed the sheet, its long edge could pass 2000 px, and the figure boxes are 0–1000 of the MediaBox.
+- A job queued under an earlier version renders as that version did (`CROP_BOX_SINCE_PIPELINE`), so a page an earlier attempt finished gets its crops from the render its boxes were written on. Its `width_pt`/`height_pt` are the frame's all the same.
+- A result with `pipeline_version` below 11 is unchanged where the two boxes are one. Where they differ, its figure boxes stay MediaBox-relative until the document is parsed again.
+- The chat agent's page view ([chat.md](./chat.md) § Tools) always renders the frame: it shows the page and reads no stored box.
 
 ## Vision-only conversion
 

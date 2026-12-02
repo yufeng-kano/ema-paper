@@ -10,11 +10,16 @@ from __future__ import annotations
 
 # Part of the dedup cache key; bumped whenever results for the same input would change
 # (docs/jobs.md; docs/parsing.md says what moved each version).
-PIPELINE_VERSION = 10
+PIPELINE_VERSION = 11
 
 # A job queued under an earlier version runs without the figure check: its result answers
 # a dedup key that promised none (docs/parsing.md § Figure check).
 FIGURE_CHECK_SINCE_PIPELINE = 10
+
+# A job queued under an earlier version renders a page's MediaBox, as that version did:
+# the boxes of a page it already finished were written on that render
+# (docs/parsing.md § The page frame).
+CROP_BOX_SINCE_PIPELINE = 11
 
 # What the template substitutes per page (upstream/client.py): the chips the Agent page's
 # prompt dialog inserts (docs/web.md).

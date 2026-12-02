@@ -40,6 +40,7 @@ from sightread.main import create_app
 from sightread.mcp import mcp_session_manager
 from sightread.workspace.layout import user_root
 from tests.fixtures.documents import (
+    build_boxed_pdf,
     build_corrupt_pdf,
     build_image,
     build_pdf,
@@ -277,6 +278,16 @@ def documents(tmp_path_factory) -> dict[str, Path]:
         "scanned_pdf": build_pdf(directory / "scanned.pdf", scanned_page),
         "mixed_pdf": build_pdf(
             directory / "mixed.pdf", text_layer_page, scanned_page, two_column_page
+        ),
+        # A CropBox inside the sheet, the same turned a quarter, a whole sheet turned, and
+        # a CropBox that misses its sheet: altogether, then on one axis only.
+        "framed_pdf": build_boxed_pdf(
+            directory / "framed.pdf",
+            ("100 100 300 400", 0),
+            ("100 100 300 400", 90),
+            (None, 270),
+            ("700 900 800 1000", 0),
+            ("700 100 800 400", 0),
         ),
         "corrupt_pdf": build_corrupt_pdf(directory / "corrupt.pdf"),
         "jpg": build_image(directory / "tiny.jpg", "JPEG"),

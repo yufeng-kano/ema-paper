@@ -68,6 +68,35 @@ def build_pdf(path: Path, *pages: Callable[[canvas.Canvas], None]) -> Path:
     return path
 
 
+def build_boxed_pdf(path: Path, *pages: tuple[str | None, int]) -> Path:
+    """Letter sheets written by hand, one for each CropBox and rotation given: boxes
+    reportlab does not write, a CropBox off its sheet and a turn of 45 among them."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""]
+    kids = []
+    for crop, rotation in pages:
+        content = "0.9 0.2 0.2 rg 0 0 612 792 re f 0 0 1 rg 100 100 200 300 re f"
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
+        crop_box = f" /CropBox [{crop}]" if crop else ""
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_box}"
+            f" /Rotate {rotation} /Contents {len(objects)} 0 R >>"
+        )
+        kids.append(f"{len(objects)} 0 R")
+    objects[1] = f"<< /Type /Pages /Count {len(kids)} /Kids [{' '.join(kids)}] >>"
+    data = b"%PDF-1.7\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(data))
+        data += f"{number} 0 obj\n{body}\nendobj\n".encode()
+    table = "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
+    data += (
+        f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}"
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(data)}\n%%EOF\n"
+    ).encode()
+    path.write_bytes(data)
+    return path
+
+
 def build_corrupt_pdf(path: Path) -> Path:
     path.write_bytes(b"%PDF-1.7\n" + bytes(range(256)) * 4)
     return path

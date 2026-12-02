@@ -43,7 +43,7 @@
 - `TEST_DATABASE_URL` is not a `Settings` field; it is read once, at import, before that fixture runs.
 - What several test modules share lives in `tests/conftest.py` and the plain helper modules beside it (`helpers.py`, `factories.py` and one `*_helpers.py` per area); no test module imports from another.
 - `tests/__init__.py` registers the helper modules for pytest's assertion rewriting, so a failing assert in one shows its values as a test module's does.
-- Fixture documents in `tests/fixtures/`: a small text-layer PDF, a scanned-style PDF (rendered-only), a multi-page mix, one corrupt file, tiny jpg/png/webp/heic images. Generate or vendor tiny files — keep fixtures under a few hundred KB each.
+- Fixture documents in `tests/fixtures/`: a small text-layer PDF, a scanned-style PDF (rendered-only), a multi-page mix, one whose pages have a CropBox and a rotation, one corrupt file, tiny jpg/png/webp/heic images. Generate or vendor tiny files — keep fixtures under a few hundred KB each.
 - The fixture PDFs are built with `reportlab`, a dev dependency (BSD). The application imports no PDF library ([parsing.md](./parsing.md) § PDF engine: Poppler via subprocess — this is a hard rule).
 - Poppler is a real dependency of the test environment. Subprocess wrappers are tested against real fixtures, not mocked.
 - The reference environment is a Linux container: `ghcr.io/astral-sh/uv:python3.12-bookworm` with `poppler-utils` and `git` installed. Linux because the suite needs `os.O_PATH` and `/proc/self/fd`. Every run is bounded by `timeout`.

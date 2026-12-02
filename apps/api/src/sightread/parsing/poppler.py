@@ -29,7 +29,13 @@ MAX_RENDER_DPI = 300
 PAGE_SIZE_LIST_LIMIT = 100_000
 
 _PAGES_RE = re.compile(r"^Pages:\s+(\d+)$", re.MULTILINE)
-_PAGE_SIZE_RE = re.compile(r"^Page\s+(\d+) size:\s+([\d.]+) x ([\d.]+) pts", re.MULTILINE)
+# pdfinfo prints a size with `%g`, so a sliver of a box comes as `1e-05`.
+_PAGE_SIZE_RE = re.compile(r"^Page\s+(\d+) size:\s+([\d.e+-]+) x ([\d.e+-]+) pts", re.MULTILINE)
+_PAGE_ROTATION_RE = re.compile(r"^Page\s+(\d+) rot:\s+(\d+)", re.MULTILINE)
+_MEDIA_BOX_RE = re.compile(
+    r"^Page\s+(\d+) MediaBox:\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)$",
+    re.MULTILINE,
+)
 
 
 class PopplerError(Exception):
@@ -42,8 +48,13 @@ class PopplerTimeout(PopplerError):
 
 @dataclass(frozen=True)
 class PageSize:
+    """A page as a viewer shows it: its CropBox, turned by its rotation. `crop_box` is
+    false for a page whose CropBox misses its sheet, which is its MediaBox instead
+    (docs/parsing.md § The page frame)."""
+
     width_pt: float
     height_pt: float
+    crop_box: bool = True
 
 
 @dataclass(frozen=True)
@@ -109,7 +120,7 @@ async def pdf_info(
 ) -> PdfInfo:
     """Page count and per-page dimensions. Raises `PopplerError` for unreadable files."""
     stdout = await _run(
-        [PDFINFO, "-f", "1", "-l", str(PAGE_SIZE_LIST_LIMIT), str(pdf_path)],
+        [PDFINFO, "-box", "-f", "1", "-l", str(PAGE_SIZE_LIST_LIMIT), str(pdf_path)],
         cwd=cwd,
         timeout=timeout,
         pass_fds=pass_fds,
@@ -121,10 +132,23 @@ async def pdf_info(
         raise PopplerError("pdfinfo reported no page count")
     page_count = int(pages_match.group(1))
 
-    sizes = [
-        PageSize(width_pt=float(width), height_pt=float(height))
-        for _, width, height in _PAGE_SIZE_RE.findall(text)
-    ]
+    # pdfinfo prints the CropBox's size before the rotation, and the rotation on a line of
+    # its own. Only a quarter turn exchanges the sides: Poppler and pdf.js turn a page by
+    # nothing else.
+    sideways = {page for page, turn in _PAGE_ROTATION_RE.findall(text) if turn in ("90", "270")}
+    sheets = {
+        page: (abs(float(x1) - float(x0)), abs(float(y1) - float(y0)))
+        for page, x0, y0, x1, y1 in _MEDIA_BOX_RE.findall(text)
+    }
+    sizes = []
+    for page, width, height in _PAGE_SIZE_RE.findall(text):
+        frame = (float(width), float(height))
+        crop_box = min(frame) > 0
+        if not crop_box:
+            frame = sheets.get(page, frame)
+        if page in sideways:
+            frame = frame[::-1]
+        sizes.append(PageSize(width_pt=frame[0], height_pt=frame[1], crop_box=crop_box))
     if not sizes:
         raise PopplerError("pdfinfo reported no page dimensions")
     return PdfInfo(page_count=page_count, page_sizes=tuple(sizes))
@@ -145,16 +169,20 @@ async def render_page(
     size: PageSize,
     *,
     cwd: Path,
+    crop_box: bool = True,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
     pass_fds: tuple[int, ...] = (),
 ) -> Path:
-    """Render one page to PNG inside `cwd` and return the file path."""
+    """Render one page to PNG inside `cwd` and return the file path. The render is the box
+    `size` measures; `crop_box=False` renders the MediaBox whatever that box is, for a job
+    queued before the two were one (docs/parsing.md § The page frame)."""
     target = cwd / f"page-{page_no}"
     await _run(
         [
             PDFTOPPM,
             "-q",
             "-png",
+            *(["-cropbox"] if crop_box and size.crop_box else []),
             "-r",
             str(render_dpi(size)),
             "-f",
