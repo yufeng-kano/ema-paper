@@ -1070,6 +1070,24 @@ describe('runRegion Type 3 glyphs', () => {
     expect(page.at(80, 60)).toEqual(WHITE)
   })
 
+  it('draws a soft mask set inside a procedure once for each glyph, where that glyph is', () => {
+    // The mask keeps glyph x 100-450: page x 23-33.5 of the first glyph and 53-63.5 of the second.
+    const page = render(type3Page((b) => show(b, ['m', 'm']), {
+      m: (b) => {
+        const mask = b.open(Kind.SoftMask, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), d0: 0, d1: 0 })
+        rectRow(b, [100, 100, 450, 800])
+        b.close(mask)
+        rectRow(b, [100, 100, 800, 800], { fill: b.solid(GREEN),
+          comp: b.comp({ blend: 0, fillAlpha: 1, strokeAlpha: 1, mask, transfer: -1 }) })
+      },
+    }))
+    expect([page.notDrawn.length, page.stats.layers]).toEqual([0, 2])
+    for (const x of [28, 58]) {
+      expect(page.at(x, 46), `x ${x}`).toEqual([0, 255, 0])
+      expect(page.at(x + 12, 46), `x ${x + 12}`).toEqual(WHITE)
+    }
+  })
+
   it('fills a procedure’s unclipped sh, whose box is the whole plane, to the clip its text is shown under', () => {
     // The plane through the glyph's matrix is NaN on each axis (infinity times its zero shear): the frame's edges.
     const page = render(type3Page((b) => show(b, ['h'], { clip: rectClip(b, -1, [10, 10, 50, 50]) }), {

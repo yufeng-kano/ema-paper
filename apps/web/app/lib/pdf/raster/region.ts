@@ -101,7 +101,7 @@ interface Frame {
   /** pdf.js #knockoutGroupLevel (build/pdf.mjs 11667-11672), carried per frame. */
   knockoutLevel: number
   /** SoftMask row -> its mask in this frame; null when it fits at no scale, so the rows it masks draw nothing. */
-  masks: Map<number, MaskRecord | null>
+  masks: Map<string, MaskRecord | null>
   /** `${mask}|${transfer}|${grayPaint}|${mode}` -> its comp pair. */
   comps: Map<string, CompRef>
   /** The Draws of the knockout element being drawn, or null outside one. */
@@ -393,7 +393,10 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
   const maskOf = (m: number, transform: Readonly<Mat6>, use: Use | null, paintBase: Readonly<Mat6>,
     inheritRgb: number): MaskRecord | null => {
     const frame = frames.at(-1)!
-    const known = frame.masks.get(m)
+    // A mask of the page tree is drawn once per frame. One set in a Type 3 procedure or a tiling cell is drawn under
+    // each glyph's or period's own transform, so its layer serves only the rows under that transform.
+    const id = m < scene.treeEnd ? `${m}` : `${m}|${transform.join()}`
+    const known = frame.masks.get(id)
     if (known !== undefined) {
       return known
     }
@@ -422,7 +425,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         record = { ...shared, layer: LAYER_SLOT + entered.layer, x0: box[0], y0: box[1], scale: entered.scale }
       }
     }
-    frame.masks.set(m, record)
+    frame.masks.set(id, record)
     return record
   }
   /**
@@ -435,7 +438,9 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     if (m < 0 && transfer < 0 && !grayPaint && mode === 0) {
       return NO_COMP
     }
-    const key = `${m}|${transfer}|${grayPaint}|${mode}`
+    // A page-tree mask used from inside a Type 3 glyph is in page space, as it was set there.
+    const page = m < scene.treeEnd
+    const key = `${m}|${transfer}|${grayPaint}|${mode}|${page ? '' : transform.join()}`
     const frame = frames.at(-1)!
     const known = frame.comps.get(key)
     if (known !== undefined) {
@@ -443,8 +448,6 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     }
     let record: MaskRecord | null = null
     if (m >= 0) {
-      // A page-tree mask used from inside a Type 3 glyph is in page space, as it was set there.
-      const page = m < scene.treeEnd
       record = maskOf(m, page ? frame.page : transform, page ? null : use, page ? frame.page : paintBase, inheritRgb)
       if (record === null) {
         return null

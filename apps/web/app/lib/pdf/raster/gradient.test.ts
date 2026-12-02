@@ -73,6 +73,8 @@ describe('gradient parameters', () => {
   it('is null where Canvas 2D paints nothing: equal points, equal circles, a singular matrix', () => {
     expect(gradientParams('axial', [3, 4], [3, 4], 0, 0, DEVICE)).toBeNull()
     expect(gradientParams('radial', [3, 4], [3, 4], 5, 5, DEVICE)).toBeNull()
+    // Centres a rounding apart with equal radii: no division by the zero difference of the radii.
+    expect(gradientParams('radial', [3, 4], [3 + 1e-9, 4], 5, 5, DEVICE)).toBeNull()
     expect(gradientParams('axial', [0, 0], [1, 0], 0, 0, [1, 2, 2, 4, 0, 0])).toBeNull()
     expect(gradientParams('radial', [0, 0], [1, 0], 1, 2, [1, 2, 2, 4, 0, 0])).toBeNull()
   })

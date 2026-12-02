@@ -54,7 +54,10 @@ export function gradientParams(type: 'axial' | 'radial', p0: readonly [number, n
   let scale = 1
   let bias = 0
   if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) <= NEARLY_ZERO) {
-    // Concentric (encode.rs 136-143).
+    // Concentric (encode.rs 136-143). Circles equal within the tolerance paint nothing, as equal ones do.
+    if (Math.abs(dRadius) <= NEARLY_ZERO) {
+      return null
+    }
     const outer = Math.max(r0, r1)
     base = multiply([1 / outer, 0, 0, 1 / outer, 0, 0], [1, 0, 0, 1, -p1[0], -p1[1]])
     kind = RadialKind.WellBehaved
