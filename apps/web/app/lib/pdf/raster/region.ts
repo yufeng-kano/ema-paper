@@ -75,6 +75,9 @@ interface Use {
   blend: number
   /** The space of `row`'s clip nodes (page space, or a tiling cell's) to the current frame's px; re-based at each layer entered. */
   clipBase: Mat6
+  /** The pattern space of `fill` and of `stroke` to the current frame's px, re-based likewise. */
+  fillBase: Mat6
+  strokeBase: Mat6
 }
 
 /** A soft mask drawn into one frame: its layer (or NO_SLOT when its box misses the frame) and what its comps read. */
@@ -312,7 +315,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
   }
   /** `use` inside a layer entered through `map`. */
   const rebased = (use: Use | null, map: Readonly<Mat6>): Use | null =>
-    use === null ? null : { ...use, clipBase: multiply(map, use.clipBase) }
+    use === null ? null : { ...use, clipBase: multiply(map, use.clipBase), fillBase: multiply(map, use.fillBase),
+      strokeBase: multiply(map, use.strokeBase) }
   /** pdf.js TransferMapsFallback.applyToColor (B 9844-9852): a solid colour mapped before it is premultiplied. */
   const mapRgb = (rgb: number, transfer: number): number => {
     if (transfer < 0) {
@@ -1002,13 +1006,16 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
       // Inside a Type 3 glyph, a paint its procedure did not set (-1) and an alpha it left alone are the showing text's.
       const fillPaint = fill[leaf]! >= 0 ? fill[leaf]! : use?.fill ?? -1
       const strokePaint = stroke[leaf]! >= 0 ? stroke[leaf]! : use?.stroke ?? -1
+      // The showing text's paint keeps the base it was set against; one the procedure set has the walk's.
+      const fillBase = fill[leaf]! >= 0 || use === null ? paintBase : use.fillBase
+      const strokeBase = stroke[leaf]! >= 0 || use === null ? paintBase : use.strokeBase
       const fillAlpha = (use !== null && (inherit & CompInherit.FillAlpha) !== 0 ? use.fillAlpha : comps.fillAlpha[c]!) * groupAlpha
       const strokeAlpha = (use !== null && (inherit & CompInherit.StrokeAlpha) !== 0 ? use.strokeAlpha : comps.strokeAlpha[c]!)
         * groupAlpha
       const user = matrixOf(xform[leaf]!)
       const rect = paintedRect(box)
-      const paintFor = (paint: number, alpha: number): Drawn[] | null =>
-        paintOf(paint, alpha, rect, user, paintBase, inheritRgb, leafTransfer, owner)
+      const paintFor = (paint: number, alpha: number, base: Readonly<Mat6>): Drawn[] | null =>
+        paintOf(paint, alpha, rect, user, base, inheritRgb, leafTransfer, owner)
 
       if (k === Kind.Shading) {
         // pdf.js shadingFill (B 11549-11575): the whole frame under the clip, in the op's user space, at the fill alpha.
@@ -1041,13 +1048,13 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
           }
           drawType3(leaf, transform, { row: owner, fill: fillPaint, stroke: strokePaint, fillAlpha, strokeAlpha,
             ...strokeStyle(style[leaf]!), depth: (use?.depth ?? 0) + 1, mask: leafMask, blend: leafBlend,
-            clipBase: use?.clipBase ?? transform }, cache, base, inheritRgb)
+            clipBase: use?.clipBase ?? transform, fillBase, strokeBase }, cache, base, inheritRgb)
           return
         }
         // `failed` rows carry Flag.NotDrawn and never get here.
-        const fillDrawn = (f & Flag.Fill) !== 0 ? paintFor(fillPaint, fillAlpha) : null
+        const fillDrawn = (f & Flag.Fill) !== 0 ? paintFor(fillPaint, fillAlpha, fillBase) : null
         // pdf.js strokes text with the fill alpha (B 10319-10326, 10898-10923).
-        const strokeDrawn = (f & Flag.Stroke) !== 0 ? paintFor(strokePaint, fillAlpha) : null
+        const strokeDrawn = (f & Flag.Stroke) !== 0 ? paintFor(strokePaint, fillAlpha, strokeBase) : null
         if (fillDrawn === null && strokeDrawn === null) {
           return
         }
@@ -1204,12 +1211,12 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         const m = user
         const start = d0[leaf]!
         const stop = start + d1[leaf]!
-        const fillDrawn = (f & Flag.Fill) !== 0 ? paintFor(fillPaint, fillAlpha) : null
+        const fillDrawn = (f & Flag.Fill) !== 0 ? paintFor(fillPaint, fillAlpha, fillBase) : null
         if (fillDrawn !== null) {
           shapes.clear()
           drawAll(rasterise(pathData, start, stop, m, (f & Flag.EvenOdd) !== 0, shapes), fillDrawn)
         }
-        const strokeDrawn = (f & Flag.Stroke) !== 0 ? paintFor(strokePaint, strokeAlpha) : null
+        const strokeDrawn = (f & Flag.Stroke) !== 0 ? paintFor(strokePaint, strokeAlpha, strokeBase) : null
         if (strokeDrawn !== null) {
           const params = strokeStyle(style[leaf]!)
           const lineWidth = params.width
@@ -1345,7 +1352,7 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         // A pattern is set on that canvas in its own px (B 10249), so it moves with the canvas by the rounding.
         const patterned = fillPaint >= 0 && (paints.kind[fillPaint] === PaintKind.Shading || paints.kind[fillPaint] === PaintKind.Tiling)
         const drawn = paintOf(fillPaint, fillAlpha, paintedRect(box), user,
-          patterned ? multiply([1, 0, 0, 1, offsetX - minX, offsetY - minY], paintBase) : paintBase, inheritRgb, leafTransfer, owner)
+          patterned ? multiply([1, 0, 0, 1, offsetX - minX, offsetY - minY], fillBase) : fillBase, inheritRgb, leafTransfer, owner)
         if (drawn === null || drawn.length === 0) {
           return
         }

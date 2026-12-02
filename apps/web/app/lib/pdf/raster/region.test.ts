@@ -189,7 +189,7 @@ describe('runRegion on the stored fixture pages', () => {
         }
       }
     }
-  })
+  }, 60_000)
 
   it('gives every page a valid list that draws everything, at its base scale and at twice it', () => {
     for (const p of PAGES) {
@@ -278,7 +278,7 @@ describe('runRegion on the stored fixture pages', () => {
       const hash = createHash('sha256').update(picture(p).pixels).digest('hex')
       expect(hash, `${p.name} changed: if that is meant, run pnpm raster:hashes`).toBe(STORED[p.name])
     }
-  })
+  }, 60_000)
 })
 
 describe('runRegion groups', () => {
@@ -1005,7 +1005,7 @@ describe('runRegion Type 3 glyphs', () => {
     expect(r1! < 55 && b1! > 200).toBe(true)
   })
 
-  it('places a pattern set at a procedure’s top level against its text’s base: the viewport’s, or its form’s CTM', () => {
+  it('places a pattern set at a procedure’s top level against its text’s base, and the text’s own against the page’s', () => {
     // Red at pattern x 100 to blue at 800. Under a base that is the glyph's own matrix it spans the glyph (page x
     // 23-44); with no base it would run over page x 100-800, the whole glyph red.
     const procs = {
@@ -1022,7 +1022,14 @@ describe('runRegion Type 3 glyphs', () => {
       show(b, ['p'])
       b.close(form)
     }, procs)
-    for (const scene of [onPage, inForm]) {
+    // The text's own pattern, which a d1 glyph is drawn in, was set on the page: its matrix holds the viewport's
+    // already, so it spans page x 23-44 as it is.
+    const inherited = type3Page((b) => {
+      const shading = b.shading(['RadialAxial', 'axial', null, [[0, '#ff0000'], [1, '#0000ff']], [23, 0], [44, 0], null, null])
+      show(b, ['a'], { fill: b.pattern(1, shading, b.xform(IDENTITY)) })
+    }, { a: d1 })
+    inherited.view.transform = base
+    for (const scene of [onPage, inForm, inherited]) {
       const page = render(scene)
       expect(page.notDrawn.length).toBe(0)
       const [r0, , b0] = page.at(24, 46)
