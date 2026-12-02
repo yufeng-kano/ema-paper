@@ -494,10 +494,15 @@ fn fs_over(in: VertexOutput) -> @location(0) vec4<f32> {
     return s.coverage * s.color;
 }
 
-// No blend state: the backdrop copy under this pixel, blended, mixed by coverage (Vello blend.wesl 117-130).
+// No blend state: the backdrop copy under this pixel, blended, mixed by coverage (Vello blend.wesl 117-130). A pixel
+// the shape does not cover is left as the pass has it: the copy was taken before the pass, and another blend of the
+// same pass may have drawn there.
 @fragment
 fn fs_blend(in: VertexOutput) -> @location(0) vec4<f32> {
     let s = source(in);
+    if s.coverage == 0.0 {
+        discard;
+    }
     let b = textureLoad(backdrop_texture, vec2<i32>(floor(in.position.xy)), 0);
     return mix(b, blend_over(b, s.color, s.mode), s.coverage);
 }

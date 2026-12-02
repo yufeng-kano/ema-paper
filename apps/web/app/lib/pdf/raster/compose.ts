@@ -25,6 +25,13 @@ export interface Texture { width: number; height: number; data: Uint8Array | Uin
 /** Rec. 709, as pdf.js's gray group (build/pdf.mjs 11850-11857). */
 const LUMA_709 = [0.2126, 0.7152, 0.0722] as const
 
+/** WGSL `round`: a tie goes to the even neighbour, where Math.round takes it up. */
+function roundEven(v: number): number {
+  const floor = Math.floor(v)
+  const rest = v - floor
+  return rest > 0.5 || (rest === 0.5 && floor % 2 !== 0) ? floor + 1 : floor
+}
+
 /** A texel at (x, y), wrapped for the repeat address mode, else clamped to the edge. */
 function fetch(t: Texture, x: number, y: number, channel: number, repeat: boolean): number {
   const tx = repeat ? ((x % t.width) + t.width) % t.width : Math.min(Math.max(x, 0), t.width - 1)
@@ -348,7 +355,7 @@ export function composeList(list: DrawList, textures: readonly (Texture[] | null
             if (transferTable !== 0 && color[3]! > 0) {
               const a = color[3]!
               for (let k = 0; k < 3; k += 1) {
-                const index = Math.round(Math.min(Math.max(color[k]! / a, 0), 1) * 255)
+                const index = roundEven(Math.min(Math.max(color[k]! / a, 0), 1) * 255)
                 color[k] = (((paints[4 * (transferTable - 1) + index]! >>> (8 * k)) & 0xff) / 255) * a
               }
             }
@@ -368,10 +375,10 @@ export function composeList(list: DrawList, textures: readonly (Texture[] | null
                 if ((kind & Comp.LuminosityMask) !== 0) {
                   // pdf.js build/pdf.mjs 10474-10480: the 8-bit composite over BC, then (0.3 r + 0.59 g + 0.11 b + 0.5) | 0.
                   const bc = paints[c + 1]!
-                  const c8 = [0, 1, 2].map((k) => Math.round(255 * (m[k]! + (1 - m[3]!) * (((bc >>> (8 * k)) & 0xff) / 255))))
+                  const c8 = [0, 1, 2].map((k) => roundEven(255 * (m[k]! + (1 - m[3]!) * (((bc >>> (8 * k)) & 0xff) / 255))))
                   value = Math.floor(0.3 * c8[0]! + 0.59 * c8[1]! + 0.11 * c8[2]! + 0.5)
                 } else {
-                  value = Math.round(255 * m[3]!)
+                  value = roundEven(255 * m[3]!)
                 }
                 if (paints[c + 6] !== 0) {
                   // A soft mask's one map is the scene's R map (scene/scene.ts transfer); A is the identity.
@@ -401,8 +408,9 @@ export function composeList(list: DrawList, textures: readonly (Texture[] | null
               for (let k = 0; k < 4; k += 1) {
                 dst[d + k] = Math.floor(255 * (dst[d + k]! / 255 + shape * b[k]! * keep) + 0.5)
               }
-            } else {
-              // No blend state: the backdrop under this pixel, blended, mixed by the coverage (Vello blend.wesl 117-130).
+            } else if (coverage !== 0) {
+              // No blend state: the backdrop under this pixel, blended, mixed by the coverage (Vello blend.wesl 117-130);
+              // a pixel with no coverage is discarded.
               const blended = blendMixCompose(b, color, blendMode)
               for (let k = 0; k < 4; k += 1) {
                 dst[d + k] = Math.floor(255 * (b[k]! * (1 - coverage) + blended[k]! * coverage) + 0.5)

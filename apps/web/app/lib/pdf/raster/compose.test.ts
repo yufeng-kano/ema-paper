@@ -274,6 +274,48 @@ describe('the CPU compositor', () => {
     expect(pixel(transferred(Comp.GrayPaint), 4, 0, 0)).toEqual(over([255 - index, index >> 1, Math.min(255, 2 * index)]))
   })
 
+  it('indexes a transfer table at a tie as WGSL round does, to the even index', () => {
+    // Premultiplied (1, 0, 0, 6): 255 · 1/6 = 42.5 exactly, in f32 as here. R is 0 at 42 and 255 at 43.
+    const transfers = new Uint8Array(1024)
+    transfers[43] = 255
+    const builder = new ListBuilder()
+    const paint = IMAGE | builder.imagePaint([0, 0, 0, 0, 0.5, 0.5], 255, 0)
+    const comp = 1 + builder.comp(0, 0, 0, 0, 0, 0, 1, builder.table(transfers, 0), -1)
+    const drawn = composeList(list(4, 4, [filled(0, 4, 0, paint, comp)], [frame(T), draw(0, 1, 0)], { builder }),
+      [[{ width: 1, height: 1, data: Uint8Array.of(1, 0, 0, 6) }]])
+    // Black at alpha 6/255 over white: floor(255 (1 - 6/255) + 0.5) = 249. Index 43 would leave r at 255.
+    expect(pixel(drawn, 4, 0, 0)).toEqual([249, 249, 249, 255])
+  })
+
+  it('makes a gray mask group’s texel Rec. 709 luma before the luminosity', () => {
+    // Opaque (200, 100, 50): luma 117.65 -> 118 in each channel, whose luminosity is 118. Ungrayed it would be
+    // 0.3 · 200 + 0.59 · 100 + 0.11 · 50 + 0.5 = 125.
+    const drawn = masked(200 | 100 << 8 | 50 << 16 | 255 << 24, (b) => b.comp(Comp.LuminosityMask | Comp.GrayMask, 0, 0, 0, 0, 0, 1, -1, -1))
+    expect(pixel(drawn, 4, 2, 1)).toEqual([255 - 118, 255 - 118, 255 - 118, 255])
+  })
+
+  it('leaves a blended Draw’s pixel of no coverage as the pass drew it, not as the backdrop copy holds it', () => {
+    // The copy holds blue; the pass then draws red, and a multiply Draw whose first px column has no coverage.
+    const builder = new ListBuilder()
+    const comp = 1 + builder.comp(0, 0, 1, 0, 0, 0, 1, -1, -1)
+    const instances = [filled(0, 4, 0xffff_0000), filled(0, 4, 0xff00_00ff), covered(0, 4, 0xff80_8080, 0, 0, comp)]
+    const commands = [frame(T), draw(0, 1), copy(T, L(0), 0, 0, 4, 4), frame(T), draw(1, 1), draw(2, 1, NO_SLOT, 0, NO_SLOT, 1, L(0))]
+    const drawn = composeList(list(4, 4, instances, commands, { layers: [4, 4], builder, alphaBytes: [0, 0, 0, 0, ...new Array(12).fill(255)] }), [])
+    expect(pixel(drawn, 4, 0, 0)).toEqual([255, 0, 0, 255])
+    // Covered: blue times gray 128/255.
+    expect(pixel(drawn, 4, 1, 0)).toEqual([0, 0, 128, 255])
+  })
+
+  it('dodges a backdrop channel of 0 to 0, whatever the source', () => {
+    // Opaque white over opaque (0, 102, 51): B = 0 where Cb = 0, else min(1, Cb / (1 - Cs)) = 1.
+    const builder = new ListBuilder()
+    const comp = 1 + builder.comp(0, 0, 6, 0, 0, 0, 1, -1, -1)
+    const commands = [frame(T), draw(0, 1), copy(T, L(0), 0, 0, 4, 4), frame(T), draw(1, 1, NO_SLOT, 0, NO_SLOT, 6, L(0))]
+    const drawn = composeList(list(4, 4, [filled(0, 4, 0xff33_6600), filled(0, 4, 0xffff_ffff, 0, comp)], commands,
+      { layers: [4, 4], builder }), [])
+    expect(pixel(drawn, 4, 1, 2)).toEqual([0, 255, 255, 255])
+  })
+
   it('clears the target to white and a layer to transparent at their first pass, but not a layer a copy wrote first', () => {
     const builder = new ListBuilder()
     const paint = (offset: number) => IMAGE | builder.imagePaint([0.25, 0, 0, 0.25, -offset / 4, 0], 255, 0)
@@ -349,6 +391,14 @@ describe('the CPU compositor', () => {
     commands.push(frame(T), ...layers.map((_, k) => draw(2 * k, 2, L(k))))
     return composeList(list(8 * layers.length, 8, instances, commands, { layers: layers.flatMap(() => [8, 8]), builder }), [])
   }
+
+  it('rounds a mesh’s interpolated colour to the nearest level', () => {
+    // r runs 0 at x = 0 to 10 at x = 8 along the top edge: 10 · 0.5/8 = 0.625 at the first centre, 1.875 at the second.
+    const drawn = meshes([[[0, 0, 0], [8, 0, 0x0a0000], [0, 8, 0]]])
+    expect(pixel(drawn, 8, 0, 0)).toEqual([1, 0, 0, 255])
+    expect(pixel(drawn, 8, 1, 0)).toEqual([2, 0, 0, 255])
+    expect(pixel(drawn, 8, 2, 0)).toEqual([3, 0, 0, 255])
+  })
 
   it('covers each pixel of two triangles that share an edge exactly once, by the top-left rule, the background drawn first', () => {
     const RED = 0xff0000

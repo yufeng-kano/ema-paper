@@ -51,13 +51,34 @@ describe('the draw list builder', () => {
   it('clips each call to the frame size it is given, not to one size of its own', () => {
     const strips = stripsOf([[8, 4, 2, false], [24, 4, 1, true], [0, 16, 1, false]])
     const builder = new ListBuilder()
-    // 18 px wide: 5 tile columns, the last one in part; 3 tile rows, so the row at y 16 is outside.
-    expect(builder.strips(strips, 0, strips.count, 0x1122_3344, 0, 0, 18, 12)!.box).toEqual([8, 4, 20, 8])
+    // 18 px wide: 5 tile columns, the last one in part; 3 tile rows, so the row at y 16 is outside. The box stops at the frame.
+    expect(builder.strips(strips, 0, strips.count, 0x1122_3344, 0, 0, 18, 12)!.box).toEqual([8, 4, 18, 8])
     // A 64 × 32 frame next: everything is inside it.
     expect(builder.strips(strips, 0, strips.count, 0x1122_3344, 0, 0, 64, 32)!.count).toBe(4)
     expect(instancesOf(builder.finish(NONE, NONE, 64, 32).instances).map((instance) => instance[0])).toEqual([
       8 | 4 << 16, 16 | 4 << 16, 8 | 4 << 16, 16 | 4 << 16, 24 | 4 << 16, 0 | 16 << 16,
     ])
+  })
+
+  it('boxes the px a run covers at all, not its tiles, and adds nothing for a run that covers none', () => {
+    // Two tiles at x 8 in the row at y 4, covered only at px columns 10 to 13, rows 5 and 6.
+    const strips = stripsOf([[8, 4, 2, false]])
+    strips.alphas.fill(0, 0, 32)
+    for (const column of [2, 3, 4, 5]) {
+      strips.alphas[4 * column + 1] = 200
+      strips.alphas[4 * column + 2] = 1
+    }
+    const builder = new ListBuilder()
+    expect(builder.strips(strips, 0, strips.count, 0x55, 0, 0, 64, 16)).toEqual({ first: 0, count: 1, box: [10, 5, 14, 7] })
+    // A filled gap is covered whole, to the frame's edge and no further.
+    const gap = stripsOf([[8, 4, 1, false], [40, 4, 1, true]])
+    gap.alphas.fill(0, 0, 32)
+    expect(builder.strips(gap, 0, gap.count, 0x55, 0, 0, 30, 6)!.box).toEqual([12, 4, 30, 6])
+    // No coverage at all: no instance and no alpha byte is kept.
+    strips.alphas.fill(0, 0, 32)
+    expect(builder.strips(strips, 0, strips.count, 0x55, 0, 0, 64, 16)).toBeNull()
+    const list = builder.finish(NONE, NONE, 64, 16)
+    expect(list.instances.length).toBe(3 * INSTANCE_WORDS)
   })
 
   it('gives an image and a mask paint each instance’s own position, a gradient 0 and a solid its colour', () => {
@@ -202,6 +223,21 @@ describe('the draw list builder', () => {
     const buffers = new Set([first, second].flatMap((list) => [list.instances, list.alphas, list.paints, list.mesh]
       .map((array) => array.buffer)))
     expect(buffers.size).toBe(8)
+  })
+
+  it('sizes the paint texture from its bytes, 16 a texel, once the paints pass one row', () => {
+    // 70 tables of 64 texels are 4,480 texels: two rows of 4,096.
+    const transfers = new Uint8Array(70 * 1024)
+    transfers[69 * 1024 + 255] = 7
+    const builder = new ListBuilder()
+    let last = 0
+    for (let id = 0; id < 70; id += 1) {
+      last = builder.table(transfers, id)
+    }
+    expect(last).toBe(69 * 64)
+    const { paints } = builder.finish(NONE, NONE, 8, 8)
+    expect(paints.length).toBe(2 * 4 * DATA_TEXTURE_WIDTH)
+    expect(paints[4 * last + 255]).toBe(7)
   })
 
   it(`sizes data textures in whole rows and refuses more than ${MAX_DATA_ROWS}`, () => {

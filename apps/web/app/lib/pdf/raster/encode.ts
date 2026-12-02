@@ -59,7 +59,9 @@ export class ListBuilder {
   /**
    * One instance per alpha segment and per filled gap of s[start, end), clipped to a width × height frame. A
    * solid's payload is its colour; an Image or Mask paint takes each segment's `x | y << 16`; a gradient takes 0.
-   * Word 5 is `comp` (0 or 1 + its texel). Returns the range added and its box in frame px, or null when none.
+   * Word 5 is `comp` (0 or 1 + its texel). Returns the range added and the box, in frame px, of the px it covers at
+   * all, or null when it covers none: a Draw changes no px its coverage is 0 on, in any mode, so the box is what the
+   * stream compares to tell whether two Draws touch.
    */
   strips(s: Strips, start: number, end: number, payload: number, paint: number, comp: number, width: number,
     height: number): { first: number; count: number; box: Box4 } | null {
@@ -70,6 +72,7 @@ export class ListBuilder {
     const image = type === PaintType.Image || type === PaintType.Mask
     const solid = type === PaintType.Solid
     const first = this.#instanceCount
+    const firstAlpha = this.#alphaCount
     const box: Box4 = [Infinity, Infinity, -Infinity, -Infinity]
     const data = s.data
     for (let i = start; i + 1 < end; i += 1) {
@@ -100,19 +103,41 @@ export class ListBuilder {
         }
         this.#alphas.set(s.alphas.subarray(alpha, alpha + n), this.#alphaCount)
         this.#instance(4 * tileX0, y, 4 * (x1 - tileX0), 4 * (x1 - tileX0), this.#alphaCount / 4,
-          image ? (4 * tileX0 | y << 16) : solid ? payload : 0, paint, comp, box)
+          image ? (4 * tileX0 | y << 16) : solid ? payload : 0, paint, comp)
         this.#alphaCount += n
+        // The segment's bytes are 4 per px column, one per row; only px inside the frame are stored to.
+        const lastColumn = Math.min(n / 4, width - 4 * tileX0)
+        const lastRow = Math.min(4, height - y)
+        for (let column = 0; column < lastColumn; column += 1) {
+          for (let row = 0; row < lastRow; row += 1) {
+            if (s.alphas[alpha + 4 * column + row] !== 0) {
+              box[0] = Math.min(box[0], 4 * tileX0 + column)
+              box[1] = Math.min(box[1], y + row)
+              box[2] = Math.max(box[2], 4 * tileX0 + column + 1)
+              box[3] = Math.max(box[3], y + row + 1)
+            }
+          }
+        }
       }
       if ((nextWord & FILL_GAP) !== 0 && nextXy >>> 16 === y) {
         const gapEnd = Math.min((nextXy & 0xffff) >>> 2, columns)
         if (tileX1 < gapEnd) {
           this.#instance(4 * tileX1, y, 4 * (gapEnd - tileX1), 0, 0, image ? (4 * tileX1 | y << 16) : solid ? payload : 0,
-            paint, comp, box)
+            paint, comp)
+          // A gap is covered whole.
+          box[0] = Math.min(box[0], 4 * tileX1)
+          box[1] = Math.min(box[1], y)
+          box[2] = Math.max(box[2], Math.min(4 * gapEnd, width))
+          box[3] = Math.max(box[3], Math.min(y + 4, height))
         }
       }
     }
-    const count = this.#instanceCount - first
-    return count === 0 ? null : { first, count, box }
+    if (box[0] === Infinity) {
+      this.#instanceCount = first
+      this.#alphaCount = firstAlpha
+      return null
+    }
+    return { first, count: this.#instanceCount - first, box }
   }
 
   /** Appends the two texels of an image or mask paint: the UV map's f32 bits, `z` and the level. Returns the first's index. */
@@ -246,7 +271,7 @@ export class ListBuilder {
   }
 
   #instance(x: number, y: number, width: number, dense: number, column: number, payload: number, paint: number,
-    comp: number, box: Box4): void {
+    comp: number): void {
     const at = INSTANCE_WORDS * this.#instanceCount
     if (at + INSTANCE_WORDS > this.#instances.length) {
       const grown = new Uint32Array(2 * this.#instances.length)
@@ -261,9 +286,5 @@ export class ListBuilder {
     words[at + 4] = paint >>> 0
     words[at + 5] = comp >>> 0
     this.#instanceCount += 1
-    box[0] = Math.min(box[0], x)
-    box[1] = Math.min(box[1], y)
-    box[2] = Math.max(box[2], x + width)
-    box[3] = Math.max(box[3], y + 4)
   }
 }

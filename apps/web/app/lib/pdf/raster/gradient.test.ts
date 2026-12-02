@@ -116,6 +116,21 @@ describe('stops', () => {
     expect(colour[2]).toBe(0)
     expect(colour[1]).toBeGreaterThan(0.99)
   })
+
+  it('interpolates from the f32 offset too', () => {
+    // One f32 step is 2^-27 near 0.1. From fround(0.1), t is one step along a segment two steps long: k = 0.5 exactly.
+    // From the f64 offset 0.1 it would be 0.545.
+    const step = 2 ** -27
+    const stops = [{ t: 0.1, rgba: RED }, { t: Math.fround(0.1) + 2 * step, rgba: GREEN }]
+    expect(stopColour(stops, Math.fround(0.1) + step)).toEqual([0.5, 0.5, 0, 1])
+  })
+
+  it('counts the edge of an equal-radii strip, y² = r², as inside it', () => {
+    const strip = { radial: true, m: [1, 0, 0, 1, 0, 0] as Mat6, kind: RadialKind.Strip, param: 4, scale: 1, bias: 0 }
+    expect(radialT(strip, 3, 2)).toEqual([3, true])
+    expect(radialT(strip, 3, -2)).toEqual([3, true])
+    expect(radialT(strip, 3, 2.001)[1]).toBe(false)
+  })
 })
 
 describe('pdf.js’s conic radials', () => {
