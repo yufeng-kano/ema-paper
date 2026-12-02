@@ -4,7 +4,7 @@
 
 All PDF work of the API and the worker goes through Poppler CLI tools in short-lived subprocesses:
 
-- `pdfinfo` — page count + page dimensions (points).
+- `pdfinfo -box` — page count + page dimensions (points).
 - `pdftoppm -png -cropbox -r <dpi>` — page rendering for vision calls, scaled so the long edge ≤ **2000 px** (large images destabilize VLM detection).
 - `pdftotext -enc UTF-8 <file> -` — only for the chat agent's PDFs, never for a parse:
   - a PDF attached to a chat message ([chat.md](./chat.md) § What a user message carries), kept to `CHAT_ATTACHMENT_TEXT_MAX_CHARS` characters;
@@ -31,10 +31,10 @@ A PDF page has two boxes that matter here: the MediaBox, the sheet, and the Crop
 
 **The frame of a page is its CropBox, clipped to its MediaBox, turned by the page's rotation.** Everything that describes a page uses it:
 
-- `pdfinfo` sizes a page by that box. It prints the size before the rotation and the rotation on a line of its own, so a page turned by 90 or 270 degrees has its width and height exchanged: a page's `width_pt`/`height_pt` are the size of the page as shown.
+- `pdfinfo` sizes a page by that box. It prints the size before the rotation and the rotation on a line of its own, so a page turned by 90 or 270 degrees has its width and height exchanged: a page's `width_pt`/`height_pt` are the size of the page as shown. A rotation that is no multiple of 90 turns nothing, in Poppler and in pdf.js alike.
 - `pdftoppm` renders the MediaBox unless told otherwise, so every render passes `-cropbox`. It applies the rotation itself.
 - A figure's box is 0–1000 of the rendered image (§ Coordinate contract), so it is 0–1000 of the frame.
-- A CropBox that misses the MediaBox altogether leaves no frame: `pdfinfo` sizes the page 0 × 0, and it is rendered by its MediaBox at the lowest DPI. pdf.js shows such a page by its MediaBox too.
+- A CropBox that misses the MediaBox, on one axis or both, leaves nothing to show: `pdfinfo` gives that page a width or a height of 0. Its frame is then its MediaBox, which `pdfinfo -box` prints: the page is sized by it and rendered without `-cropbox`. pdf.js shows such a page by its MediaBox too.
 - The web viewer draws the same frame: pdf.js's page view is the CropBox clipped to the MediaBox, with the rotation applied ([pdf-viewer.md](./pdf-viewer.md)). A figure's box therefore lands on the same place of the page in the viewer as in the render.
 
 The frame is part of the pipeline, and `PIPELINE_VERSION` 11 is the first with it:

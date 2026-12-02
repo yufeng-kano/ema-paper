@@ -126,10 +126,10 @@ async def test_parse_a_mixed_pdf_end_to_end(api_client, sessionmaker, documents)
     ("pipeline_version", "frames"),
     [
         # Each page's CropBox, turned by its rotation: the frame its size reports.
-        # The last page's CropBox misses its sheet, which leaves the sheet.
-        (PIPELINE_VERSION, [200 / 300, 300 / 200, 612 / 792, 612 / 792]),
+        # The last two pages' CropBox misses the sheet, which leaves the sheet.
+        (PIPELINE_VERSION, [200 / 300, 300 / 200, 792 / 612, 612 / 792, 612 / 792]),
         # A job queued before the frame renders each sheet, as its version did.
-        (CROP_BOX_SINCE_PIPELINE - 1, [612 / 792] * 4),
+        (CROP_BOX_SINCE_PIPELINE - 1, [612 / 792, 792 / 612, 792 / 612, 612 / 792, 612 / 792]),
     ],
 )
 async def test_a_pdf_page_is_rendered_by_the_frame_its_job_was_queued_under(
@@ -150,8 +150,9 @@ async def test_a_pdf_page_is_rendered_by_the_frame_its_job_was_queued_under(
     assert [(page["width_pt"], page["height_pt"]) for page in result["pages"]] == [
         (200.0, 300.0),
         (300.0, 200.0),
+        (792.0, 612.0),
         (612.0, 792.0),
-        (0.0, 0.0),
+        (612.0, 792.0),
     ]
     # The stub's figure is the whole render, so its crop has the render's shape.
     figures_dir = Path(api_client.app.state.settings.figures_dir) / job_id

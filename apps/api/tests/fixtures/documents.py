@@ -68,22 +68,32 @@ def build_pdf(path: Path, *pages: Callable[[canvas.Canvas], None]) -> Path:
     return path
 
 
-def build_framed_pdf(path: Path) -> Path:
-    """Pages whose frame is not their sheet as stored: a CropBox inside it, the same turned
-    a quarter, a whole sheet turned a quarter (reportlab stores a turned page's sheet
-    lying on its side, 792 x 612), and a CropBox that misses its sheet."""
-    pdf = canvas.Canvas(str(path), pagesize=letter)
-    for crop, rotation in (
-        ((100, 100, 300, 400), 0),
-        ((100, 100, 300, 400), 90),
-        (None, 270),
-        ((700, 900, 800, 1000), 0),
-    ):
-        pdf.setCropBox(crop)
-        pdf.setPageRotation(rotation)
-        text_layer_page(pdf)
-        pdf.showPage()
-    pdf.save()
+def build_boxed_pdf(path: Path, *pages: tuple[str | None, int]) -> Path:
+    """Letter sheets written by hand, one for each CropBox and rotation given: boxes
+    reportlab does not write, a CropBox off its sheet and a turn of 45 among them."""
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", ""]
+    kids = []
+    for crop, rotation in pages:
+        content = "0.9 0.2 0.2 rg 0 0 612 792 re f 0 0 1 rg 100 100 200 300 re f"
+        objects.append(f"<< /Length {len(content)} >>\nstream\n{content}\nendstream")
+        crop_box = f" /CropBox [{crop}]" if crop else ""
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792]{crop_box}"
+            f" /Rotate {rotation} /Contents {len(objects)} 0 R >>"
+        )
+        kids.append(f"{len(objects)} 0 R")
+    objects[1] = f"<< /Type /Pages /Count {len(kids)} /Kids [{' '.join(kids)}] >>"
+    data = b"%PDF-1.7\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(data))
+        data += f"{number} 0 obj\n{body}\nendobj\n".encode()
+    table = "".join(f"{offset:010d} 00000 n \n" for offset in offsets)
+    data += (
+        f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}"
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(data)}\n%%EOF\n"
+    ).encode()
+    path.write_bytes(data)
     return path
 
 
