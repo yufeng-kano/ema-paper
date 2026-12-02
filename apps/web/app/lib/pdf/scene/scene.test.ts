@@ -4,7 +4,7 @@ import { OPS } from './ops.ts'
 import { CompInherit, Flag, isContainer, Kind, kindName, NoteReason, PaintKind, SCENE_VERSION, SceneBuilder, sceneBytes,
   type PageScene } from './scene.ts'
 
-const VIEW = { width: 612, height: 792 }
+const VIEW: PageScene['view'] = { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] }
 const AT = { flags: 0, clip: -1, xform: 0 }
 
 function builder() {

@@ -29,7 +29,7 @@ function fakeRun(ops: number, opMs = 1) {
     finish() {
       finished++
       log.push('finish')
-      return { scene: new SceneBuilder(0, 's', { width: 1, height: 1 }).finish(), side: { inline: [] } }
+      return { scene: new SceneBuilder(0, 's', { width: 1, height: 1, transform: [1, 0, 0, -1, 0, 1] }).finish(), side: { inline: [] } }
     },
   }
   return { clock, stepper, log, finishedCount: () => finished }

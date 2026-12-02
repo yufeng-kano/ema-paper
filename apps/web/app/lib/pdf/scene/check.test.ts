@@ -11,10 +11,10 @@ import { OPS } from './ops.ts'
 import { ClipKind, Flag, GlyphFlag, Kind, NoteReason, SceneBuilder, sceneBytes, type FontRecord, type PageScene } from './scene.ts'
 
 /** One grid cell per point. */
-const SQUARE = { width: GRID, height: GRID }
+const SQUARE: PageScene['view'] = { width: GRID, height: GRID, transform: [1, 0, 0, -1, 0, GRID] }
 /** `page.getViewport({ scale: 1 })`'s transform for SQUARE. */
 const SQUARE_VIEW: Mat6 = [1, 0, 0, -1, 0, GRID]
-const LETTER = { width: 612, height: 792 }
+const LETTER: PageScene['view'] = { width: 612, height: 792, transform: [1, 0, 0, -1, 0, 792] }
 /** `page.getViewport({ scale: 1 })`'s transform for an unrotated Letter page. */
 const LETTER_VIEW: Mat6 = [1, 0, 0, -1, 0, 792]
 const AT = { flags: 0, clip: -1, xform: 0 }
@@ -273,7 +273,7 @@ describe('the grid of pdf.js’s recorded boxes', () => {
 
 describe('the scene’s grid', () => {
   it('quantises a box with pdf.js’s floor and ceil, so it reads as pdf.js would record it', () => {
-    const b = new SceneBuilder(0, 's', { width: 512, height: 256 })
+    const b = new SceneBuilder(0, 's', { width: 512, height: 256, transform: [1, 0, 0, -1, 0, 256] })
     // x in 2 pt cells: floor(10.5) = 10 and ceil(12) = 12; y: floor(20.5) = 20 and ceil(21.2) = 22.
     path(b, [21, 20.5, 24, 21.2])
     expect(gridFromScene(finished(b), ALL_VISIBLE)).toEqual(canvasGrid(recorded([10, 20, 12, 22])))

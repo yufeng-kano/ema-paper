@@ -194,7 +194,8 @@ export interface PageScene {
   stamp: string
   /** 0-based. */
   page: number
-  view: { width: number; height: number }
+  /** The page's size in CSS px at scale 1, and pdf.js's viewport transform there: PDF user space to page space. */
+  view: { width: number; height: number; transform: Mat6 }
   /** Object rows. */
   count: number
   /** Rows `[0, treeEnd)` are the page tree. */
@@ -301,7 +302,7 @@ export class SceneBuilder {
 
   #page: number
   #stamp: string
-  #view: { width: number; height: number }
+  #view: PageScene['view']
   #treeEnd = -1
   /** The containers opened and not yet closed, innermost last. */
   #open: number[] = []
@@ -378,10 +379,10 @@ export class SceneBuilder {
   #ocProps: unknown[] = []
   #notes = new Pool(4, (n) => ({ row: new Int32Array(n), reason: new Uint8Array(n) }))
 
-  constructor(page: number, stamp: string, view: { width: number; height: number }) {
+  constructor(page: number, stamp: string, view: PageScene['view']) {
     this.#page = page
     this.#stamp = stamp
-    this.#view = { width: view.width, height: view.height }
+    this.#view = { width: view.width, height: view.height, transform: [...view.transform] }
     // Composite 0 is the default every row starts with: source-over, opaque, no mask, no transfer.
     this.comp({ blend: 0, fillAlpha: 1, strokeAlpha: 1, mask: -1, transfer: -1 })
   }
@@ -588,7 +589,7 @@ export class SceneBuilder {
       version: SCENE_VERSION,
       stamp: this.#stamp,
       page: this.#page,
-      view: { ...this.#view },
+      view: { ...this.#view, transform: [...this.#view.transform] },
       count,
       treeEnd: this.#treeEnd < 0 ? count : this.#treeEnd,
       obj: this.#rows.trimmed(),

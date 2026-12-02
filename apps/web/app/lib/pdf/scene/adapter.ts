@@ -158,7 +158,7 @@ class Walk implements Stepper {
 
   constructor(input: PageInput) {
     this.#input = input
-    this.#b = new SceneBuilder(input.page, input.stamp, { width: input.view.width, height: input.view.height })
+    this.#b = new SceneBuilder(input.page, input.stamp, input.view)
     this.#context = {
       font: (name) => this.#font(name).index,
       takeSoftMask: () => {

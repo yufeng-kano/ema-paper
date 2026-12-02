@@ -73,6 +73,8 @@ interface Use {
   /** The showing text's SoftMask row (-1 for none) and blend mode, for the rows whose procedure set none (build/pdf.mjs 11458-11466). */
   mask: number
   blend: number
+  /** The space of `row`'s clip nodes (page space, or a tiling cell's) to the current frame's px; re-based at each layer entered. */
+  clipBase: Mat6
 }
 
 /** A soft mask drawn into one frame: its layer (or NO_SLOT when its box misses the frame) and what its comps read. */
@@ -302,10 +304,13 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
   const frameCache = (t: Readonly<Mat6>, use: Use | null): ClipCache => {
     const cache = new ClipCache(scene, clipRaster(t))
     if (use !== null) {
-      cache.reset(clipRaster(t), frames.at(-1)!.pageClips.get(clip[use.row]!))
+      cache.reset(clipRaster(t), new ClipCache(scene, clipRaster(use.clipBase)).get(clip[use.row]!))
     }
     return cache
   }
+  /** `use` inside a layer entered through `map`. */
+  const rebased = (use: Use | null, map: Readonly<Mat6>): Use | null =>
+    use === null ? null : { ...use, clipBase: multiply(map, use.clipBase) }
   /** pdf.js TransferMapsFallback.applyToColor (B 9844-9852): a solid colour mapped before it is premultiplied. */
   const mapRgb = (rgb: number, transfer: number): number => {
     if (transfer < 0) {
@@ -404,7 +409,8 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         record = null
       } else {
         const t = multiply(entered.map, transform)
-        walk(m + 1, end[m]!, t, use, use === null && m < scene.treeEnd ? frames.at(-1)!.pageClips : frameCache(t, use),
+        const inUse = rebased(use, entered.map)
+        walk(m + 1, end[m]!, t, inUse, use === null && m < scene.treeEnd ? frames.at(-1)!.pageClips : frameCache(t, inUse),
           multiply(entered.map, paintBase), inheritRgb, true)
         leave()
         record = { ...shared, layer: LAYER_SLOT + entered.layer, x0: box[0], y0: box[1], scale: entered.scale }
@@ -489,24 +495,49 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         }
       }
       const stops = parseStops(colorStops)
-      const drawn: Drawn[] = []
-      const add = (q: GradientParams | null, ordered: readonly GradientStop[]): void => {
-        if (q !== null) {
-          const texel = builder.gradientPaint(q.m, Math.round(alpha * 255), q.kind, q.param, q.scale, q.bias, ordered)
-          drawn.push({ payload: 0, paint: ((q.radial ? PaintType.RadialGradient : PaintType.LinearGradient) << PAINT_TYPE_SHIFT
-            | texel) >>> 0, slot: NO_SLOT, filter: Filter.Nearest, cut, solid: false, raster: raster && !isSh })
+      /** The gradients under `to`, in pdf.js's order: the reversed one first where the circles do not contain each other (B 9060-9063, 9100-9105). */
+      const gradients = (to: Readonly<Mat6>, opacity: number): Drawn[] => {
+        const drawn: Drawn[] = []
+        const add = (q: GradientParams | null, ordered: readonly GradientStop[]): void => {
+          if (q !== null) {
+            const texel = builder.gradientPaint(q.m, opacity, q.kind, q.param, q.scale, q.bias, ordered)
+            drawn.push({ payload: 0, paint: ((q.radial ? PaintType.RadialGradient : PaintType.LinearGradient) << PAINT_TYPE_SHIFT
+              | texel) >>> 0, slot: NO_SLOT, filter: Filter.Nearest, cut, solid: false, raster: raster && !isSh })
+          }
+        }
+        if (conic) {
+          add(gradientParams('radial', p1, p0, r1, r0, to), reversedStops(stops))
+        }
+        add(gradientParams(type, p0, p1, r0 ?? 0, r1 ?? 0, to), stops)
+        return drawn
+      }
+      const conic = type === 'radial' && areConic(p0, r0, p1, r1)
+      // pdf.js's raster pattern holds both gradients in one canvas, which is then one paint at the alpha, the blend
+      // and the mask (B 9049-9072); an sh under a transfer function is rastered too (B 9092). Elsewhere an sh draws
+      // the two one after the other (B 9094-9101).
+      if (!conic || !(isSh ? transfer >= 0 : raster)) {
+        return gradients(device, Math.round(alpha * 255))
+      }
+      const layerBox: Box4 = [rect[0], rect[1], rect[2] - rect[0], rect[3] - rect[1]]
+      const entered = enter(layerBox, false, null, 0, false)
+      if (entered === null) {
+        notDrawn.push(owner, NotDrawn.Shading)
+        return []
+      }
+      const inLayer = multiply(entered.map, device)
+      const shape = box ? rectStrips(box as Box4, inLayer) : rectStrips([0, 0, entered.w, entered.h], IDENTITY)
+      for (const d of shape === null ? [] : gradients(inLayer, 255)) {
+        const added = builder.strips(shape.store, shape.start, shape.end, 0, d.paint, 0, stream.width, stream.height)
+        if (added !== null) {
+          stream.draw(added.first, added.count, NO_SLOT, Filter.Nearest, NO_SLOT, Mode.SourceOver, NO_SLOT, added.box)
         }
       }
-      // pdf.js draws the reversed gradient first where the circles do not contain each other (B 9060-9063, 9100-9105).
-      if (type === 'radial' && areConic(p0, r0, p1, r1)) {
-        add(gradientParams('radial', p1, p0, r1, r0, device), reversedStops(stops))
-      }
-      add(gradientParams(type, p0, p1, r0 ?? 0, r1 ?? 0, device), stops)
-      return drawn
+      leave()
+      return [{ ...layerPaint(entered.layer, layerBox, entered.scale, entered.w, entered.h, alpha), raster: !isSh }]
     }
     // A mesh: ["Mesh", type, positions, colours, count, bounds, bbox, background] (W 28750-28757), drawn into a layer
-    // over the painted part of the mesh's bounds, with a transparent px all round, so nearest sampling reads nothing
-    // past it (pdf.js's canvas has a 2 px border, B 9229).
+    // over the painted part of the mesh's bounds. Its paint is cut to that part: pdf.js's pattern does not repeat, so
+    // it paints nothing past the bounds, where a layer drawn at a lower resolution would repeat its edge texel.
     const [, , pos, col, count, bounds, meshBox, background] = ir as [string, number, Float32Array, Uint8Array, number,
       Box4, number[] | null, number[] | null]
     const mb = boxThrough(device, bounds)
@@ -514,12 +545,20 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
     if (r === null) {
       return null
     }
+    let cut = rectStrips(r, IDENTITY)!
     // Its BBox clips in the op's user space, for sh and fills alike (B 9280).
-    const cut = meshBox ? rectStrips(meshBox as Box4, user) : null
-    if (meshBox && cut === null) {
-      return null
+    if (meshBox) {
+      const inBox = rectStrips(meshBox as Box4, user)
+      const both = new Strips()
+      if (inBox !== null) {
+        intersectStrips(cut, inBox, both)
+      }
+      if (both.count === 0) {
+        return null
+      }
+      cut = { store: both, start: 0, end: both.count }
     }
-    const layerBox: Box4 = [r[0] - 1, r[1] - 1, r[2] - r[0] + 2, r[3] - r[1] + 2]
+    const layerBox: Box4 = [r[0], r[1], r[2] - r[0], r[3] - r[1]]
     const entered = enter(layerBox, false, null, 0, false)
     if (entered === null) {
       notDrawn.push(owner, NotDrawn.Shading)
@@ -768,8 +807,13 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
               count += fontKind === 'type3' ? 2 : fontKind === 'invalid' ? 1
                 : d1[q]! * (((flags[q]! & Flag.Fill) !== 0 ? 1 : 0) + ((flags[q]! & Flag.Stroke) !== 0 ? 1 : 0))
             }
-          } else if (kq === Kind.Image || kq === Kind.ImageMask || kq === Kind.Shading) {
+          } else if (kq === Kind.Image || kq === Kind.ImageMask) {
             count += 1
+          } else if (kq === Kind.Shading) {
+            // An sh of circles that do not contain each other draws two gradients (B 9094-9101).
+            const ir = d0[q]! < 0 ? null : scene.shadings[d0[q]!] as unknown[]
+            count += ir !== null && ir[0] === 'RadialAxial' && ir[1] === 'radial'
+              && areConic(ir[4] as [number, number], ir[6] as number, ir[5] as [number, number], ir[7] as number) ? 2 : 1
           }
           q += 1
         }
@@ -808,9 +852,10 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         return false
       }
       const inner = multiply(entered.map, transform)
+      const inUse = rebased(use, entered.map)
       // A page-tree row's transform is its frame's page transform, whose clips the frame already caches.
-      walk(row + 1, end[row]!, inner, use, use === null && row < scene.treeEnd ? frames.at(-1)!.pageClips
-        : frameCache(inner, use), multiply(entered.map, paintBase), inheritRgb, true)
+      walk(row + 1, end[row]!, inner, inUse, use === null && row < scene.treeEnd ? frames.at(-1)!.pageClips
+        : frameCache(inner, inUse), multiply(entered.map, paintBase), inheritRgb, true)
       leave()
       // The composite: the layer as an image over its box, unclipped (its content was clipped by its own chains).
       const d = layerPaint(entered.layer, box, entered.scale, entered.w, entered.h, alpha)
@@ -929,9 +974,21 @@ export function runRegion(reading: RegionReading, store: GlyphStore, painter: Gl
         }
         const font = scene.fonts[glyphs.font[d0[leaf]!]!]!
         if (font.kind === 'type3') {
+          // showType3Text leaves baseTransform alone (B 11422-11478), so a pattern a procedure sets is against the
+          // showing text's base: the CTM of its nearest form or annotation, else the viewport's on the page and the
+          // cell's own in a tiling cell. A glyph shown from inside a procedure keeps the outer text's.
+          let base = paintBase
+          if (use === null) {
+            let p = parent[leaf]!
+            while (p >= 0 && kind[p] !== Kind.Form && kind[p] !== Kind.Annotation) {
+              p = parent[p]!
+            }
+            base = p >= 0 ? multiply(paintBase, local(xform[p]!)) : leaf < scene.treeEnd
+              ? multiply(paintBase, scene.view.transform) : paintBase
+          }
           drawType3(leaf, transform, { row: owner, fill: fillPaint, stroke: strokePaint, fillAlpha, strokeAlpha,
-            ...strokeStyle(style[leaf]!), depth: (use?.depth ?? 0) + 1, mask: leafMask, blend: leafBlend }, cache, paintBase,
-          inheritRgb)
+            ...strokeStyle(style[leaf]!), depth: (use?.depth ?? 0) + 1, mask: leafMask, blend: leafBlend,
+            clipBase: use?.clipBase ?? transform }, cache, base, inheritRgb)
           return
         }
         // `failed` rows carry Flag.NotDrawn and never get here.

@@ -476,7 +476,7 @@ function strokeStyle(b: SceneBuilder, width: number): number {
 }
 
 function built(build: (b: SceneBuilder) => void): PageScene {
-  const b = new SceneBuilder(0, 'stamp', { width: 100, height: 100 })
+  const b = new SceneBuilder(0, 'stamp', { width: 100, height: 100, transform: [1, 0, 0, 1, 0, 0] })
   build(b)
   return b.finish()
 }
@@ -1005,6 +1005,64 @@ describe('runRegion Type 3 glyphs', () => {
     expect(r1! < 55 && b1! > 200).toBe(true)
   })
 
+  it('places a pattern set at a procedure’s top level against its text’s base: the viewport’s, or its form’s CTM', () => {
+    // Red at pattern x 100 to blue at 800. Under a base that is the glyph's own matrix it spans the glyph (page x
+    // 23-44); with no base it would run over page x 100-800, the whole glyph red.
+    const procs = {
+      p: (b: SceneBuilder) => {
+        const shading = b.shading(['RadialAxial', 'axial', null, [[0, '#ff0000'], [1, '#0000ff']], [100, 0], [800, 0], null, null])
+        rectRow(b, [100, 100, 800, 800], { fill: b.pattern(1, shading, b.xform(IDENTITY)), comp: alphas(b, 1, 1, 3) })
+      },
+    }
+    const base: Mat6 = [0.03, 0, 0, -0.03, 20, 60]
+    const onPage = type3Page((b) => show(b, ['p']), procs)
+    onPage.view.transform = base
+    const inForm = type3Page((b) => {
+      const form = b.open(Kind.Form, 0, { flags: 0, clip: -1, xform: b.xform(base) })
+      show(b, ['p'])
+      b.close(form)
+    }, procs)
+    for (const scene of [onPage, inForm]) {
+      const page = render(scene)
+      expect(page.notDrawn.length).toBe(0)
+      const [r0, , b0] = page.at(24, 46)
+      const [r1, , b1] = page.at(43, 46)
+      expect(r0! > 200 && b0! < 55).toBe(true)
+      expect(r1! < 55 && b1! > 200).toBe(true)
+    }
+  })
+
+  it('cuts a layer inside a glyph shown in a tiling cell by the text’s clip in the cell’s space, not the page’s', () => {
+    // A 50-unit cell under a pattern matrix of scale 2: one period is the page. The cell shows glyph g under the
+    // cell's BBox as its clip; g holds a group of two squares at ca 0.5, which is a layer.
+    const scene = built((b) => {
+      const type3 = fontRecord('type3', 't')
+      b.font(type3)
+      const record = { cell: -1, xform: b.xform([2, 0, 0, 2, 0, 0]), matrix: -1, bbox: [0, 0, 50, 50] as [number, number, number, number],
+        xstep: 50, ystep: 50, paintType: 1 as const, tilingType: 1, rgb: -1 }
+      rectRow(b, [0, 0, 100, 100], { fill: b.pattern(2, b.tiling(record), record.xform) })
+      b.markTreeEnd()
+      record.cell = b.open(Kind.TilingCell, -1, { flags: 0, clip: -1, xform: b.xform(IDENTITY), d0: 0, d1: 0 })
+      // Glyph space 100-800 at cell (10, 40): cell x 13-34, y 16-37, which is page x 26-68, y 32-74.
+      textRow(b, 0, [{ x: 10, y: 40, code: b.string('g'), flags: 0 }], T3, { flags: Flag.Fill, clip: rectClip(b, -1, [0, 0, 50, 50]),
+        fill: b.solid(RED) })
+      b.close(record.cell)
+      type3.procs.g = b.open(Kind.Type3Glyph, -1, { flags: 0, clip: -1, xform: b.xform(IDENTITY), d0: 0, d1: b.string('g') })
+      const group = b.open(Kind.Group, 0, { flags: 0, clip: -1, xform: b.xform(IDENTITY), comp: alphas(b, 0.5, 0.5) })
+      rectRow(b, [100, 100, 800, 800], { fill: b.solid(GREEN) })
+      rectRow(b, [100, 100, 800, 800], { fill: b.solid(GREEN) })
+      b.close(group)
+      b.close(type3.procs.g)
+    })
+    const page = render(scene)
+    expect(page.notDrawn.length).toBe(0)
+    // Page (60, 60) is cell (30, 30): inside the glyph, and past the page-space reading of the clip, x and y below 50.
+    // Green at 128/255 over white.
+    expect(page.at(60, 60)).toEqual([127, 255, 127])
+    expect(page.at(40, 40)).toEqual([127, 255, 127])
+    expect(page.at(80, 60)).toEqual(WHITE)
+  })
+
   it('fills a procedure’s unclipped sh, whose box is the whole plane, to the clip its text is shown under', () => {
     // The plane through the glyph's matrix is NaN on each axis (infinity times its zero shear): the frame's edges.
     const page = render(type3Page((b) => show(b, ['h'], { clip: rectClip(b, -1, [10, 10, 50, 50]) }), {
@@ -1259,6 +1317,24 @@ describe('runRegion paints', () => {
     expect(paints.map(firstStop)).toEqual([0xffff0000, 0xff0000ff])
   })
 
+  it('draws such a radial as a fill pattern into one layer, which is then one paint at the alpha, as pdf.js’s raster pattern is', () => {
+    const conic = ['RadialAxial', 'radial', null, RED_TO_BLUE, [30, 50], [70, 50], 10, 20]
+    const { list, notDrawn } = shaded(conic, [HALF, fillRect(0, 0, 100, 100)])
+    expect([Array.from(list.layers), notDrawn.length]).toEqual([[100, 100], 0])
+    // Both gradients in the layer at full opacity, the reversed one first.
+    const inside = [...new Set(drawsIn(list, LAYER_SLOT).flatMap((command) => instanceWords(list, command, 4)))]
+    expect(inside.map((word) => word >>> PAINT_TYPE_SHIFT)).toEqual([PaintType.RadialGradient, PaintType.RadialGradient])
+    expect(inside.map((word) => list.paints[4 * (word & PAINT_TEXEL_MASK) + 6]! & 0xff)).toEqual([255, 255])
+    // The target takes the layer once, at 0.5.
+    const [composite, ...rest] = drawsIn(list, NO_SLOT)
+    expect([rest.length, composite![3]]).toEqual([0, LAYER_SLOT])
+    expect(list.paints[4 * (instanceWords(list, composite!, 4)[0]! & PAINT_TEXEL_MASK) + 6]).toBe(128)
+    // An sh of it is two paints, so a group at 0.5 that holds it alone is a layer; an sh of one gradient is drawn in place.
+    const inGroup = (ir: unknown[]) => draw(synthetic([HALF, ...group([[OPS.shadingFill, ['sh']]])], {}, { sh: ir }), 100, 100).stats.layers
+    expect(inGroup(conic)).toBe(1)
+    expect(inGroup(['RadialAxial', 'axial', null, RED_TO_BLUE, [30, 50], [70, 50], 0, 0])).toBe(0)
+  })
+
   it('cuts by the BBox for sh and on pdf.js’s raster path, and not on its origin-based path', () => {
     const at = (r: ReturnType<typeof shFill>, x: number) => rgb(composeList(r.list, []), 100, x, 50)
     const box = [0, 0, 50, 100]
@@ -1282,14 +1358,32 @@ describe('runRegion paints', () => {
     expect([28, 52].map((x) => rgb(pixels, 100, x, 50))).toEqual([WHITE, WHITE])
   })
 
-  it('draws a mesh into a layer over the painted part of its bounds plus 1 px, with a Background only for a fill', () => {
+  it('draws a mesh into a layer over the painted part of its bounds, with a Background only for a fill', () => {
     const mesh = ['Mesh', 4, Float32Array.of(20, 20, 60, 20, 20, 60), Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255), 3,
       [20, 20, 60, 60], null, [255, 255, 0]]
-    // Bounds x 20-60, device y 40-80: 40 px each way, plus 1 px all round.
+    // Bounds x 20-60, device y 40-80: 40 px each way.
     const fill = shaded(mesh, [fillRect(0, 0, 100, 100)])
-    expect([Array.from(fill.list.layers), fill.list.mesh.length / MESH_WORDS, fill.notDrawn.length]).toEqual([[42, 42], 9, 0])
+    expect([Array.from(fill.list.layers), fill.list.mesh.length / MESH_WORDS, fill.notDrawn.length]).toEqual([[40, 40], 9, 0])
     const sh = shFill(mesh)
-    expect([Array.from(sh.list.layers), sh.list.mesh.length / MESH_WORDS]).toEqual([[42, 42], 3])
+    expect([Array.from(sh.list.layers), sh.list.mesh.length / MESH_WORDS]).toEqual([[40, 40], 3])
+  })
+
+  it('paints a mesh nowhere past its bounds, at a lower resolution too', () => {
+    const mesh = ['Mesh', 4, Float32Array.of(10, 10, 90, 10, 10, 90), Uint8Array.of(255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255), 3,
+      [10, 10, 90, 90], null, [255, 255, 0]]
+    // Two page-size layers and a 100 x 60 one leave 16 000 bytes: the mesh's 80 x 80 layer fits at 1/2 only.
+    const full = group([fillRect(0, 0, 100, 100), fillRect(0, 0, 100, 100)])
+    const before: [number, unknown][] = [HALF, ...full, ...full, ...group([fillRect(0, 0, 100, 60), fillRect(0, 0, 100, 60)])]
+    const scene = synthetic([...before, [OPS.setFillColorN, ['Shading', 'sh', null]], fillRect(0, 0, 100, 100)], {}, { sh: mesh })
+    const { list, stats } = draw(scene, 100, 100)
+    expect([Array.from(list.layers.subarray(6)), stats.reduced]).toEqual([[40, 40], 1])
+    const pixels = composeList(list, [])
+    const bare = composeList(draw(synthetic(before), 100, 100).list, [])
+    // Left of, above and below the bounds the page is as it was; inside them the Background shows.
+    for (const [x, y] of [[5, 50], [95, 50], [50, 5], [50, 95], [9, 9]] as const) {
+      expect(rgb(pixels, 100, x, y), `${x}, ${y}`).toEqual(rgb(bare, 100, x, y))
+    }
+    expect(rgb(pixels, 100, 80, 20)).not.toEqual(rgb(bare, 100, 80, 20))
   })
 
   /** A coloured or uncoloured tiling pattern of one `cell` square (the cell's own ops), `step` apart, under `matrix`. */
