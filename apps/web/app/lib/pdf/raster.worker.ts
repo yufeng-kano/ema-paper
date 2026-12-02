@@ -119,7 +119,7 @@ function canvasPainter(): GlyphPainter {
   }
 }
 
-const store = new GlyphStore()
+let store = new GlyphStore()
 const painter = canvasPainter()
 const readings = new Map<number, RegionReading>()
 
@@ -147,6 +147,11 @@ addEventListener('message', (event: MessageEvent<unknown>) => {
       return
     case 'drop':
       readings.delete(request.reading)
+      return
+    case 'forget':
+      // A scene's slots are the old store's, so the scenes go with it.
+      readings.clear()
+      store = new GlyphStore()
       return
     case 'region': {
       const { width, height, transform, dpr } = request

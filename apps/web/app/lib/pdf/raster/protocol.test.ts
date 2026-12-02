@@ -37,6 +37,7 @@ describe('the request guard', () => {
     expect(isRasterRequest(sceneRequest())).toBe(true)
     expect(isRasterRequest(regionRequest())).toBe(true)
     expect(isRasterRequest({ type: 'drop', reading: 0 })).toBe(true)
+    expect(isRasterRequest({ type: 'forget' })).toBe(true)
     expect(isRasterRequest({ ...regionRequest(), width: 1, height: MAX_TEXTURE_SIDE })).toBe(true)
   })
 

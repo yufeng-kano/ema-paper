@@ -41,6 +41,8 @@ export interface PageViewOptions {
   renderer: PageRenderer
   /** The pane's CSS size, for the sharp canvas's share of the cap. */
   pane(): Size
+  /** What the page's image textures weighed when it was last read, 0 when it never was. */
+  imageBytes: number
 }
 
 /** `drawn`: a canvas was swapped in or redrawn. `unchanged`: nothing needed drawing. `cancelled`: a
@@ -61,14 +63,20 @@ export interface SurfaceOptions {
   pane(): Size
   /** A base canvas already on screen, which the surface shows until its own first base replaces it. */
   base?: HTMLCanvasElement
+  /** What the page's image textures weighed when it was last read, 0 when it never was. */
+  imageBytes: number
 }
 
 /** The drawing half of a page; the text and link layers stay in `PageView`. */
 export interface PageSurface {
   /** A base canvas shows. */
   readonly painted: boolean
-  /** Device pixels the surface's canvases hold, for the total budget. */
-  readonly pixels: number
+  /** The bytes the surface holds now, for the document's budget (`budget.ts`). */
+  readonly bytes: number
+  /** The bytes of the page's images as textures, once a reading has uploaded them; 0 for Canvas 2D. */
+  readonly imageBytes: number
+  /** The bytes of the base it would get for a box of `width` × `height` CSS px at `dpr`. */
+  estimate(width: number, height: number, dpr: number): number
   /** Rejects with a `PdfFailure` when the page cannot be drawn. */
   draw(scale: number, dpr: number, view: DrawView): Promise<DrawOutcome>
   /** Stops work in flight; what shows stays. */
@@ -102,8 +110,8 @@ export class PageView {
     this.#host = options.host
     this.#page = options.page
     this.pageNumber = options.page.pageNumber
-    const { host, page, document, limits, pane } = options
-    this.#surface = options.renderer.surface({ host, page, document, limits, pane })
+    const { host, page, document, limits, pane, imageBytes } = options
+    this.#surface = options.renderer.surface({ host, page, document, limits, pane, imageBytes })
   }
 
   /** Whether a base canvas shows (the page is no longer a blank placeholder). */
@@ -111,9 +119,19 @@ export class PageView {
     return this.#surface.painted
   }
 
-  /** Device pixels the page's canvases hold now, for the total budget. */
-  get pixels(): number {
-    return this.#surface.pixels
+  /** The bytes the page's drawing half holds now, for the document's budget. */
+  get bytes(): number {
+    return this.#surface.bytes
+  }
+
+  /** The bytes it would hold out of view once drawn for a box of `width` × `height` CSS px at `dpr`: its base and its images. */
+  estimate(width: number, height: number, dpr: number): number {
+    return this.#surface.estimate(width, height, dpr) + this.#surface.imageBytes
+  }
+
+  /** What the page's images weigh as textures, which the viewer keeps for the page's next view. */
+  get imageBytes(): number {
+    return this.#surface.imageBytes
   }
 
   /**
@@ -153,8 +171,8 @@ export class PageView {
   }
 
   /**
-   * Gives the canvases' memory back, for the total budget or as the page leaves the render
-   * window. The text and link layers stay. The page is a white placeholder again until its next
+   * Gives back what the drawing half holds, for the document's budget or as the page leaves the
+   * render window. The text and link layers stay. The page is a white placeholder again until its next
    * `draw`.
    */
   release(): void {
@@ -166,7 +184,7 @@ export class PageView {
     const base = this.#surface.takeBase()
     this.#surface.destroy()
     const { host, page, document, limits, pane } = this.#options
-    this.#surface = next.surface({ host, page, document, limits, pane, base: base ?? undefined })
+    this.#surface = next.surface({ host, page, document, limits, pane, base: base ?? undefined, imageBytes: 0 })
   }
 
   /**

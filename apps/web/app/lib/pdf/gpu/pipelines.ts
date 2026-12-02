@@ -5,7 +5,7 @@
  * *Paints and layers*): the five pipelines a draw list's commands pick from, per target format, the mip pass, their
  * bind group layouts, the four samplers and the blank image.
  */
-import { TimedOut, within } from '../probe-draw'
+import { TimedOut, within } from './wait'
 import { MESH_WGSL } from './mesh'
 import { MIP_WGSL, STRIP_WGSL } from './shaders'
 

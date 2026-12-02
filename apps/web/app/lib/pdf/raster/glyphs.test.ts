@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { GlyphFlag, SceneBuilder, type FontRecord } from '../scene/scene.ts'
-import { GlyphStore, glyphSlots, packGlyphs } from './glyphs.ts'
+import { forgetsOutlines, GlyphStore, glyphSlots, packGlyphs } from './glyphs.ts'
 
 function font(loadedName: string, kind: FontRecord['kind']): FontRecord {
   return { loadedName, kind, css: null, vertical: false, remeasure: false, fontMatrix: [0.001, 0, 0, 0.001, 0, 0], bbox: null, procs: {} }
@@ -139,5 +139,29 @@ describe('the packing of new outlines', () => {
     const request = packGlyphs(['x', 'y'], (id) => (id === 'x' ? [1, 2] : [3]), new Set())!
     store.add(request.ids, request.offsets, request.paths)
     expect(Array.from(store.data.subarray(store.starts[store.slot('y')], store.used))).toEqual([3])
+  })
+})
+
+describe('forgetting every outline', () => {
+  const sent = new Map([['a', 40], ['b', 30], ['c', 20]])
+  const request = (bytes: number) => ({ type: 'glyphs' as const, ids: ['n'], offsets: Uint32Array.of(0, bytes / 4), paths: new Float32Array(bytes / 4) })
+
+  it('does not happen while what is held stays within the bound', () => {
+    expect(forgetsOutlines(sent, 90, request(8), [['n']], 100)).toBe(false)
+    expect(forgetsOutlines(sent, 90, request(12), [['n']], 100)).toBe(true)
+  })
+
+  it('counts what the readings that would read again use, each outline once', () => {
+    // 90 + 12 held; the live readings use a (40) twice and the new 12: 52 is over half of 102.
+    expect(forgetsOutlines(sent, 90, request(12), [['n', 'a'], ['a']], 100)).toBe(false)
+    // b and c (50) with the new 12 are 62, over half too; c alone with it is 32, under.
+    expect(forgetsOutlines(sent, 90, request(12), [['n', 'c'], ['b', 'unsent']], 100)).toBe(false)
+    expect(forgetsOutlines(sent, 90, request(12), [['n', 'c'], ['c', 'unsent']], 100)).toBe(true)
+  })
+
+  it('never happens twice in a row for pages too heavy for the bound', () => {
+    // Two pages of 60 and 70 under a bound of 100: the second is posted without a forget, and so is each again.
+    const first = new Map([['p', 60]])
+    expect(forgetsOutlines(first, 60, request(72), [['n'], ['p']], 100)).toBe(false)
   })
 })

@@ -1,7 +1,7 @@
 /**
  * The WebGPU renderer's developer console lines (docs/pdf-viewer.md § Stage 4: the WebGPU core, *The
  * console report*; § Stage 5: text; § Stage 6: paints and layers). English, unlocalised: they are printed only
- * under the developer switch, and carry numbers, feature names and device facts, never PDF text, a file name or a
+ * under `?pdfRenderer=webgpu`, and carry numbers, feature names and device facts, never PDF text, a file name or a
  * URL.
  */
 
@@ -83,6 +83,6 @@ export function jobLine(page: number, job: JobFigures): string {
     + `held ${figure(job.heldBytes / 1_000_000)} MB`
 }
 
-export function eventLine(event: 'lost' | 'recovered' | 'canvas 2d' | 'job failed' | 'gpu errors', detail: string): string {
+export function eventLine(event: 'lost' | 'recovered' | 'canvas 2d' | 'job failed' | 'gpu errors' | 'outlines dropped', detail: string): string {
   return `${REPORT_PREFIX} ${event}: ${detail}`
 }

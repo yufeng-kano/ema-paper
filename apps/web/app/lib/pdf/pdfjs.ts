@@ -151,7 +151,7 @@ export interface OpenPdfOptions {
   assetBase: string
   /** Called for each ask; a destroy while it is open settles the opening as a cancel. */
   onPassword(request: PdfPasswordRequest): void
-  /** `openOptions` of the renderer switch: none without it. */
+  /** `openOptions` of the document's renderer: none for Canvas 2D. */
   rendererOptions?: RendererOpenOptions
 }
 

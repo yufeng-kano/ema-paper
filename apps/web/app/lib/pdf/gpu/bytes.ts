@@ -1,11 +1,8 @@
 /**
  * The byte arithmetic of the GPU side (docs/pdf-viewer.md § Stage 4: the WebGPU core): the read-back layout
- * of a base, premultiplying an inline image, and what textures and canvases hold. Pure: no WebGPU global.
+ * of a base, premultiplying an inline image, and what a texture holds. Pure: no WebGPU global.
  */
 import { div255 } from '../raster/encode'
-
-/** A WebGPU canvas holds three surfaces of 4 bytes per pixel (docs/pdf-viewer.md § Safari). */
-export const CANVAS_BYTES_PER_PIXEL = 12
 
 /** copyTextureToBuffer's layout for an rgba8 width x height: bytesPerRow = ceil(4w / 256) * 256. */
 export function readbackLayout(width: number, height: number): { bytesPerRow: number; size: number } {

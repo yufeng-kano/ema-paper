@@ -79,6 +79,7 @@ describe('the console lines', () => {
   it('give each event with its detail', () => {
     expect(eventLine('lost', 'unknown')).toBe('[pdf webgpu] lost: unknown')
     expect(eventLine('recovered', '240 ms')).toBe('[pdf webgpu] recovered: 240 ms')
+    expect(eventLine('outlines dropped', '4100 outlines, 33 MB')).toBe('[pdf webgpu] outlines dropped: 4100 outlines, 33 MB')
     expect(eventLine('canvas 2d', 'no adapter after a loss')).toBe('[pdf webgpu] canvas 2d: no adapter after a loss')
   })
 })
