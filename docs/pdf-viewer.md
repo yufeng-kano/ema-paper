@@ -493,7 +493,7 @@ Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer dr
   - A layer takes at most half of the layer bytes still free in its job, at the largest of full, half, quarter and eighth resolution that keeps to that. So on a page of many layers the later ones are drawn softer before any is left out.
   - A layer that starts as a copy of its backdrop is never drawn smaller, since a copy is pixel for pixel, and may take all that is free.
   - What fits at no scale, and what would pass 256 passes, is drawn as nothing, and its row is counted as `GroupLayer`, `SoftMask`, `Tiling`, `Shading` or `Blend`. The rows a mask that cannot be drawn would mask are drawn as nothing too, since drawing them unmasked would show what the PDF hides. A knockout element whose blend does not fit draws nothing, its erase included.
-  - Only synthetic pages reach these bounds: the stress page of 400 groups, each of which needs a pass, and a page of nested soft masks, where three page-size masks and a page-size group that starts as a copy take all the layer bytes, so the mask inside that group fits at no scale.
+  - Only synthetic pages reach these bounds: the stress pages (a grid of 1,600 blends whose boxes touch, at a scale that is not a whole number, needs a pass apiece, and so does each of 400 groups), and a page of nested soft masks, where three page-size masks and a page-size group that starts as a copy take all the layer bytes, so the mask inside that group fits at no scale.
   - Layer bytes add up over the job: a layer nothing reads any more gives none back.
 - **Where stage 6 differs from pdf.js**, each measured against pdf.js's Canvas 2D in Node:
   - a layer drawn at a half, a quarter or an eighth is resampled bilinear: a full-page stress page of four nested groups at 500%, max 13 levels, no pixel over the mark;
@@ -507,7 +507,7 @@ Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer dr
   - a gray group is Rec. 709 luma, as pdf.js in Node; in a browser pdf.js uses `grayscale(1)` (E33);
   - one blended text run is one shape, its fills and then its strokes: where two of its glyphs cover the same pixel the ink is blended once, where pdf.js blends each glyph over the one before;
   - dodge, burn, hard light and the non-separable modes amplify stage 4's one-texel-row difference on an upscaled image;
-  - a tiling pattern's period is whole pixels per target, as in pdf.js, so the stretched base and the sharp canvas show slightly different densities during a zoom;
+  - a tiling cell is drawn at a whole number of texels per period, as in pdf.js, so its content is scaled by up to a texel per period differently on the stretched base and on the sharp canvas during a zoom;
   - an image mask in a Type 3 glyph shown in a pattern is filled with the pattern, as the PDF says; pdf.js fills it with the last plain colour set;
   - a stroke under a soft mask keeps its miter tips, which pdf.js cuts off at the box it composites: 0.1% of a test page;
   - a fill that lies inside one cell of a tiling pattern with a negative step is drawn, where pdf.js draws nothing;
@@ -515,13 +515,20 @@ Under `?pdfRenderer=webgpu`, with stage 4's open options, the WebGPU renderer dr
   - in a knockout group, a path filled and stroked at an alpha below 1, under a blend mode or a soft mask, takes its knockout shape from what its two paints drew together; pdf.js scales the shape by the smaller of the two alphas.
 - **Where pdf.js departs from the PDF specification, the renderer draws pdf.js's picture**: a non-isolated group on a transparent canvas, knockout per paint operation with the drawn alpha as the shape, a soft mask's blend mode taken when the mask is set, pdf.js's luminosity rounding, the worker's mesh lattice and extend stops, and hidden content drawing nothing and masking nothing.
 - **The console report.** A job with layers adds them to its line, inside the worker's figures: `worker 41 ms (212 instances, 0 glyphs, 18 KB alphas, 4 layers 21 MB, 1 reduced, 9 passes, 2 copies)`. `reduced` is printed only when a layer was drawn smaller. A job with no layers prints stage 5's line. A draw list the main thread cannot encode fails its job with `draw list:` and the rule it broke, before anything reaches the GPU.
-- **The pixel check.** A page agrees with pdf.js's Canvas 2D in the same browser, opened with the same options, at device pixel ratio 2, on the base and on the sharp canvas at 100% and 500%:
+- **The pixel check.** A page is compared with pdf.js's Canvas 2D in the same browser, opened with the same options, at device pixel ratio 2, on the base and on the sharp canvas at 100% and 500%:
   - over the whole page, at most 0.5% of pixels have no neighbour within 48 levels, as in stage 4; the one exception is the base of the mesh test page, at 0.55%, its outline ring;
-  - the not-drawn line is empty on every page but the stress page of 400 groups and the nested soft mask page;
-  - inside a gradient's box, two device pixels in from its edge, no channel is more than 3 levels off and the mean difference is at most 0.35 levels. That finds a stop 1% out of place, an extend left off, or the gradient one pixel off;
-  - inside a blended fill, two device pixels in, no channel is more than 8 levels off. That finds the nearest wrong mode;
-  - inside a soft mask's box, at most 0.2% of pixels are more than 32 levels off. That finds a hard mask one pixel out of place;
-  - inside a tiling pattern's box, at most 2% of pixels are more than 8 levels off. That finds a cell one pixel or one texel out of phase, or a period 1% off.
+  - the not-drawn line is empty on every page but the stress pages and the nested soft mask page;
+  - four closer marks look inside the boxes of one kind of paint, two device pixels in from the box's edge:
+    - a gradient: no channel is more than 3 levels off and the mean difference is at most 0.35 levels. That finds a stop 1% out of place, an extend left off, or the gradient one pixel off;
+    - a blended fill: no channel is more than 8 levels off. That finds the nearest wrong mode;
+    - a soft mask: at most 0.2% of pixels are more than 32 levels off. That finds a hard mask one pixel out of place;
+    - a tiling pattern: at most 2% of pixels are more than 8 levels off. That finds a cell one pixel or one texel out of phase, or a period 1% off;
+  - the check first breaks the reference in each of those four ways, and each must fail its mark.
+- **Where Chromium's own drawing keeps a page from a closer mark**, the mark stays, the page is read by eye and the cause is recorded here. Each was traced to how the reference is drawn:
+  - Chromium dithers a Canvas 2D gradient by one level: a smooth gradient is at most 1 level off, with a mean of 0.36 to 0.51 levels;
+  - an antialiased edge inside a box, of a shape, a clip, a glyph or a stroke, differs as any edge does in stage 4: single pixels up to 113 levels off in a gradient's box and up to 103 in a blend's;
+  - an image under a soft mask lands on a half-pixel tie that Chromium rounds its own way, as in stage 4: up to 1.2% of a mask's box;
+  - a tiling cell with detail under two pixels. Skia resamples a pattern with its phase in steps, and draws a one-pixel line on a diagonal thinner than its area. The cells have the same size and the same period as the renderer's, and 2% to 77% of such a pattern's box is more than 8 levels off, at most 9% of its ink more than 32.
 - **Never blank.** Stage 4's canvas rules are unchanged (§ Canvases). A job with layers is still one submit, so no frame shows a page without its groups, masks or patterns.
 - **Rows stay addressable.** A layer is drawn for its row, and the rows inside it keep their ids. Nothing merges rows or keeps a drawn layer for later.
 
