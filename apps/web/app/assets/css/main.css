@@ -499,3 +499,29 @@ a {
     scroll-behavior: auto !important;
   }
 }
+
+/* A figure's box on its original after a jump from the document (docs/pdf-viewer.md § Stage 2:
+   find and the jump to the original): an outline that stays and a wash that fades, over the
+   page or the image and never in the pointer's way. The PDF viewer and the image view place it. */
+.original-place {
+  position: absolute;
+  z-index: 3;
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .original-place {
+    animation: original-place-wash 0.7s var(--ease) both;
+  }
+}
+
+@keyframes original-place-wash {
+  from {
+    background-color: var(--find);
+  }
+  to {
+    background-color: transparent;
+  }
+}

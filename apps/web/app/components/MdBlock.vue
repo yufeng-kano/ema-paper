@@ -15,7 +15,9 @@
  * move can carry it across a page marker. An image the reader inserted is drawn the same way,
  * its address the caller's too (the document's images route), and copies back as its line.
  * `figureNote` is the caller's too: the note under a figure the figure check could not
- * confirm, drawn as chrome (`data-chrome`), so copy and find pass over it.
+ * confirm, drawn as chrome (`data-chrome`), so copy and find pass over it. With
+ * `figureOriginal` the note carries *See original*, which asks the caller to show the figure's
+ * box in the Original view (docs/pdf-viewer.md § Stage 2: find and the jump to the original).
  *
  * A quote draws its inner blocks through this same component, one level deep: what the
  * parser reads inside a quote never holds another quote or a figure.
@@ -32,12 +34,13 @@ const props = defineProps<{
   block: ResultBlock
   figureUrl?: string | null
   figureNote?: string | null
+  figureOriginal?: boolean
   cite?: CiteResolver
   links?: boolean
   files?: boolean
 }>()
 
-const emit = defineEmits<{ 'figure-error': [] }>()
+const emit = defineEmits<{ 'figure-error': []; 'figure-original': [] }>()
 
 const { t } = useI18n()
 
@@ -140,7 +143,22 @@ const figureSource = computed(() => {
       <UiIcon name="scan-text" />
       <span>{{ t('viewer.figurePending') }}</span>
     </div>
-    <p v-if="figureNote" class="figure-note" data-chrome>{{ figureNote }}</p>
+    <p v-if="figureNote" class="figure-note" data-chrome>
+      {{ figureNote }}
+      <!-- Its presses stop here, as the viewer's other controls among the blocks do, so none
+           opens the block's editor. -->
+      <button
+        v-if="figureOriginal"
+        type="button"
+        class="figure-original"
+        @pointerdown.stop
+        @mousedown.stop
+        @mouseup.stop
+        @click.stop="emit('figure-original')"
+      >
+        {{ t('viewer.figureOriginal') }}
+      </button>
+    </p>
     <!-- Only the caption the page carried: the generated `figN` name and the bbox are how
          a crop is addressed, not something a reader was asked to read. -->
     <figcaption v-if="block.caption" class="figure-caption">

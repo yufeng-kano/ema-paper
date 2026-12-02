@@ -38,7 +38,7 @@ import {
   type Placement,
 } from '~/lib/media/image-zoom'
 import { attachPinch, type GesturePoint } from '~/lib/pdf/gestures'
-import type { Size } from '~/lib/pdf/layout'
+import type { Rect, Size } from '~/lib/pdf/layout'
 import { percentOf } from '~/lib/pdf/zoom'
 import { zoomKey } from '~/lib/shortcuts'
 
@@ -54,6 +54,10 @@ const props = defineProps<{
   phone: boolean
   /** Where the reader was when this view last unmounted. */
   initial: ImageReturn | null
+  /** A figure's box, in fractions of the image from its top left, which a jump from the document
+   *  asks to see: outlined, and centred in the pane where the image scrolls (docs/pdf-viewer.md
+   *  § Stage 2: find and the jump to the original, *The jump from the document*). */
+  box: Rect | null
 }>()
 
 const emit = defineEmits<{ state: [state: ImageViewerState]; close: [] }>()
@@ -170,6 +174,20 @@ const imageStyle = computed(() => {
     : undefined
 })
 
+/** The figure's box on the image box, in stage px. */
+const boxStyle = computed(() => {
+  const placed = placement.value
+  const box = props.box
+  return placed && box
+    ? {
+        left: `${placed.left + box.left * placed.box.width}px`,
+        top: `${placed.top + box.top * placed.box.height}px`,
+        width: `${box.width * placed.box.width}px`,
+        height: `${box.height * placed.box.height}px`,
+      }
+    : null
+})
+
 /** A failure's cause in the reader's words: under the sheet's title, and in its announcement. */
 function causeText(kind: MediaFailureKind): string {
   switch (kind) {
@@ -221,8 +239,12 @@ async function onLoad(event: Event) {
   await nextTick()
   const el = pane.value
   const placed = placement.value
-  if (props.initial && el && placed) {
-    el.scrollTo(scrollForPoint(props.initial.centre, paneCentre(), placed, paneSize.value))
+  // A figure a jump asked for comes before where the reader last was.
+  const centre = props.box
+    ? { fx: props.box.left + props.box.width / 2, fy: props.box.top + props.box.height / 2 }
+    : props.initial?.centre
+  if (centre && el && placed) {
+    el.scrollTo(scrollForPoint(centre, paneCentre(), placed, paneSize.value))
   }
   announce(t('viewer.media.opened'))
 }
@@ -557,6 +579,7 @@ defineExpose({
           @load="onLoad"
           @error="onError"
         >
+        <div v-if="boxStyle" class="original-place" aria-hidden="true" :style="boxStyle" />
       </div>
     </main>
     <p class="sr-only" role="status" aria-live="polite">{{ liveText }}</p>

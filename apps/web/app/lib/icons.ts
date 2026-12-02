@@ -35,6 +35,7 @@ export type IconName =
   | 'folder-input'
   | 'folder-plus'
   | 'file-text'
+  | 'file-search'
   | 'image'
   | 'upload'
   | 'chevron-right'

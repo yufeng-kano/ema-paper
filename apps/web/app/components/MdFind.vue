@@ -2,9 +2,8 @@
 /**
  * Find in the rendered document (docs/web.md § Result viewer).
  *
- * A floating surface, positioned by its caller: it hovers over the document rather than
- * taking a row above it, because a reader who opens a search to find the paragraph they are
- * looking at must not have that paragraph move first.
+ * The bar itself is `ViewerFindBar`, which the original's find draws too; this is the search
+ * over the rendered document.
  *
  * Hits are painted with the **CSS Custom Highlight API**: ranges handed to the browser to
  * colour, with the DOM left exactly as it was. Wrapping hits in `<mark>` would cut the
@@ -21,6 +20,8 @@
  * collapsed section hides (`.folded`): a hit there counts like any other, and becoming the
  * current one asks the viewer to open its section (docs/web.md § Result viewer).
  */
+import { clearFind, paintFind } from '~/lib/find-highlight'
+
 const props = defineProps<{
   /** The scrolling document pane — what is searched, and what is scrolled to a hit. */
   scroller: HTMLElement | null
@@ -35,30 +36,11 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const query = ref('')
-const field = ref<HTMLInputElement | null>(null)
+const bar = ref<{ focus(): void } | null>(null)
 /** Ranges into the live document. `shallowRef` because a Range is a DOM object: making its
  *  internals reactive would be work on every keystroke that buys nothing. */
 const hits = shallowRef<Range[]>([])
 const current = ref(0)
-
-/** Registered highlight names. Two, because the hit you are on has to be findable among the
- *  others — one wash, one solid. */
-const ALL = 'sightread-find'
-const ONE = 'sightread-find-current'
-
-/** A `Highlight` is a set of ranges, and `CSS.highlights` the registry they are named in.
- *  Typed here rather than relied on from `lib.dom`, which is also the capability check: a
- *  browser without the API returns null and the bar simply does not paint. */
-type Registry = { set: (name: string, ranges: Set<Range>) => void; delete: (name: string) => void }
-type HighlightCtor = new () => Set<Range>
-
-function registry(): Registry | null {
-  return (globalThis.CSS as unknown as { highlights?: Registry } | undefined)?.highlights ?? null
-}
-
-function highlightCtor(): HighlightCtor | null {
-  return (globalThis as unknown as { Highlight?: HighlightCtor }).Highlight ?? null
-}
 
 /**
  * Re-runs the search. `reset` sends the cursor back to the first hit — what a new query
@@ -131,21 +113,7 @@ function scan(reset: boolean): void {
 }
 
 function paint(): void {
-  const highlights = registry()
-  const Highlight = highlightCtor()
-  if (!highlights || !Highlight) {
-    return
-  }
-  highlights.delete(ALL)
-  highlights.delete(ONE)
-  if (!hits.value.length) {
-    return
-  }
-  const rest = new Highlight()
-  const one = new Highlight()
-  hits.value.forEach((range, index) => (index === current.value ? one : rest).add(range))
-  highlights.set(ALL, rest)
-  highlights.set(ONE, one)
+  paintFind(hits.value, hits.value[current.value] ?? null)
 }
 
 /** How much of the pane counts as "already on screen" — a hit against the very top edge is
@@ -185,20 +153,6 @@ function step(delta: number): void {
   current.value = (current.value + delta + hits.value.length) % hits.value.length
   paint()
   void reveal()
-}
-
-function onKey(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    // The dialog closes on Escape from a listener on `document`. A search you are still
-    // inside must not take the whole document with it, so this one stops here.
-    event.stopPropagation()
-    emit('close')
-    return
-  }
-  if (event.key === 'Enter') {
-    event.preventDefault()
-    step(event.shiftKey ? -1 : 1)
-  }
 }
 
 const count = computed(() => {
@@ -257,11 +211,6 @@ function observe(root: HTMLElement | null): void {
   observer.observe(root, { childList: true, subtree: true, characterData: true })
 }
 
-function focus(): void {
-  field.value?.focus()
-  field.value?.select()
-}
-
 watch(query, () => scan(true))
 watch(
   () => props.scroller,
@@ -271,151 +220,28 @@ watch(
   },
 )
 
-onMounted(() => {
-  observe(props.scroller)
-  focus()
-})
+onMounted(() => observe(props.scroller))
 
 onBeforeUnmount(() => {
   observer?.disconnect()
   if (pending) {
     clearTimeout(pending)
   }
-  const highlights = registry()
-  highlights?.delete(ALL)
-  highlights?.delete(ONE)
+  clearFind()
 })
 
-defineExpose({ focus })
+defineExpose({ focus: () => bar.value?.focus() })
 </script>
 
 <template>
-  <div class="find">
-    <UiIcon class="find-glyph" name="search" />
-    <!-- A plain input, not `UiTextInput`: this is a toolbar field that has to read as part
-         of the bar it sits in, not a bordered control on a form. -->
-    <input
-      ref="field"
-      v-model="query"
-      class="find-field"
-      type="text"
-      autocomplete="off"
-      spellcheck="false"
-      :placeholder="t('viewer.findPlaceholder')"
-      :aria-label="t('viewer.find')"
-      @keydown="onKey"
-    >
-    <span class="find-count tabular" aria-live="polite">{{ count }}</span>
-    <UiButton
-      variant="ghost"
-      size="sm"
-      icon-only
-      :label="t('viewer.findPrev')"
-      :disabled="!hits.length"
-      @click="step(-1)"
-    >
-      <template #icon><UiIcon name="chevron-up" /></template>
-    </UiButton>
-    <UiButton
-      variant="ghost"
-      size="sm"
-      icon-only
-      :label="t('viewer.findNext')"
-      :disabled="!hits.length"
-      @click="step(1)"
-    >
-      <template #icon><UiIcon name="chevron-down" /></template>
-    </UiButton>
-    <UiButton variant="ghost" size="sm" icon-only :label="t('viewer.findClose')" @click="emit('close')">
-      <template #icon><UiIcon name="close" /></template>
-    </UiButton>
-  </div>
+  <ViewerFindBar
+    ref="bar"
+    v-model="query"
+    :placeholder="t('viewer.findPlaceholder')"
+    :label="t('viewer.find')"
+    :count="count"
+    :can-step="hits.length > 0"
+    @step="step"
+    @close="emit('close')"
+  />
 </template>
-
-<style scoped>
-/* A glass capsule over the document, as the reader's toolbar is: it hovers over the page
-   rather than being cut into it (docs/web.md § Design system, *Glass is for what floats*). */
-.find {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--control-height-lg);
-  padding: 0 var(--space-1) 0 var(--space-4);
-  border-radius: var(--radius-full);
-  background: var(--glass);
-  box-shadow: var(--shadow-glass), var(--shadow-menu);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  animation: find-in var(--duration-fast) var(--ease-enter);
-}
-
-/* Without blur support the translucency would leave text over text, so it goes opaque. */
-@supports not (backdrop-filter: blur(1px)) {
-  .find {
-    background: var(--paper);
-  }
-}
-
-@keyframes find-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-.find-glyph {
-  flex-shrink: 0;
-  width: 15px;
-  height: 15px;
-  color: var(--faint);
-}
-
-.find-field {
-  flex: 1;
-  min-width: 0;
-  height: var(--control-height-sm);
-  border: none;
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--text-sm);
-}
-
-.find-field:focus {
-  /* The bar is the field: a ring around the input alone would draw a box inside a box. */
-  outline: none;
-}
-
-.find-field::placeholder {
-  color: var(--faint);
-}
-
-.find-count {
-  flex-shrink: 0;
-  padding-inline: var(--space-1);
-  color: var(--faint);
-  font-size: var(--text-2xs);
-  white-space: nowrap;
-}
-
-/* Safari on iOS zooms into a field smaller than 16px. */
-@media (pointer: coarse) {
-  .find-field {
-    font-size: 16px;
-  }
-}
-</style>
-
-<style>
-/* Unscoped on purpose: `::highlight()` paints ranges that live inside the *document's*
-   elements, which carry the result viewer's scope attribute rather than this component's, so
-   a scoped rule would match nothing. Only the properties the spec allows on a highlight
-   pseudo are set here — `background-color`, not the `background` shorthand. */
-::highlight(sightread-find) {
-  background-color: var(--find);
-}
-
-::highlight(sightread-find-current) {
-  background-color: var(--find-current);
-  color: var(--find-current-fg);
-}
-</style>

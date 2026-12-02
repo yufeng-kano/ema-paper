@@ -106,6 +106,7 @@ import {
   type ImageZoomTarget,
 } from '~/lib/media/image-zoom'
 import type { MenuFact, MenuItem, Point } from '~/lib/menu'
+import type { PagePlace } from '~/lib/pdf/layout'
 import {
   PHONE_MULTIPLES,
   ZOOM_PRESETS,
@@ -1762,6 +1763,18 @@ function blockMenuItems(keys: readonly string[]): MenuItem[] {
   items.push(
     { key: 'copy', label: t('viewer.block.copy'), icon: 'copy', shortcut: keyLabel('mod+shift+c') },
     { key: 'link', label: t('viewer.block.link'), icon: 'link' },
+    // A markdown document has no original; a parse that kept none says so.
+    ...(props.markdownDocument
+      ? []
+      : [
+          {
+            key: 'original',
+            label: t('viewer.block.original'),
+            icon: 'file-search' as const,
+            disabled: !props.original,
+            description: props.original ? undefined : t('viewer.noOriginal'),
+          },
+        ]),
     {
       key: 'turn',
       label: t('viewer.block.turnInto'),
@@ -1830,6 +1843,10 @@ function onBlockMenuSelect(choice: string) {
   } else if (choice === 'link') {
     copyLink(heads[0]!)
     menuAfter = keep
+  } else if (choice === 'original') {
+    // The document goes with the Markdown view, so there is no block to hand focus back to.
+    menuAfter = { keys: menu.keys, focus: false }
+    showInOriginal(heads[0]!)
   } else if (choice.startsWith('turn:')) {
     const turned = turnRows(range, choice.slice('turn:'.length) as BlockKindName)
     menuAfter = { keys: turned.length ? turned : menu.keys, focus: true }
@@ -3925,23 +3942,28 @@ async function openFind() {
  * Ctrl/Cmd+F, taken from the browser while this dialog is open. The document is a scroll
  * region inside an overlay, and the native find bar cannot usefully reach into it — it
  * matches text the reader cannot see and scrolls the page behind the dialog. Only on the
- * Markdown view: the Original view has no find of its own yet, so the browser's searches the
- * PDF's text layers drawn at the time (docs/web.md § Find and copy), and the PDF viewer reads
- * its zoom keys itself.
+ * Markdown view: the PDF viewer reads ⌘F for its own find, and its zoom keys, itself
+ * (docs/pdf-viewer.md § Stage 2: find and the jump to the original).
  *
  * And ⌘[ (Ctrl+[ elsewhere), the way back — taken for as long as the Markdown view shows, pill
  * or not: on Apple platforms it is the browser's Back, and a reader who has learned the key
- * must not be thrown off the document by pressing it once too often.
+ * must not be thrown off the document by pressing it once too often. On the Original view it
+ * is taken only while a jump's pill shows there.
  */
 function onDocumentKey(event: KeyboardEvent) {
-  if (tab.value !== 'markdown') {
-    return
-  }
+  const shown = tab.value === 'markdown' ? scroller.value : originalPlace.value ? originalView.value : null
   // Not while a dialog is open over the viewer — the settings dialog a conversation's
   // context card opens keeps the viewer mounted underneath. Find would then move focus into
   // the hidden document, and ⌘[ would be swallowed instead of reaching the dialog.
   const dialogs = document.querySelectorAll('[aria-modal="true"]')
-  if (dialogs[dialogs.length - 1] !== scroller.value?.closest('[aria-modal="true"]')) {
+  if (!shown || dialogs[dialogs.length - 1] !== shown.closest('[aria-modal="true"]')) {
+    return
+  }
+  if (tab.value === 'original') {
+    if (matches(event, 'mod+[')) {
+      event.preventDefault()
+      void backFromOriginal()
+    }
     return
   }
   if (event.key === 'f' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
@@ -3964,8 +3986,17 @@ let documentScroll = 0
 /** The PDF viewer (docs/pdf-viewer.md § Stage 1: the Canvas 2D viewer): what the header's
  *  zoom controls ask of it, and what it last said of itself — null until it first does, and
  *  again once the Original view has gone. */
-const pdf = ref<{ zoomIn(): void; zoomOut(): void; zoomTo(target: ZoomTarget): void } | null>(null)
+const pdf = ref<{
+  zoomIn(): void
+  zoomOut(): void
+  zoomTo(target: ZoomTarget): void
+  openFind(): void
+  closeFind(): void
+} | null>(null)
 const pdfState = ref<PdfViewerState | null>(null)
+/** The PDF viewer's own find bar is open (docs/pdf-viewer.md § Stage 2: find and the jump to
+ *  the original, *Find*). */
+const pdfFinding = ref(false)
 /** Where the reader was in the PDF when they left for Markdown. The viewer goes with the
  *  Original view and reads the file again on the way back, so it is handed this to open on
  *  the same page at the same zoom. */
@@ -3993,6 +4024,67 @@ const imageReturn = shallowRef<ImageReturn | null>(null)
 const imageShown = computed(() => tab.value === 'original' && props.original?.kind === 'image')
 /** Either original with a zoom: the header's zoom controls, and More's phone zoom group. */
 const originalShown = computed(() => pdfShown.value || imageShown.value)
+
+// --- the jump to the original ---------------------------------------------------
+
+/** The Original view's element, for the keys read while a jump's pill shows there. */
+const originalView = ref<HTMLElement | null>(null)
+
+/**
+ * A jump from a block to its place in the original (docs/pdf-viewer.md § Stage 2: find and the
+ * jump to the original, *The jump from the document*): the page and, for a figure, its box,
+ * which the Original view shows; the pill's text, the section the reader left; and the block
+ * they came from, which takes focus on the way back. Null while there is none.
+ */
+const originalPlace = shallowRef<(PagePlace & { label: string; key: string; src: string }) | null>(null)
+
+/** *Show in original*, and a figure's *See original*: the Original view at the block's page.
+ *  The view is not written as the document's own: the reader is looking something up. */
+function showInOriginal(entry: PlacedBlock) {
+  if (!props.original) {
+    return
+  }
+  const section = currentSection()
+  const heading = section ? headingAt.value.get(blockKey(section)) : undefined
+  const block = entry.block
+  const sits = pages.value[entry.page]
+  const [ymin, xmin, ymax, xmax] = block.kind === 'fig' ? block.bbox : [0, 0, 0, 0]
+  originalPlace.value = {
+    // A figure keeps its own page; any other block has the page it sits in.
+    page: block.kind === 'fig' ? block.page : sits && !sits.unmarked ? sits.page : 1,
+    box:
+      block.kind === 'fig'
+        ? { left: xmin / 1000, top: ymin / 1000, width: (xmax - xmin) / 1000, height: (ymax - ymin) / 1000 }
+        : null,
+    label: heading ? t('viewer.back.heading', { heading: heading.plain }) : t('viewer.back.top'),
+    key: blockKey(entry),
+    src: block.src,
+  }
+  tab.value = 'original'
+}
+
+/** A figure's *See original*, by its block's key. */
+function showFigureInOriginal(key: string) {
+  const entry = placed.value[placedIndex.value.get(key) ?? -1]
+  if (entry) {
+    showInOriginal(entry)
+  }
+}
+
+/** The pill on the Original view, or ⌘[ there: Markdown where the reader was, focus on the
+ *  block they came from. */
+async function backFromOriginal() {
+  const place = originalPlace.value
+  if (!place) {
+    return
+  }
+  tab.value = 'markdown'
+  await nextTick()
+  const key = wayBackKey(place)
+  if (key) {
+    scroller.value?.querySelector<HTMLElement>(`[data-block="${key}"]`)?.focus({ preventScroll: true })
+  }
+}
 
 /** The shown original's zoom, as the header reads it: null until it has one to give (a PDF
  *  until page 1's size is known or behind a password or an error, an image until it has
@@ -4139,18 +4231,24 @@ watch(tab, async (view) => {
     closeOverBlocks()
     return
   }
+  // A jump's place and its pill go with the Original view, however it is left. While they
+  // still showed, the reader was looking something up: the place they had in the original
+  // before it is kept, with the zoom they left at.
+  const lookup = originalPlace.value !== null
+  originalPlace.value = null
+  pdfFinding.value = false
   // The PDF viewer goes with the Original view: where it stood is kept for the way back,
   // unless it never got that far (a password prompt or an error).
   const left = pdfState.value
   if (left?.ready && left.page > 0) {
-    pdfReturn.value = { page: left.page, zoom: left.zoom }
+    pdfReturn.value = { page: lookup ? (pdfReturn.value?.page ?? 1) : left.page, zoom: left.zoom }
   }
   pdfState.value = null
   // The image view goes the same way, and may read the file again on the way back: it is
   // served `no-store`.
   const leftImage = imageState.value
   const centre = image.value?.centre()
-  if (leftImage?.ready && centre) {
+  if (leftImage?.ready && centre && !lookup) {
     imageReturn.value = { zoom: leftImage.zoom, centre }
   }
   imageState.value = null
@@ -4258,8 +4356,8 @@ const moreFacts = computed<MenuFact[]>(() => {
   ]
 })
 
-/** More holds Find on a phone's Markdown view, above the facts. */
-const moreFind = computed(() => phone.value && tab.value === 'markdown')
+/** More holds Find on a phone's Markdown view and on a PDF's Original view, above the facts. */
+const moreFind = computed(() => phone.value && (tab.value === 'markdown' || pdfShown.value))
 
 /** Whether More has what its menu is made of: the result, for a converted document — a menu
  *  that grew under the pointer when the facts arrived would no longer fit where it was
@@ -4278,7 +4376,17 @@ const moreReady = computed(() => (props.markdownDocument ? moreFind.value : conv
 const moreItems = computed<MenuItem[]>(() => [
   // On a phone Find leaves the header for More, first (docs/web.md § Result viewer, *On a
   // phone and a tablet*).
-  ...(moreFind.value ? [{ key: 'find', label: t('viewer.findLabel'), icon: 'search' as const }] : []),
+  ...(moreFind.value
+    ? [
+        {
+          key: 'find',
+          label: t('viewer.findLabel'),
+          icon: 'search' as const,
+          // A PDF has nothing to search until it is open.
+          disabled: pdfShown.value && !pdfState.value?.ready,
+        },
+      ]
+    : []),
   {
     key: 'original',
     label: t('viewer.view.original'),
@@ -4378,7 +4486,11 @@ function fileOperation(operation: 'rename' | 'duplicate' | 'show' | 'trash') {
 
 function onMoreSelect(key: string) {
   if (key === 'find') {
-    void openFind()
+    if (pdfShown.value) {
+      pdf.value?.openFind()
+    } else {
+      void openFind()
+    }
     return
   }
   // *Open in new tab* is a link, and has opened the tab itself.
@@ -5042,6 +5154,18 @@ watch(
             <template #icon><UiIcon name="plus" /></template>
           </UiButton>
           <span class="capsule-rule" aria-hidden="true" />
+          <!-- Find over the PDF's own text; an image has none. -->
+          <UiButton
+            v-if="pdfShown"
+            variant="ghost"
+            icon-only
+            :label="t('viewer.findLabel')"
+            :aria-pressed="pdfFinding ? 'true' : 'false'"
+            :disabled="!pdfState?.ready"
+            @click="pdfFinding ? pdf?.closeFind() : pdf?.openFind()"
+          >
+            <template #icon><UiIcon name="search" /></template>
+          </UiButton>
         </template>
 
         <!-- The original, saved, wherever it shows. A failed parse's is *Download original*,
@@ -5098,7 +5222,7 @@ watch(
       <!-- The original: the file itself, whatever the parse made of it — a PDF drawn by the
            app's own viewer, an image in the image view (docs/web.md § Result viewer,
            *Original and Markdown*; docs/media-viewer.md § The image view). -->
-      <div v-if="tab === 'original' && original" class="original-view">
+      <div v-if="tab === 'original' && original" ref="originalView" class="original-view">
         <!-- A failed parse: that the conversion did not finish, what the reader still has,
              and the retry (docs/web.md § Files, *A failed parse opens on its original*).
              Always rendered, as the document's notes are: grid auto-placement would
@@ -5129,7 +5253,10 @@ watch(
           :download-size="original.downloadSize"
           :phone="phone"
           :initial="pdfReturn"
+          :place="originalPlace"
           @state="pdfState = $event"
+          @finding="pdfFinding = $event"
+          @place-left="originalPlace = null"
           @close="emit('close')"
         />
         <MediaImageViewer
@@ -5141,9 +5268,12 @@ watch(
           :download-size="original.downloadSize"
           :phone="phone"
           :initial="imageReturn"
+          :box="originalPlace?.box ?? null"
           @state="imageState = $event"
           @close="emit('close')"
         />
+        <!-- After a jump from the document: the way back to it, as the Markdown view's pill. -->
+        <PaneFoot v-if="originalPlace" :hint="false" :back="originalPlace.label" :note="null" @back="backFromOriginal" />
       </div>
 
       <UiBanner v-else-if="errorMessage" class="state" tone="error">{{ errorMessage }}</UiBanner>
@@ -5398,7 +5528,9 @@ watch(
                           :block="{ ...block, caption: null }"
                           :figure-url="figureUrl(block)"
                           :figure-note="figureNote(block)"
+                          :figure-original="original !== null"
                           @figure-error="onFigureError(block)"
+                          @figure-original="showFigureInOriginal(key)"
                         />
                         <RichEditor
                           :ref="setBlockEditor"
@@ -5432,7 +5564,9 @@ watch(
                       :block="block"
                       :figure-url="figureUrl(block)"
                       :figure-note="figureNote(block)"
+                      :figure-original="original !== null"
                       @figure-error="onFigureError(block)"
+                      @figure-original="showFigureInOriginal(key)"
                     />
                     <!-- What a collapsed section hides, named for what pressing it does. -->
                     <button
@@ -6216,6 +6350,7 @@ watch(
    the window scrolls sideways in its own pane rather than widening the grid: the PDF's or the
    image's pane is the row. */
 .original-view {
+  position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);

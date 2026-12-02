@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   boxPx,
+  boxScroll,
   createLayout,
   currentPage,
   DESKTOP_SPACING,
@@ -166,6 +167,31 @@ describe('jumps and destinations', () => {
     expect(destinationOffset(layout, 2, null)).toBe(jumpOffset(layout, 2))
     expect(destinationOffset(layout, 2, 0)).toBe(jumpOffset(layout, 2))
     expect(destinationOffset(layout, 2, 0.5)).toBe(layout.tops[2]! + 528 - 16)
+  })
+})
+
+describe('a box of a page', () => {
+  const layout = createLayout(4, LETTER, 1, DESKTOP_SPACING)
+  const pane = { width: 1000, height: 600 }
+
+  it('is centred in the pane, and never scrolled sideways on a page that fits', () => {
+    // A box 10% of the page each way, at its middle: 106 px tall on a 1056 px page.
+    const scroll = boxScroll(layout, 2, { left: 0.45, top: 0.45, width: 0.1, height: 0.1 }, pane)
+    expect(scroll.top).toBeCloseTo(layout.tops[2]! + 528 - 300, 6)
+    expect(scroll.left).toBe(0)
+  })
+
+  it('shows the start of a box longer than the pane, one gap inside it', () => {
+    const scroll = boxScroll(layout, 1, { left: 0, top: 0.1, width: 1, height: 0.8 }, pane)
+    expect(scroll.top).toBeCloseTo(layout.tops[1]! + 105.6 - 16, 6)
+  })
+
+  it('scrolls sideways to a box on a page wider than the pane', () => {
+    const wide = scaleLayout(layout, 2)
+    const page = pageRect(wide, 0, pane.width)
+    const scroll = boxScroll(wide, 0, { left: 0.8, top: 0, width: 0.1, height: 0.05 }, pane)
+    expect(scroll.left).toBeCloseTo(page.left + 0.85 * page.width - 500, 6)
+    expect(scroll.top).toBe(0)
   })
 })
 

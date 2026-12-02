@@ -188,6 +188,14 @@ defineProps<{ name: IconName }>()
       <path d="M16 13H8M16 17H8M10 9H8" />
     </template>
 
+    <!-- file-search: a block's place in the original. -->
+    <template v-else-if="name === 'file-search'">
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="M4.268 21a2 2 0 0 0 1.727 1H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3" />
+      <path d="m9 18-1.5-1.5" />
+      <circle cx="5" cy="14" r="3" />
+    </template>
+
     <!-- image: a parsed image, distinguished from a PDF at a glance in the list. -->
     <template v-else-if="name === 'image'">
       <rect x="3" y="3" width="18" height="18" rx="2" />

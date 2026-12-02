@@ -36,7 +36,7 @@ The viewer is built in stages, each delivered on its own. The code is at stage 7
 |-------|------------------|
 | 0 | These rules and the device check (§ Recorded devices) |
 | 1 | The in-app viewer on pdf.js's Canvas 2D renderer, with its own layout, zoom, page indicator, text layer and links, in place of the browser's own viewer in a frame |
-| 2 | Find in the original, and a jump from a figure to its box on the page |
+| 2 | Find in the original, and a jump from a block of the document to its page, a figure to its box |
 | 3 | The adapter and the page scene, compared in Node with pdf.js's Canvas 2D renderer, drawing nothing |
 | 4 | The WebGPU renderer's core: fills, strokes, clips and images |
 | 5 | Text: glyphs with an outline filled as paths, glyphs without one drawn with `fillText`, text clips and Type 3 glyphs |
@@ -45,7 +45,7 @@ The viewer is built in stages, each delivered on its own. The code is at stage 7
 
 - The Original view of a PDF is the stage 1 viewer (§ Stage 1: the Canvas 2D viewer). The browser's own viewer is what *Open in new tab* shows.
 - Stage 1 adds `pdfjs-dist`, and with it `THIRD_PARTY_NOTICES` and a licence check (§ Licences).
-- Stage 2 starts from one page frame for the viewer and the figure boxes, and that part is built: a parse sizes and renders a page by its CropBox, turned by its rotation, which is the page view pdf.js draws ([parsing.md](./parsing.md) § The page frame). Find and the figure jump are not built yet.
+- Stage 2 starts from one page frame for the viewer and the figure boxes, and that part is built: a parse sizes and renders a page by its CropBox, turned by its rotation, which is the page view pdf.js draws ([parsing.md](./parsing.md) § The page frame). Find and the jump are § Stage 2: find and the jump to the original.
   - A figure's box is 0–1000 of that frame from parse `pipeline_version` 11 on. An earlier parse's boxes are 0–1000 of the MediaBox, the same thing unless the page's two boxes differ.
 - Stages 3 to 7 are built in that order, one PR each, and stage 2 after them. No stage waits on a speed measurement.
 - Stage 3 changes nothing a reader's browser loads. Its comparison runs in Node (§ Stage 3: the scene check).
@@ -242,7 +242,7 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
 ### Phone
 
 - **The header** is the compact one of the result viewer's phone layout: *Close* at the left, the filename centred at 14px semibold with no tracking, and at the right a capsule of *Download* and *More* only ([web.md](./web.md) § Result viewer, *On a phone and a tablet*).
-- **More** has the same facts and views as on desktop, then a zoom group, set off by a rule: *Fit width* (*符合寬度*), *Zoom to 2×*, *Zoom to 3×* and *Zoom to 5×* (*放大 2 倍*, *放大 3 倍*, *放大 5 倍*), multiples of fit width with the current one checked, then the file operations and *Open in new tab*, in the order of [media-viewer.md](./media-viewer.md) § The More menu. So zoom works without a gesture, under VoiceOver or Switch Control. It has no *Find* on the Original view.
+- **More** has the same facts and views as on desktop, then a zoom group, set off by a rule: *Fit width* (*符合寬度*), *Zoom to 2×*, *Zoom to 3×* and *Zoom to 5×* (*放大 2 倍*, *放大 3 倍*, *放大 5 倍*), multiples of fit width with the current one checked, then the file operations and *Open in new tab*, in the order of [media-viewer.md](./media-viewer.md) § The More menu. So zoom works without a gesture, under VoiceOver or Switch Control. From stage 2 its first item on the Original view is *Find* (§ Stage 2: find and the jump to the original).
 - **Pinch** zooms about the fingers, from fit width up to 5 × fit width.
 - **A double tap** toggles between fit width and 2 × fit width, about the point tapped.
 - The pane takes pinch and double tap with `touch-action: pan-x pan-y` and its own handlers. The viewport meta keeps page zoom: no `user-scalable=no` and no `maximum-scale`.
@@ -272,9 +272,9 @@ The Original view of a PDF draws the file with pdf.js's display API and its Canv
 
 ### What stage 1 does not do
 
-- **No find in the original.** Ctrl/⌘F is left to the browser on the Original view, and finds only in the text layers mounted at the time. *Open in new tab* is the way to search the whole file.
+- No find in the original and no jump from the document to it: both are stage 2 (§ Stage 2: find and the jump to the original).
 - **No print.** Ctrl/⌘P is left to the browser. *Open in new tab* is the way to print.
-- No thumbnail sidebar and no jump from a figure to its box (stage 2). Images, video, audio and other files have their own views ([media-viewer.md](./media-viewer.md)).
+- No thumbnail sidebar. Images, video, audio and other files have their own views ([media-viewer.md](./media-viewer.md)).
 - No go-to-page key and no fit-width key.
 - No form fields, no annotation editing, no PDF JavaScript, no ICC colour management (qcms is WebAssembly) and no XFA.
 
@@ -386,6 +386,91 @@ The stage 1 viewer is checked by hand with this list on the owner's Mac and iPho
 10. Long-press a word. The system's selection appears and the page does not zoom.
 11. Tap a web link inside the PDF. It opens in a new tab.
 12. Turn on dark mode. The pages stay white and the pill is readable.
+
+## Stage 2: find and the jump to the original
+
+Stage 2 adds two things to the Original view of a PDF: find over the whole file, and a way from a block of the document to its place in the file. Both stand on the one page frame of [parsing.md](./parsing.md) § The page frame.
+
+### Find
+
+- **The same find bar as the Markdown view** ([web.md](./web.md) § Result viewer, *Find and copy*): the glass capsule at the pane's top right, the field, the counter, previous, next and close. It is one component, `ViewerFindBar`, drawn by both views.
+  - The header's Find button opens it on the Original view of a PDF, and Ctrl/⌘F does while the viewer's dialog is the topmost one. The browser's own find is suppressed there.
+  - On a phone it is More's first item, *Find*, and the bar lies across the pane's top.
+  - The button is disabled until the document is open. An image's Original view has no Find.
+  - Enter and Shift+Enter step. Escape closes the bar and not the viewer, from the field and from anywhere in the pane, so a reader who clicked a page to select text over a hit does not close the document with it. Closing it returns focus to the pane.
+- **It searches the whole file, not the pages mounted.**
+  - The first time the bar opens for a document, the viewer reads every page's text in page order with `page.getTextContent({ includeMarkedContent: true, disableNormalization: true })`: the options the text layer's own stream is read with, so the two give the same items in the same order.
+  - The text is kept for as long as the document is open. Nothing is read for a reader who never opens the bar.
+  - While pages are still being read the counter grows, and it reads *Searching…* (*搜尋中…*) while there is no current hit yet.
+- **How text is matched.**
+  - A page's text is its items in order, a line end read as one space and every run of whitespace as one space.
+  - Both the text and the query are folded: Unicode NFKC, then lower case, a base character with its combining marks taken together. So `fi` finds the ligature *ﬁ* and half-width letters find full-width ones.
+  - A hit lies within one page. A word hyphenated at a line end and a sentence that runs over a page break are not found. These are known limits.
+  - Hits never overlap, and they are counted in page order.
+- **The current hit.** A new query takes the first hit at or after the current page, and wraps to the file's first hit when there is none. A query typed further stays on the hit it is on for as long as that still matches, and otherwise takes the next one after it. The counter reads as on the Markdown view, *n / total*.
+- **Stepping scrolls to the hit and keeps the zoom.**
+  - A hit already inside the pane, 48px clear of its edges, moves nothing.
+  - Otherwise the pane scrolls so the hit is a third down it, and sideways to it when the page is wider than the pane.
+  - A hit on a page with no text layer yet is scrolled to by its text item's place on the page, then placed exactly once the layer is built.
+  - A scroll of find's, and any scroll of the reader's own, drops a landing the viewer still owes: a link's destination or a jump's box on a page whose size was not read yet.
+- **Hits are painted with the CSS Custom Highlight API** on the text layers' own text nodes, under the Markdown view's two highlight names. The layers are never rewritten, so selection and copy are unchanged. Only the pages in the render window hold ranges; they are made again when a page's layer is built or dropped.
+  - Every hit takes the accent as a wash (`--find`), as on the Markdown view.
+  - The current hit takes `--find-current` at 45%, not solid with white text as the Markdown view has it. The glyphs a reader sees are the canvas's, under the text layer, and the layer's own text is a substitute font stretched to each run's width: a solid fill would hide the real glyphs, show the substitute ones, and leave the edge of a real glyph beside it wherever the two differ.
+  - A highlight's edges follow the text layer, so they can sit a little off the drawn glyphs inside a run, as a selection's do.
+  - A browser without the API still steps and scrolls.
+- **A file with no text** (a scan): once every page is read and none has text, the counter reads *No searchable text* (*沒有可搜尋的文字*) whatever is typed, and previous and next are disabled. A file with text on some pages searches those.
+- **Leaving.** The bar closes with the Original view. The text read is dropped with the document.
+
+### The jump from the document
+
+- **Every block's menu has *Show in original*** (*在原檔中顯示*, `file-search`), after *Copy link to block* ([web.md](./web.md) § Editing, *The block handle and its menu*). It is in the menu of a selection too, for its first block.
+  - It is not drawn for a markdown document, which has no original.
+  - It is disabled with *Original not kept* (*沒有保留原檔*) under it when the parse kept none.
+- **Where it goes.** It shows the Original view at the block's page, the zoom as the reader last left it there.
+  - A figure goes to the page its placeholder names, and its box is centred in the pane. Any other block goes to the page it sits in, by that page's marker, with the page's top one gap below the pane's top. A block above the first marker goes to page 1.
+  - A page number past the file's last page goes to the last page.
+  - It does not write the document's remembered view: the reader is looking something up, not changing how the document opens. For the same reason, leaving the Original view while the pill still shows keeps the page the reader last had there (the zoom is the one they leave at), so More's *Original* still goes back to where they were reading the file.
+- **A figure's box is outlined on the page**: a 2px `--accent` outline at `--radius-sm`, filled with the accent wash (`--find`) that fades over 0.7 s and leaves the outline. With *Reduce motion* the wash is not drawn.
+  - The box is the figure's `bbox`, 0–1000 of the page frame, drawn in percentages of the page's content layer, so it holds through any zoom.
+  - A parse older than `pipeline_version` 11 measured its boxes on the MediaBox, so on a page whose CropBox differs the outline is off by that difference. This is a known limit; parsing the file again corrects it.
+  - It takes no pointer events and is `aria-hidden`.
+- **An unverified figure has a way there too.** Beside *Crop not verified* stands *See original* (*看原檔*), which does what the figure's menu item does. It is not drawn when no original is kept.
+- **The way back.** After the jump, the pill of the Markdown view's way back ([web.md](./web.md) § Editing, *The way back after a jump*) stands at the foot of the Original view, with the same text, the section the reader left, and the same key, ⌘[ (Ctrl+[ elsewhere).
+  - Pressing it shows Markdown where the reader was and puts focus on the block they came from.
+  - The page indicator stands above the pill while it shows.
+  - The pill and the outline go together: on going back, on closing the viewer, on choosing a view from More, and once the reader has scrolled until the page is more than a pane's height out of view.
+  - The viewer takes ⌘[ on the Original view only while the pill shows.
+- **An image document** jumps the same way: the Original view is the image, a figure's box is outlined on it in percentages of the picture, and the pill is the same ([media-viewer.md](./media-viewer.md) § The image view).
+
+### The code
+
+- `app/lib/pdf/find.ts` (pure, with its test): a page's folded text with the map back to its text items, the hits of a query, the next and previous hit, and the hit a new query starts on.
+- `app/lib/find-highlight.ts`: the two registered highlights, shared by both views' find.
+- `app/composables/usePdfFind.ts`: the reading of the pages' text, the hits, the ranges over the mounted text layers and the scroll to a hit.
+- `app/components/viewer/FindBar.vue` (`ViewerFindBar`): the bar, with no search of its own. `MdFind` and `PdfViewer` draw it.
+- `app/lib/pdf/layout.ts` gains the offset that centres a box of a page in the pane.
+
+### The device test list
+
+**Mac, Safari 27.2:**
+
+1. Open a converted PDF on Original and press ⌘F. The bar opens, Safari's own does not. Type a word that is on a later page: the counter shows the total, the view scrolls to the first hit from where you were, and that hit is a deeper blue than the others.
+2. Press Enter several times, then Shift+Enter. The view follows the current hit across pages and the zoom never changes.
+3. Zoom to 300% and step again. The current hit comes into view sideways too.
+4. Type `fi` in a paper typeset with ligatures. Words with *fi* are found.
+5. Select text over a hit and copy it. The copy is the plain text.
+6. Press Escape. The bar closes, the hits lose their colour and the viewer stays open.
+7. Open a scanned PDF with no text and press ⌘F. The bar reads *沒有可搜尋的文字*.
+8. On Markdown, open a figure's block menu and choose *在原檔中顯示*. The Original view opens with the figure in the middle, outlined in blue, and a pill at the foot names the section you left.
+9. Press ⌘[. You are back at the same place in the document, focus on the figure.
+10. Jump again and scroll two screens away. The outline and the pill are gone.
+11. Choose *在原檔中顯示* on a paragraph. The Original view opens at that paragraph's page, with the pill and no outline.
+
+**iPhone, Safari 27.2:**
+
+1. On Original, open More and choose *搜尋*. The bar lies across the top, and the field does not zoom the page when it takes focus.
+2. Search a word and step with the bar's arrows. The view follows.
+3. On Text, select a figure, open its menu and choose *在原檔中顯示*. The figure is outlined, the pill stands above the page indicator's place, and a tap on it goes back.
 
 ## Stage 3: the scene check
 

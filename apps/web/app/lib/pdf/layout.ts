@@ -331,6 +331,29 @@ export function pageRect(layout: Layout, index: number, paneWidth: number): Rect
   }
 }
 
+/** A place in the file that a jump from the document asks for: a page, from 1, and a figure's
+ *  box on it in fractions of the page from its top left, or null for the page's top. */
+export interface PagePlace {
+  page: number
+  box: Rect | null
+}
+
+/**
+ * The scroll that shows a box of a page, given in fractions of the page from its top left: the
+ * box centred in the pane on each axis, or, on an axis the box is longer than the pane on, its
+ * start one gap inside the pane. A jump from the document lands here (docs/pdf-viewer.md
+ * § Stage 2: find and the jump to the original, *The jump from the document*).
+ */
+export function boxScroll(layout: Layout, index: number, box: Rect, pane: Size): ScrollPoint {
+  const page = pageRect(layout, index, pane.width)
+  const along = (start: number, length: number, room: number) =>
+    Math.max(0, length > room ? start - layout.spacing.gap : start + length / 2 - room / 2)
+  return {
+    left: along(page.left + box.left * page.width, box.width * page.width, pane.width),
+    top: along(page.top + box.top * page.height, box.height * page.height, pane.height),
+  }
+}
+
 /** The part of a page the pane shows, in CSS px from the page's top left, or null when none of
  *  it shows: where a capped page's detail canvas goes. */
 export function visibleRect(layout: Layout, index: number, scroll: ScrollPoint, pane: Size): Rect | null {

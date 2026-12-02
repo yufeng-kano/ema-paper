@@ -122,6 +122,18 @@
   color: transparent;
 }
 
+/*
+ * Find's current hit on a page (docs/pdf-viewer.md § Stage 2: find and the jump to the original,
+ * *Find*): a stronger tint of the accent, not the solid fill the Markdown view gives it. The
+ * glyphs a reader sees are the canvas's, under this layer, and the layer's own text is a
+ * substitute font stretched to each run's width: a solid fill would hide the real glyphs, show
+ * the substitute ones, and leave the edge of a real glyph beside it wherever the two differ.
+ */
+.pdf-page-content .textLayer ::highlight(sightread-find-current) {
+  background-color: color-mix(in srgb, var(--find-current) 45%, transparent);
+  color: transparent;
+}
+
 .pdf-page-content .textLayer br::-moz-selection {
   background: transparent;
 }
