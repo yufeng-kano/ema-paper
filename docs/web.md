@@ -912,7 +912,7 @@ A file manager over everything the reader keeps — parse results, markdown docu
     - A note under the header says the conversion did not finish and how many pages failed (*The conversion did not finish: 3 pages failed.* — *轉換沒有完成：3 頁失敗。*; *The conversion did not finish.* when no page is missing), that the original can still be read and downloaded, and that Markdown and the Agent come once a retry succeeds.
     - The note carries **Retry N pages…** (*Retry…* when no page is missing), which opens the retry dialog over the viewer.
     - The header's capsule holds **Download original** (`…/original?download=1`) beside More; it takes the place of the Original view's own *Download*, after the zoom controls of a PDF or an image. More's menu has the row's facts as a file kept as it is has them (*Kind*, an image's *Dimensions*, *Size*, *Date added*, *Location*) over the two views, *Markdown* disabled with *Once a retry succeeds* (*重試成功後才有*) beside it.
-    - Find, Notes and Agent are not there: there is no document to read or talk about yet.
+    - Notes and Agent are not there: there is no document to read or talk about yet. A PDF keeps Find, which searches the original ([pdf-viewer.md](./pdf-viewer.md) § Stage 2: find and the jump to the original).
   - A failed parse whose original was not kept (`original: false` — a workspace at its quota when the parse ended, [workspace.md](./workspace.md) § Layout) has nothing to show, and opening it opens the **retry dialog** at once.
   - Its menu carries *Retry failed pages…* either way (*Retry…* when no page is missing, and the dialog's title is then *Retry*), which opens the dialog without the viewer.
   - The retry dialog lists the pages a retry sends (`GET /api/library/documents/{id}/pages`):
@@ -1082,7 +1082,7 @@ The result viewer opens from a document on `/files` (`GET /api/library/documents
   - the filename, centred;
   - at the right, one glass capsule of icon toggles — **Find**, **Notes**, **Agent** — and a **More** button (`ellipsis`);
   - between Find and Notes, an **Outline** button (`list-tree`), standing while the outline's ticks have no room beside the text (*Outline, collapse and the way back*, below).
-  - On the Original view the capsule holds instead **Zoom out** (`minus`), the zoom level, **Zoom in** (`plus`), a rule, **Download** and More, on a PDF and on an image alike. On a phone the capsule is **Download** and More alone. What the zoom controls do is [pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Zoom*, on a PDF, and [media-viewer.md](./media-viewer.md) § The image view, *Zoom*, on an image.
+  - On the Original view the capsule holds instead **Zoom out** (`minus`), the zoom level, **Zoom in** (`plus`), a rule, **Find** on a PDF, **Download** and More. An image has no Find. On a phone the capsule is **Download** and More alone. What the zoom controls do is [pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Zoom*, on a PDF, and [media-viewer.md](./media-viewer.md) § The image view, *Zoom*, on an image.
 - Each of these is named by its label (the tooltip and the accessible name). A toggle that is on takes the accent tint (§ Design system).
 - **More is disabled until the result has loaded**, since everything in its menu is the result, and a menu that grew under the pointer when the facts arrived would no longer fit where it was placed. A PDF or an image not yet converted, or a failed parse, has its facts from its row, so its More is enabled at once.
 - **More opens `UiContextMenu` under the button.** On a PDF and an image its groups and their order are [media-viewer.md](./media-viewer.md) § The More menu, the same menu the file viewer opens:
@@ -1190,6 +1190,7 @@ The result viewer opens from a document on `/files` (`GET /api/library/documents
 - **A figure the figure check could not confirm** (`check: unverified` in the result's `figures`, matched by page and bbox, so a moved figure keeps it; [parsing.md](./parsing.md) § Figure check) carries a short note under its picture, *Crop not verified*.
   - The note is chrome (`data-chrome`), so it is never copied, found or read as the document's text.
   - The crop stays as it is; the note only says the reader should judge it.
+  - Beside it stands *See original* (*看原檔*), a text button that shows the figure's box on its page in the Original view, as the block menu's *Show in original* does (§ Editing, *The block handle and its menu*). It is not drawn when the original was not kept.
 - **A crop that 404s** (a crop that failed) falls back to the dashed placeholder frame in the same slot: a result must not render as a grid of broken images. While a parse is still running that failure is provisional — a partial result can expose a placeholder a beat before the worker has written its crop — so each new snapshot forgets past failures and retries, and only a failure that outlives the final result stays a placeholder.
 - **An inserted image renders as a figure does**: centered, its caption under it, the dashed frame when it cannot be loaded.
   - It is the reader's own picture rather than a crop: `![alt](figures/img-<hash>.png)` with an optional caption line (`img` blocks, [workspace.md](./workspace.md) § Inserted images), loaded from `/api/library/documents/{id}/images/{name}`.
@@ -1208,10 +1209,10 @@ The result viewer opens from a document on `/files` (`GET /api/library/documents
   - Every hit takes the accent as a wash and the current one takes it solid (`--find`, `--find-current`).
   - A browser without the API still steps and scrolls through the hits, just without the paint.
   - A match may span elements — a phrase running through a bold word is one hit — because the search runs over the document's text with an offset map back into its nodes, not node by node.
-- **Three things find deliberately does not search:**
+- **Two things find deliberately does not search:**
   - KaTeX subtrees: a typeset formula is a tree of per-glyph spans plus a hidden MathML twin, and searching it yields fragments and doubled hits.
-  - The Original view: Ctrl/Cmd+F is left to the browser there, which finds only in the PDF's text layers mounted at the time. Find in the whole original is stage 2 of the PDF viewer ([pdf-viewer.md](./pdf-viewer.md) § Stages).
   - The viewer's own controls drawn among the blocks — handles, collapse chevrons, fold notes, backlink markers, the drop line (§ Editing, § Notes).
+- **The Original view of a PDF has its own find**, in the same bar (`ViewerFindBar`), over the file's own text ([pdf-viewer.md](./pdf-viewer.md) § Stage 2: find and the jump to the original). The Find button and Ctrl/Cmd+F open whichever belongs to the view that shows. An image's Original view has none, and Ctrl/Cmd+F is the browser's there.
 - **The viewer's controls are `data-chrome`.** They are Vue-rendered siblings of a block's rendering, never written into it, and each carries `data-chrome`, which every walk over the rendered text skips: find's, copy's serializer, the selection the agent reads, `selectionEdge`, locate's and a block link's first words. They are not the document, and *4 blocks collapsed* must never be a hit, a copied line or a passage's text. Find's `MutationObserver` ignores a mutation that only adds, removes or changes `data-chrome` elements, so a handle drawn and taken away under a moving pointer does not rescan the document.
 - **Ctrl+C copies markdown.** A `copy` listener on the document pane serializes the selection back to markdown (`app/lib/copy.ts`):
   - pipe tables from the selected rows and cells;
@@ -1252,7 +1253,7 @@ The result viewer opens from a document on `/files` (`GET /api/library/documents
 - **Original and Markdown.** A PDF or an image has two views, chosen from the header's More menu.
   - **Original** is the file itself — a PDF in the app's own viewer ([pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, which holds everything the view does); an image in the image view ([media-viewer.md](./media-viewer.md) § The image view). It is read from `…/file` while the row is a file kept as it is, and from `…/original` once it is a parsed document ([api.md](./api.md)).
   - **Markdown** is the document.
-  - Find, Notes and Agent are hidden while the original shows, and so is everything the Markdown view adds. The same menu's *Markdown* goes back to where the reader was in the document, and *Original* back to where the reader was in the PDF ([pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Layout and scrolling*).
+  - Notes and Agent are hidden while the original shows, and so is everything the Markdown view adds. Find stays on a PDF's original and searches the file. The same menu's *Markdown* goes back to where the reader was in the document, and *Original* back to where the reader was in the PDF ([pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Layout and scrolling*).
   - **A PDF or an image not yet converted** opens on Original and has nothing else to show. Choosing *Markdown* there opens the *Convert to document* dialog over the viewer (§ Files), and the document opens on Markdown by itself when the parse succeeds.
   - **A failed parse** opens on Original too, whatever was remembered and whatever a block link names, with *Markdown* disabled and *Once a retry succeeds* beside it: there is no document until a retry succeeds (§ Files, *A failed parse opens on its original*).
   - **A converted document** opens on the view it was last read in: the row's `view`, written by `PUT …/view` each time the reader switches, never by the opening itself. Until it has been switched once, it opens on the reader's default from Settings › Preferences (`default_view` in `GET /api/me`, Markdown unless changed).
@@ -1353,9 +1354,10 @@ A jump — an outline row, a section link in an answer, an excerpt's link in the
 - **Going back.** Its click or its key restores the reading position from before the jump and hides the pill. A pill pressed hands focus to the block at the restored position, since the control that held it is gone. That position is kept as the block at the pane's top and how far into it the reader was, not a raw `scrollTop`, since the jump may have expanded a section above it.
 - **Replaced and hidden.** The pill is replaced by the next jump, pointing back to where that one started. It hides when the reader scrolls back near that place themselves (within a third of the pane's height), switches to Original, or closes the viewer.
 - On a phone a jump made from the notes or the agent offers that pane instead (*On a phone and a tablet*, below).
+- **A jump to the original has the same pill**, at the foot of the Original view: *Show in original* and a figure's *See original* leave the Markdown view, and the pill goes back to it ([pdf-viewer.md](./pdf-viewer.md) § Stage 2: find and the jump to the original, *The jump from the document*).
 - **One step, no history**: a back stack would be a second navigation system for a document that has none, and the step that matters is the last one.
 - A backlink marker scrolls the notes, not the document, and sets none (§ Notes).
-- **The viewer takes ⌘[ from the browser for as long as it shows the Markdown view**, pill or not: on Apple platforms it is the browser's Back, and a reader who has learned the key must not be thrown off the document by pressing it once too often.
+- **The viewer takes ⌘[ from the browser for as long as it shows the Markdown view**, pill or not, and on the Original view while the pill shows: on Apple platforms it is the browser's Back, and a reader who has learned the key must not be thrown off the document by pressing it once too often.
 - **The pane's foot.** The pill shares it with the hint bar and the status note (§ Editing). They stack upward — the hint bar lowest, then the pill, then the note — and never overlap. Alone, the hint bar stands `--space-4` above the pane's foot and the pill `--space-6`; stacked, each keeps `--space-2` from the one under it.
 
 ### Editing
@@ -1502,15 +1504,18 @@ The items follow in four groups under rules:
    - It is written to the clipboard as markdown (`[“…”](https://…)`) and as HTML, so pasted into a markdown file it is a citation; pasted into a rich text field, a link labelled with the words; pasted into this document's notes, a chip that locates the block (§ Notes, *Quotes and section links*).
    - For a selection, it is the reference of its first block.
    - Confirmed with *Link copied*.
-7. **Turn into…** (`repeat`, *轉換成…*) with a chevron, opening a submenu (*Turning a block into another*, below).
-8. **Move up** (`arrow-up`, *上移*, ⌘⇧↑) and **Move down** (`arrow-down`, *下移*, ⌘⇧↓), disabled at the document's first or last visible block.
-9. **Collapse section** / **Expand section** (`chevron-down` / `chevron-right`, the chevron's own glyph for the state it changes; *收合這一節* / *展開這一節*), on a heading only.
-10. **Delete** (`trash`, *刪除*), in the danger colour: removes the blocks. A collapsed heading is deleted alone — its section expands first — so nothing out of sight is removed.
+7. **Show in original** (`file-search`, *在原檔中顯示*): the Original view at the block's page, a figure's box outlined ([pdf-viewer.md](./pdf-viewer.md) § Stage 2: find and the jump to the original, *The jump from the document*).
+   - Not drawn for a markdown document. Disabled, with *Original not kept* under it, when the parse kept no original.
+   - For a selection, it is the place of its first block.
+8. **Turn into…** (`repeat`, *轉換成…*) with a chevron, opening a submenu (*Turning a block into another*, below).
+9. **Move up** (`arrow-up`, *上移*, ⌘⇧↑) and **Move down** (`arrow-down`, *下移*, ⌘⇧↓), disabled at the document's first or last visible block.
+10. **Collapse section** / **Expand section** (`chevron-down` / `chevron-right`, the chevron's own glyph for the state it changes; *收合這一節* / *展開這一節*), on a heading only.
+11. **Delete** (`trash`, *刪除*), in the danger colour: removes the blocks. A collapsed heading is deleted alone — its section expands first — so nothing out of sight is removed.
 
 The groups:
 
 - Ask and Translate are the first group.
-- The items that lead to the notes or the clipboard are the second.
+- The items that lead to the notes, the clipboard or the original are the second.
 - Turn into, the moves and Collapse are the third.
 - Delete stands alone under the last rule.
 
@@ -2427,7 +2432,7 @@ Under 900px the document's column is the whole pane, whatever *Body margins* say
 - The control is a `tablist` named *Reading panes* (*閱讀區塊*): each segment a `tab` controlling its pane (`aria-controls`), ← and → moving between them, and the track's full 44px height its hit area.
 - Notes and Agent are drawn from the first paint wherever the document can become editable, disabled until it is, so the header does not change shape under the reader's thumb. A viewer whose document can never be edited draws the filename alone.
 - The control is not drawn on the Original view, which is the file alone. There the header is one line: the back button (*Close*), the filename centred, and at the right a capsule of **Download** and More ([pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Phone*). The file viewer draws the same one-line header on a phone ([media-viewer.md](./media-viewer.md) § The shell).
-- Find, the *Outline* button and the Notes and Agent toggles leave the header: on the Markdown view **More's first item is *Find*** (*搜尋*), above the facts, and the outline is the filename's.
+- Find, the *Outline* button and the Notes and Agent toggles leave the header: on the Markdown view and on a PDF's Original view **More's first item is *Find*** (*搜尋*), above the facts, and the outline is the filename's.
 - A save that failed says *Not saved* after the filename, in the danger colour, as it does beside the title on the desktop.
 
 **One pane at a time, none unmounted.** The document, the notes and the agent stand in one grid cell under the header, full width, on the paper (no card surface, no radius, no shadow — a pane is the page, not something floating over it).
@@ -2443,7 +2448,7 @@ Under 900px the document's column is the whole pane, whatever *Body margins* say
 **The status note and the live region.** The status note stands at the foot of the text, as on the desktop. While Notes or Agent shows, a note raised there — *Copied*, a block deleted, an image too large, a section the composer had no room for — stands over that pane instead, under the header, since the agent's composer holds the pane's foot. The viewer's one polite live region sits outside every pane, so what it says is read whichever pane shows.
 
 - **Back goes to the text first.** On Notes or Agent the back button is named *Back to the text* (*回到內文*) and shows Text, as Escape does; on Text both close the viewer.
-- **Find and the way back belong to the text.** More › *Find* and Ctrl/Cmd+F show Text and open the find bar there.
+- **Find and the way back belong to the text.** More › *Find* and Ctrl/Cmd+F show Text and open the find bar there. On a PDF's Original view they open the original's own bar.
 - **The selection stays with the text.** The composer reads the document's selection (§ The agent panel) only while Text shows, so a passage left selected behind another pane is never sent unseen; a passage goes to the agent through *Ask the agent*.
 
 **What crosses panes.** Each route the desktop has into a card has its phone form. The rule: a reader is taken to another pane when what they asked for is there, and is left where they are when the work happens in front of them.

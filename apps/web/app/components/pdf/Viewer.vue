@@ -3,7 +3,9 @@
  * The Original view of a PDF (docs/pdf-viewer.md § Stage 1: the Canvas 2D viewer): the scroll
  * pane on the desk, its column of white pages, the page indicator, the password prompt and the
  * error states. The result viewer owns the header around it and drives the zoom through the
- * exposed `zoomIn`, `zoomOut` and `zoomTo`; this reports `state` on every change.
+ * exposed `zoomIn`, `zoomOut` and `zoomTo`; this reports `state` on every change. From stage 2
+ * it also holds find over the whole file, opened through `openFind`, and shows the place a jump
+ * from the document asks for (§ Stage 2: find and the jump to the original).
  *
  * Every page's `<section>` stays mounted at the size the layout model gives it, which is the one
  * truth a scroll offset is computed from. Scroll, resize and size work is batched into one
@@ -19,6 +21,7 @@ import {
   DESKTOP_SPACING,
   PHONE_SPACING,
   SETTLE_MS,
+  boxScroll,
   createLayout,
   currentPage,
   destinationOffset,
@@ -27,6 +30,7 @@ import {
   pageSize,
   scaleLayout,
   type Layout,
+  type PagePlace,
   type Size,
 } from '~/lib/pdf/layout'
 import type { PdfDestination } from '~/lib/pdf/pdfjs'
@@ -61,9 +65,18 @@ const props = defineProps<{
   phone: boolean
   /** Where the reader was when this view last unmounted. */
   initial: { page: number; zoom: ZoomState } | null
+  /** The place a jump from the document asks for, shown for as long as it is given. */
+  place: PagePlace | null
 }>()
 
-const emit = defineEmits<{ state: [state: PdfViewerState]; close: [] }>()
+const emit = defineEmits<{
+  state: [state: PdfViewerState]
+  close: []
+  /** The find bar opened or closed. */
+  finding: [open: boolean]
+  /** The reader scrolled until the place's page is more than a pane's height out of view. */
+  placeLeft: []
+}>()
 
 const { t, locale } = useI18n()
 const { apple } = useShortcuts()
@@ -74,6 +87,7 @@ const { status, prompt, failure, handle, firstPage, renderer, open, submitPasswo
 const root = ref<HTMLElement | null>(null)
 const pane = ref<HTMLElement | null>(null)
 const indicator = ref<{ reveal(): void } | null>(null)
+const findBar = ref<{ focus(): void } | null>(null)
 const errorState = ref<{ focusHeading(): void } | null>(null)
 
 /** The pane's client box, which every zoom and every page position is measured in. */
@@ -126,8 +140,13 @@ const pages = usePdfPages({
   onNavigate,
   announce,
   failureText: causeText,
+  onTextLayers: () => find.layersChanged(),
 })
 const { failures, slow } = pages
+
+const find = usePdfFind({ handle, pane, currentPage: () => current.value, textLayers: pages.textLayers, scrollToPoint })
+const { open: findOpen, query: findQuery, count: findCount, canStep: findCanStep } = find
+watch(findOpen, (open) => emit('finding', open))
 
 const ready = computed(() => status.value === 'open' && layout.value !== null)
 /** The password prompt or a document error fills the pane in place of the pages. */
@@ -214,6 +233,8 @@ function pageLabel(index: number): string {
 async function start() {
   const mine = ++starts
   pages.reset(null)
+  find.reset()
+  placed = false
   layout.value = null
   pinch.value = null
   current.value = 0
@@ -248,7 +269,9 @@ async function opened() {
   current.value = back
   announce(t('viewer.pdf.announce.opened', { total: column.count }, column.count))
   await nextTick()
-  if (back > 0 && pane.value) {
+  if (props.place) {
+    showPlace(props.place)
+  } else if (back > 0 && pane.value) {
     pane.value.scrollTop = jumpOffset(column, back)
   }
   // The password prompt took focus with it when it went; the pane's scrolling keys need it back.
@@ -358,9 +381,19 @@ async function update() {
     el.scrollTop = destinationOffset(column, landing.index, landing.fraction)
     landing = null
   }
+  if (placing && column.measured[placeIndex(column, placing)]) {
+    showPlace(placing)
+  }
   const top = el.scrollTop
   const height = el.clientHeight
   current.value = currentPage(column, top, height)
+  if (props.place && placed) {
+    const index = placeIndex(column, props.place)
+    if (column.tops[index]! + column.heights[index]! < top - height || column.tops[index]! > top + 2 * height) {
+      placed = false
+      emit('placeLeft')
+    }
+  }
   pages.sync(column, top, height)
 }
 
@@ -397,6 +430,101 @@ function onJump(page: number, by: 'enter' | 'leave') {
   el.scrollTop = jumpOffset(column, page - 1)
   if (by === 'enter') {
     pages.focusSection(page - 1)
+  }
+}
+
+// --- the place a jump from the document asks for ----------------------------------
+
+/** A place with a box, on a page whose size is not read yet: shown again once it is. */
+let placing: PagePlace | null = null
+/** The place has been scrolled to, so scrolling away from it is the reader's own. */
+let placed = false
+
+function placeIndex(column: Layout, place: PagePlace): number {
+  return Math.min(column.count, Math.max(1, place.page)) - 1
+}
+
+/** Scrolls to the place: a box centred in the pane, a page with none at its top. The zoom stays. */
+function showPlace(place: PagePlace) {
+  const column = layout.value
+  const el = pane.value
+  if (!column || !el) {
+    return
+  }
+  const index = placeIndex(column, place)
+  landing = null
+  if (place.box) {
+    const scroll = boxScroll(column, index, place.box, paneSize.value)
+    el.scrollLeft = scroll.left
+    el.scrollTop = scroll.top
+  } else {
+    el.scrollTop = jumpOffset(column, index)
+  }
+  placing = place.box && !column.measured[index] ? place : null
+  placed = true
+}
+
+/** The box of the place, on its own page only: a page number past the file's end names no page
+ *  the box was measured on. */
+const placeBox = computed(() => {
+  const place = props.place
+  const count = layout.value?.count ?? 0
+  if (!place?.box || place.page < 1 || place.page > count) {
+    return null
+  }
+  const { left, top, width, height } = place.box
+  return {
+    page: place.page,
+    style: { left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` },
+  }
+})
+
+watch(
+  () => props.place,
+  (place) => {
+    placing = null
+    placed = false
+    if (place && ready.value) {
+      showPlace(place)
+      schedule()
+    }
+  },
+)
+
+// --- find -------------------------------------------------------------------------
+
+/** A hit on a page with no text layer yet: its text item's place on the page, a third down the
+ *  pane, and across to it where the page is wider than the pane. */
+function scrollToPoint(index: number, x: number, y: number) {
+  const column = layout.value
+  const el = pane.value
+  if (!column || !el) {
+    return
+  }
+  const box = pageRect(column, index, paneSize.value.width)
+  landing = null
+  el.scrollTop = Math.max(0, box.top + y * box.height - paneSize.value.height / 3)
+  if (column.width > paneSize.value.width) {
+    el.scrollLeft = Math.max(0, box.left + x * box.width - paneSize.value.width / 2)
+  }
+}
+
+function openFind() {
+  if (!ready.value) {
+    return
+  }
+  if (findOpen.value) {
+    findBar.value?.focus()
+  } else {
+    find.show()
+  }
+}
+
+/** Closing the bar hands focus back to the pane, whose keys scroll the pages. */
+function closeFind() {
+  if (findOpen.value) {
+    find.close()
+    pane.value?.focus({ preventScroll: true })
   }
 }
 
@@ -461,13 +589,23 @@ function zoomStep(direction: 'in' | 'out') {
 
 /**
  * ⌘+, ⌘− and ⌘0 (Ctrl elsewhere), taken from the browser so the web page itself never zooms,
- * but only while this viewer's dialog is the topmost one, so a dialog opened over it keeps its
- * keys. In the capture phase, as the result viewer's own keys, ahead of the dialog's handler.
+ * and ⌘F, which opens find over the file in place of the browser's own, which would search only
+ * the pages mounted. Only while this viewer's dialog is the topmost one, so a dialog opened over
+ * it keeps its keys. In the capture phase, as the result viewer's own keys, ahead of the
+ * dialog's handler.
  */
 function onDocumentKey(event: KeyboardEvent) {
   const own = root.value?.closest('[aria-modal="true"]')
   const dialogs = document.querySelectorAll('[aria-modal="true"]')
-  const key = own && dialogs[dialogs.length - 1] === own ? zoomKey(event, apple) : null
+  if (!own || dialogs[dialogs.length - 1] !== own) {
+    return
+  }
+  if (event.key === 'f' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && ready.value) {
+    event.preventDefault()
+    openFind()
+    return
+  }
+  const key = zoomKey(event, apple)
   if (!key) {
     return
   }
@@ -588,19 +726,37 @@ defineExpose({
   zoomIn: () => zoomStep('in'),
   zoomOut: () => zoomStep('out'),
   zoomTo,
+  openFind,
+  closeFind,
 })
 </script>
 
 <template>
   <div ref="root" class="viewer keyboard-frame">
     <ViewerLoading :busy="busy" />
-    <!-- After the header and before the pages, so it is the next Tab stop after More. -->
+    <!-- Find over the whole file, in the Markdown view's bar and at its place. -->
+    <ViewerFindBar
+      v-if="findOpen"
+      ref="findBar"
+      v-model="findQuery"
+      class="find-bar"
+      :class="{ phone }"
+      :placeholder="t('viewer.pdf.find.placeholder')"
+      :label="t('viewer.pdf.find.label')"
+      :count="findCount"
+      :can-step="findCanStep"
+      @step="find.step"
+      @close="closeFind"
+    />
+    <!-- After the header and before the pages, so it is the next Tab stop after More. A way
+         back at the pane's foot (a place is shown) has the indicator stand above it. -->
     <PdfPageIndicator
       v-if="ready && layout"
       ref="indicator"
       :page="current + 1"
       :total="layout.count"
       :phone="phone"
+      :raised="place !== null"
       @jump="onJump"
     />
     <main
@@ -652,6 +808,8 @@ defineExpose({
               :retrying="failures.get(page - 1)!.retrying"
               @retry="pages.retry(page - 1)"
             />
+            <!-- The figure a jump from the document asked for. -->
+            <div v-if="placeBox?.page === page" class="original-place" aria-hidden="true" :style="placeBox.style" />
           </div>
         </section>
       </div>
@@ -713,6 +871,20 @@ defineExpose({
   color-scheme: light;
   background: var(--paper);
   color: var(--ink);
+}
+
+/* Top right of the pane, where the Markdown view's bar is; across the pane's top on a phone. */
+.find-bar {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-6);
+  z-index: 4;
+  width: min(400px, calc(100% - var(--space-12)));
+}
+
+.find-bar.phone {
+  right: var(--space-4);
+  width: calc(100% - var(--space-8));
 }
 
 /* Centred across the part of the page a pane can show from its top, so a tall page's spinner

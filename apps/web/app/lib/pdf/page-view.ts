@@ -43,6 +43,8 @@ export interface PageViewOptions {
   pane(): Size
   /** What the page's image textures weighed when it was last read, 0 when it never was. */
   imageBytes: number
+  /** The text layer is built: `textDivs` has the page's text from now on. */
+  onText(): void
 }
 
 /** `drawn`: a canvas was swapped in or redrawn. `unchanged`: nothing needed drawing. `cancelled`: a
@@ -144,6 +146,15 @@ export class PageView {
   }
 
   /**
+   * The text layer's element for each of the page's text items, in the items' order, once the
+   * layer is built: where find makes its ranges. An item with no text has an element that is
+   * not in the page.
+   */
+  get textDivs(): readonly HTMLElement[] | null {
+    return this.#layers?.built ? (this.#layers.textLayer?.textDivs ?? null) : null
+  }
+
+  /**
    * Draws what the page needs at `scale` (1 = 100%) and `dpr`, sized to the host's client box,
    * by the page's drawing half: `view.visible` is the part in view, in CSS px from the content
    * layer's top left (`layout.visibleRect`'s rect is close enough). Calling it again with nothing
@@ -221,7 +232,7 @@ export class PageView {
     links.className = 'pdf-link-layer'
     links.dataset.mainRotation = String(((this.#page.rotate % 360) + 360) % 360)
     this.#host.append(text, links)
-    const layers: Layers = { text, links, textLayer: null, unbind: null }
+    const layers: Layers = { text, links, textLayer: null, built: false, unbind: null }
     this.#layers = layers
     this.#textReady = Promise.all([this.#buildText(text, viewport, layers), this.#buildLinks(links)]).then(() => undefined)
     this.#textReady.catch(() => {})
@@ -260,6 +271,8 @@ export class PageView {
     end.className = 'endOfContent'
     container.append(end)
     layers.unbind = bindTextLayer(container, end, normalizeUnicode as (text: string) => string)
+    layers.built = true
+    this.#options.onText()
   }
 
   async #buildLinks(layer: HTMLDivElement): Promise<void> {
@@ -358,6 +371,8 @@ interface Layers {
   text: HTMLDivElement
   links: HTMLDivElement
   textLayer: TextLayer | null
+  /** `textLayer` has rendered every item. */
+  built: boolean
   unbind: (() => void) | null
 }
 

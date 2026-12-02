@@ -85,6 +85,7 @@ The Original view of an image. Its copy is the catalog's `viewer.image` group, b
 - **A transparent image has a light checkerboard behind it**, inside the image box only and once the image has loaded: `--checker-size` (16px) squares of `--checker-base` and `--checker-square` (#ffffff and #e5e5ea), the same in both themes.
 - While it loads, the image takes no room in the pane, so a large photo never gives the pane scrollbars before it shows.
 - **The image is an `<img>`**, so a GIF and every animated format animate, and a photo is turned upright by its EXIF orientation (`image-orientation: from-image`, the default).
+- **A figure's box can be outlined on the image**, after a jump from the document: the box in percentages of the image box, centred in the pane where the image scrolls, with the way back at the pane's foot ([pdf-viewer.md](./pdf-viewer.md) § Stage 2: find and the jump to the original, *The jump from the document*). The zoom is the one the view opens at.
 - **An SVG with no width or height** of its own takes the size the browser gives it: Chrome gives one 150px high, its width from the `viewBox`. An image whose natural size the browser reports as 0 takes 300 × 150, the CSS default size of a replaced element (`naturalSize`), and More's *Dimensions* reads that; the drawing keeps its own ratio inside that box, so the checkerboard can show beside it.
 
 ### Zoom

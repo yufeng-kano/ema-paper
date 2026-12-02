@@ -46,6 +46,8 @@ export interface PdfPagesOptions {
   announce(text: string): void
   /** A page failure's cause in the reader's words. */
   failureText(kind: PdfPageFailureKind): string
+  /** A page's text layer was built, or a page's layers were dropped: find's ranges are stale. */
+  onTextLayers(): void
 }
 
 /**
@@ -108,6 +110,19 @@ export function usePdfPages(options: PdfPagesOptions) {
 
   function focusSection(index: number) {
     sections.get(index)?.focus({ preventScroll: true })
+  }
+
+  /** The built text layers of the pages holding layers now, by page index: each a text item's
+   *  element per item (`PageView.textDivs`). */
+  function textLayers(): Map<number, readonly HTMLElement[]> {
+    const built = new Map<number, readonly HTMLElement[]>()
+    for (const [index, view] of views) {
+      const divs = view.textDivs
+      if (divs) {
+        built.set(index, divs)
+      }
+    }
+    return built
   }
 
   /** The page's user unit, which its layers are laid out with; 1 until its size is read. */
@@ -206,12 +221,17 @@ export function usePdfPages(options: PdfPagesOptions) {
     if (focused !== null) {
       keep.add(focused)
     }
+    let dropped = false
     for (const [index, view] of views) {
       if (!keep.has(index)) {
+        dropped ||= view.textDivs !== null
         view.destroy()
         views.delete(index)
         drawnFor.delete(index)
       }
+    }
+    if (dropped) {
+      options.onTextLayers()
     }
     windowPages = keep
     timeSpinners()
@@ -386,6 +406,7 @@ export function usePdfPages(options: PdfPagesOptions) {
         renderer,
         pane: () => options.paneSize.value,
         imageBytes: imageBytes.get(index) ?? 0,
+        onText: options.onTextLayers,
       })
       views.set(index, view)
     }
@@ -440,5 +461,5 @@ export function usePdfPages(options: PdfPagesOptions) {
 
   onBeforeUnmount(() => reset(null))
 
-  return { failures, slow, drawn, setSection, setHost, focusSection, userUnit, reset, applySizes, sync, pump, retry }
+  return { failures, slow, drawn, setSection, setHost, focusSection, textLayers, userUnit, reset, applySizes, sync, pump, retry }
 }

@@ -20,6 +20,9 @@ const props = defineProps<{
   page: number
   total: number
   phone: boolean
+  /** The way back's pill stands at the pane's foot (docs/pdf-viewer.md § Stage 2: find and the
+   *  jump to the original): the indicator stands above it. */
+  raised?: boolean
 }>()
 
 const emit = defineEmits<{ jump: [page: number, by: 'enter' | 'leave'] }>()
@@ -144,7 +147,7 @@ defineExpose({ reveal })
   <div
     ref="root"
     class="indicator"
-    :class="{ faded: !visible, phone }"
+    :class="{ faded: !visible, phone, raised }"
     @pointerenter="onHover(true)"
     @pointerleave="onHover(false)"
     @focusin="onFocusIn"
@@ -193,6 +196,18 @@ defineExpose({ reveal })
 
 .indicator.phone {
   bottom: var(--space-6);
+}
+
+/* Above the way back's pill, which is 32px high (44px under a finger) and `--space-6` up, with
+   the `--space-2` the pane's foot keeps between what it stacks. */
+.indicator.raised {
+  bottom: calc(var(--space-6) + 32px + var(--space-2));
+}
+
+@media (pointer: coarse) {
+  .indicator.raised {
+    bottom: calc(var(--space-6) + 44px + var(--space-2));
+  }
 }
 
 /* Faded by opacity alone, so it stays in the Tab and VoiceOver order; a press meant for the

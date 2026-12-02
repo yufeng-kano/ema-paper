@@ -208,6 +208,21 @@
   line-height: 1.6;
 }
 
+/* *See original* beside the note: a text button in the accent, the note's own size. */
+.md-figure .figure-original {
+  margin-inline-start: var(--space-2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.md-figure .figure-original:hover {
+  text-decoration: underline;
+}
+
 /* A caption is prose: it wraps to as many lines as it needs. */
 .md-figure .figure-caption {
   margin-top: var(--space-2);
