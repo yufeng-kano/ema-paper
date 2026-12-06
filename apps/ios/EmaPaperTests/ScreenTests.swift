@@ -8,7 +8,7 @@ import UIKit
 /// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is also written there as
 /// a PNG to look at.
 @Suite(.serialized) struct ScreenTests {
-    private static let me = """
+    static let me = """
         {"user": {"id": 7, "email": "reader@example.invalid", "name": "Reader", "picture": null},
          "plan": "free", "credits_remaining": 3.5, "period_end": "2027-01-01T00:00:00Z", "chat_min_credits": 5,
          "pack_checkout_available": false, "auto_convert": true, "default_view": "markdown", "console": false,

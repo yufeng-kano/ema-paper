@@ -11,6 +11,8 @@ struct AgentView: View {
     var onChange: () -> Void = {}
     /// A link of the agent's to a folder or a document of the library.
     var onOpen: (FilesRoute) -> Void = { _ in }
+    /// A message went out, with the selection if there was one.
+    var onSent: () -> Void = {}
     let onClose: () -> Void
     var isSheet = true
     @Environment(AppModel.self) private var app
@@ -47,7 +49,7 @@ struct AgentView: View {
 extension AgentView {
     @ViewBuilder private var conversation: some View {
         if let model {
-            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen)
+            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent)
         } else {
             ProgressView()
         }
@@ -59,6 +61,7 @@ private struct ConversationView: View {
     let scope: AgentScope
     let selection: String?
     let onOpen: (FilesRoute) -> Void
+    let onSent: () -> Void
     @Environment(AppModel.self) private var app
     @State private var source: FileSource?
     @State private var link: URL?
@@ -94,7 +97,7 @@ private struct ConversationView: View {
                 )
             }
         }
-        .safeAreaInset(edge: .bottom) { Composer(model: model, passage: passage, source: $source) }
+        .safeAreaInset(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !model.models.isEmpty {
@@ -186,6 +189,7 @@ private struct Composer: View {
     @Bindable var model: AgentModel
     let passage: String?
     @Binding var source: FileSource?
+    let onSent: () -> Void
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -247,7 +251,9 @@ private struct Composer: View {
                 } else {
                     Button("agent.send", systemImage: "arrow.up.circle.fill") {
                         Task {
-                            await model.send(selection: passage, locale: Bundle.main.preferredLocalizations.first ?? "en")
+                            if await model.send(selection: passage, locale: Bundle.main.preferredLocalizations.first ?? "en") {
+                                onSent()
+                            }
                         }
                     }
                     .labelStyle(.iconOnly)

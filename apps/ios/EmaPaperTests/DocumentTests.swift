@@ -163,6 +163,111 @@ import WebKit
     }
 }
 
+extension NotesTests {
+    @Test @MainActor func nothingIsSavedBeforeTheNotesAreReadAndAFailedReadIsTriedAgain() async {
+        let reads = Locked(0)
+        let puts = Locked(0)
+        let model = Self.model { request, _ in
+            switch (request.httpMethod, request.url!.path()) {
+            case ("GET", "/v1/library/documents/34"): return .json(Self.row)
+            case ("GET", "/v1/library/documents/34/doc.md"): return Self.text("# iBOT", etag: #""d1""#)
+            case ("GET", "/v1/library/documents/34/notes.md"):
+                return reads.withLock { $0 += 1; return $0 } == 1
+                    ? .json(#"{"error": {"type": "internal", "message": "Try again"}}"#, status: 500)
+                    : Self.text("first", etag: #""n1""#)
+            default:
+                puts.withLock { $0 += 1 }
+                return .json("{}", status: 500)
+            }
+        }
+        await model.load()
+        #expect(!model.notesAreLoaded && model.notesFailedToLoad && model.error != nil)
+        await model.saveNotes()
+        #expect(puts.withLock { $0 } == 0)
+
+        await model.loadNotes()
+        #expect(model.notesAreLoaded && !model.notesFailedToLoad)
+        #expect(model.notes == "first" && !model.notesAreDirty)
+    }
+
+    /// A reload runs on every edit of the agent's and every change of the row's state.
+    @Test @MainActor func aReloadNeverReplacesWhatTheReaderTyped() async throws {
+        let box = Locked<DocumentModel?>(nil)
+        let reads = Locked(0)
+        let matches = Locked<[String?]>([])
+        let model = Self.model { request, _ in
+            switch (request.httpMethod, request.url!.path()) {
+            case ("GET", "/v1/library/documents/34"): return .json(Self.row)
+            case ("GET", "/v1/library/documents/34/doc.md"): return Self.text("# iBOT", etag: #""d1""#)
+            case ("GET", "/v1/library/documents/34/notes.md"):
+                let count = reads.withLock { $0 += 1; return $0 }
+                if count == 2 {
+                    // The reader types while this read is out.
+                    let model = box.withLock { $0 }
+                    DispatchQueue.main.sync { MainActor.assumeIsolated { model?.notes = "typed meanwhile" } }
+                }
+                return count == 1 ? Self.text("first", etag: #""n1""#) : Self.text("the agent's", etag: #""n9""#)
+            default:
+                matches.withLock { $0.append(request.value(forHTTPHeaderField: "If-Match")) }
+                return .json(#"{"error": {"type": "revision_conflict", "message": "changed"}}"#, status: 409)
+            }
+        }
+        box.withLock { $0 = model }
+        await model.load()
+        #expect(model.notes == "first")
+
+        await model.load()
+        #expect(model.notes == "typed meanwhile" && model.notesAreDirty)
+        // Already typed when a reload starts: kept as well.
+        await model.load()
+        #expect(model.notes == "typed meanwhile")
+
+        // The save still names the copy the text is based on, so the newer one is offered.
+        await model.saveNotes()
+        #expect(matches.withLock { $0 } == [#""n1""#])
+        #expect(try #require(model.conflict).theirs == "the agent's")
+    }
+
+    @Test @MainActor func thePassageIsKeptUnderTheAgentsSheet() {
+        let model = Self.model { _, _ in .json("{}", status: 404) }
+        model.selectionChanged(to: "a passage", keepingLast: false)
+        // The composer took the keyboard and the page lost its selection.
+        model.selectionChanged(to: "", keepingLast: true)
+        #expect(model.selection == "a passage")
+        model.selectionChanged(to: "", keepingLast: false)
+        #expect(model.selection == nil)
+    }
+}
+
+extension ReaderPageTests {
+    @Test @MainActor func aPageWhoseProcessWasEndedIsDrawnAgain() async throws {
+        let (session, config) = StubURLProtocol.session { _, _ in .json("{}", status: 404) }
+        let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")))
+        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), mode: .document)
+        page.show("# Drawn again")
+        let script = "return document.getElementById('content')?.innerText ?? ''"
+        var text = ""
+        for _ in 0..<200 where !text.contains("Drawn again") {
+            try await Task.sleep(for: .milliseconds(50))
+            text = try await page.webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) as? String ?? ""
+        }
+        #expect(text.contains("Drawn again"))
+
+        // What the system calls when it ended the process; the same markdown is still wanted.
+        // The mark tells the page loaded afresh from the one that was there.
+        _ = try await page.webView.callAsyncJavaScript("window.before = true", arguments: [:], in: nil, contentWorld: .page)
+        page.webViewWebContentProcessDidTerminate(page.webView)
+        page.show("# Drawn again")
+        let again = "return window.before === true ? '' : (document.getElementById('content')?.innerText ?? '')"
+        text = ""
+        for _ in 0..<200 where !text.contains("Drawn again") {
+            try await Task.sleep(for: .milliseconds(50))
+            text = (try? await page.webView.callAsyncJavaScript(again, arguments: [:], in: nil, contentWorld: .page) as? String) ?? ""
+        }
+        #expect(text.contains("Drawn again"))
+    }
+}
+
 /// The bundled page itself, in a real web view, on the stub: math is typeset, a figure is
 /// fetched through the scheme handler with the token, raw HTML stays text and nothing is
 /// asked of the network.

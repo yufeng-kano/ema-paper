@@ -31,6 +31,10 @@ final class DocumentModel {
     /// The notes as last read or saved, and the ETag they came with.
     private(set) var savedNotes = ""
     private var notesETag: String?
+    /// The notes have been read once: until then there is nothing to edit or to save over.
+    private(set) var notesAreLoaded = false
+    /// The first read of the notes failed; `loadNotes` tries again.
+    private(set) var notesFailedToLoad = false
     private(set) var isSavingNotes = false
     var conflict: NotesConflict?
     /// The passage selected in the document view, which a message to the agent carries.
@@ -65,26 +69,49 @@ final class DocumentModel {
             if let userID {
                 caches.write(text, Self.cacheName(documentID), userID: userID)
             }
-            // Notes the reader is editing are not replaced under them.
-            if !notesAreDirty {
-                try await readNotes()
-            }
         } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        await loadNotes()
+    }
+
+    /// Reads the notes. Text the reader typed is never replaced: when the editor or a save
+    /// moved on while this read was out, its answer is dropped, and the ETag held stays the
+    /// one the editor's text is based on, so a save over a newer copy is still refused.
+    func loadNotes() async {
+        let before = savedNotes
+        do {
+            let (data, response) = try await api.data(for: api.request("GET", "\(base)/notes.md"))
+            guard notes == before, savedNotes == before else {
+                return
+            }
+            notes = String(decoding: data, as: UTF8.self)
+            savedNotes = notes
+            notesETag = response.value(forHTTPHeaderField: "ETag")
+            notesAreLoaded = true
+            notesFailedToLoad = false
+        } catch {
+            notesFailedToLoad = !notesAreLoaded
             self.error = error.localizedDescription
         }
     }
 
-    private func readNotes() async throws {
-        let (data, response) = try await api.data(for: api.request("GET", "\(base)/notes.md"))
-        notes = String(decoding: data, as: UTF8.self)
-        savedNotes = notes
-        notesETag = response.value(forHTTPHeaderField: "ETag")
+    /// The page reports every change of its selection, an emptied one included. Under the
+    /// Agent's sheet the last passage is kept: the reader cannot have emptied it there, and
+    /// the page may lose it when the composer takes the keyboard.
+    func selectionChanged(to text: String, keepingLast: Bool) {
+        if !text.isEmpty {
+            selection = text
+        } else if !keepingLast {
+            selection = nil
+        }
     }
 
     /// Saves the notes with `If-Match`, the ETag they were read with. A 409
     /// `revision_conflict` reads them again and offers both copies.
     func saveNotes() async {
-        guard let notesETag, !isSavingNotes else {
+        guard notesAreLoaded, let notesETag, !isSavingNotes else {
             return
         }
         isSavingNotes = true

@@ -232,6 +232,68 @@ private func json(_ text: String) -> JSONValue {
         #expect(made.withLock { $0 } == 1)
     }
 
+    @Test @MainActor func aRetryCarriesAModelPickedAfterTheRefusal() async throws {
+        let made = Locked(0)
+        let picks = Locked<[Data]>([])
+        let refuse = Locked(true)
+        let model = Self.model(scope: .library(folderID: nil)) { request, body in
+            switch (request.httpMethod, request.url!.path()) {
+            case ("POST", "/api/library/conversations"):
+                made.withLock { $0 += 1 }
+                return .json(Self.conversation, status: 201)
+            case ("PUT", "/api/conversations/3"):
+                picks.withLock { $0.append(body) }
+                return .json(Self.conversation)
+            case ("POST", "/api/conversations/3/messages"):
+                return refuse.withLock { $0 }
+                    ? .json(#"{"error": {"type": "invalid_request", "message": "That model is not offered"}}"#, status: 400)
+                    : .json(#"{"turn_id": "t1", "message_id": 1}"#, status: 202)
+            case ("GET", "/api/conversations/3"): return .json(Self.empty)
+            default: return .json(#"{"conversations": []}"#)
+            }
+        }
+        await model.pick(model: "m-1")
+        model.draft = "Hello"
+        #expect(await model.send(selection: nil, locale: "en") == false)
+        refuse.withLock { $0 = false }
+        await model.pick(model: "m-2")
+        #expect(await model.send(selection: nil, locale: "en"))
+        #expect(made.withLock { $0 } == 1)
+        #expect(try picks.withLock { $0 }.map { try JSONDecoder().decode(JSONValue.self, from: $0) } == [json(#"{"model": "m-1"}"#), json(#"{"model": "m-2"}"#)])
+    }
+
+    @Test @MainActor func whatIsTypedWhileAMessageGoesOutIsKept() async {
+        let box = Locked<AgentModel?>(nil)
+        let refuse = Locked(true)
+        let texts = Locked<[String?]>([])
+        let model = Self.model(scope: .library(folderID: nil)) { request, body in
+            switch (request.httpMethod, request.url!.path()) {
+            case ("POST", "/api/library/conversations"): return .json(Self.conversation, status: 201)
+            case ("POST", "/api/conversations/3/messages"):
+                texts.withLock { $0.append((try? JSONDecoder().decode(JSONValue.self, from: body))?["text"]?.string) }
+                // The reader goes on typing while the message is out.
+                let model = box.withLock { $0 }
+                DispatchQueue.main.sync { MainActor.assumeIsolated { model?.draft += "next" } }
+                return refuse.withLock { $0 }
+                    ? .json(#"{"error": {"type": "insufficient_credits", "message": "Not enough credits"}}"#, status: 402)
+                    : .json(#"{"turn_id": "t1", "message_id": 1}"#, status: 202)
+            case ("GET", "/api/conversations/3"): return .json(Self.empty)
+            default: return .json(#"{"conversations": []}"#)
+            }
+        }
+        box.withLock { $0 = model }
+        model.draft = "Hello"
+        await model.send(selection: nil, locale: "en")
+        // Refused: the message is back, ahead of what was typed since.
+        #expect(model.draft == "Hello\nnext")
+
+        refuse.withLock { $0 = false }
+        model.draft = "Hello"
+        await model.send(selection: nil, locale: "en")
+        #expect(texts.withLock { $0 } == ["Hello", "Hello"])
+        #expect(model.draft == "next")
+    }
+
     @Test @MainActor func theStreamReadsFromTheLastEventHeldAndSkipsFinishedTurns() async throws {
         let afters = Locked<[String]>([])
         let finished = Locked(false)

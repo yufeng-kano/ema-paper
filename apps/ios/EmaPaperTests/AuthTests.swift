@@ -129,6 +129,66 @@ import Testing
     }
 }
 
+extension SignInTests {
+    @Test func signingOutWhileARefreshIsOutLeavesNoTokensAndRevokesTheNewPair() async throws {
+        let refreshBegan = Locked(false)
+        let release = Locked(false)
+        let revoked = Locked<[String]>([])
+        let (session, config) = StubURLProtocol.session { request, body in
+            switch request.url!.path() {
+            case "/oauth/token":
+                refreshBegan.withLock { $0 = true }
+                // Held until the sign-out has begun.
+                while !release.withLock({ $0 }) {
+                    Thread.sleep(forTimeInterval: 0.01)
+                }
+                return .json(#"{"access_token": "a2", "refresh_token": "r2", "token_type": "Bearer", "expires_in": 3600, "scope": "chat"}"#)
+            case "/oauth/revoke":
+                revoked.withLock { $0.append(formFields(body)["token"] ?? "") }
+                return .json("{}")
+            default: return .json("{}", status: 404)
+            }
+        }
+        let secrets = MemorySecrets(clientID: "client-1", tokens: Tokens(accessToken: "a1", refreshToken: "r1"))
+        let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: secrets)
+
+        let refresh = Task { try await tokens.refreshedToken(replacing: "a1") }
+        while !refreshBegan.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let signOut = Task { await tokens.signOut() }
+        try await Task.sleep(for: .milliseconds(100))
+        release.withLock { $0 = true }
+        await signOut.value
+        _ = try? await refresh.value
+
+        #expect(await tokens.accessToken == nil)
+        #expect(secrets.read(TokenStore.tokensKey) == nil)
+        #expect(revoked.withLock { $0 } == ["r2"])
+    }
+
+    @Test @MainActor func theAccountIsAskedForAgainUntilItAnswers() async {
+        let asked = Locked(0)
+        let (session, config) = StubURLProtocol.session { request, _ in
+            guard request.url!.path() == "/api/me" else { return .json("{}", status: 404) }
+            return asked.withLock { $0 += 1; return $0 } < 3
+                ? .json(#"{"error": {"type": "internal", "message": "Try again"}}"#, status: 500)
+                : .json(ScreenTests.me)
+        }
+        let model = AppModel(
+            config: config, session: session,
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            caches: AccountCaches(cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString), originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString))
+        )
+        await model.loadMe()
+        #expect(model.me == nil && model.error != nil)
+        await model.loadMeUntilAnswered(firstWait: .milliseconds(10))
+        #expect(model.me != nil && model.error == nil)
+        #expect(asked.withLock { $0 } == 3)
+    }
+}
+
 @Suite struct RefreshTests {
     /// A server that knows one live access token and rotates it on each refresh.
     private static func rotatingServer(refreshes: Locked<[String]>) -> StubURLProtocol.Handler {

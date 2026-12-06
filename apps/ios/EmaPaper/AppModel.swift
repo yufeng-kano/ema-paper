@@ -88,9 +88,22 @@ final class AppModel {
             }
             me = answer
             library?.userID = answer.user.id
+            error = nil
         } catch is SignedOutError {
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+
+    /// `loadMe`, tried again while it has never answered, with a wait that doubles up to
+    /// 30 s. The caller runs it while the app shows and cancels it when it does not.
+    func loadMeUntilAnswered(firstWait: Duration = .seconds(1)) async {
+        await loadMe()
+        var wait = firstWait
+        while me == nil, isSignedIn, !Task.isCancelled {
+            try? await Task.sleep(for: wait)
+            wait = min(wait * 2, .seconds(30))
+            await loadMe()
         }
     }
 

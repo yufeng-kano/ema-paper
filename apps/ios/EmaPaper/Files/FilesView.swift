@@ -64,9 +64,27 @@ struct FilesView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let offer = library.undoOffer {
-                UndoBanner(library: library, offer: offer)
+            VStack(spacing: 8) {
+                // Upload, attachments and the selection wait for `GET /api/me`: its failure
+                // shows here, where they are missing, while it is tried again.
+                if app.me == nil, let error = app.error {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                        .padding(.horizontal)
+                }
+                if let offer = library.undoOffer {
+                    UndoBanner(library: library, offer: offer)
+                }
             }
+        }
+        // The account is read when the app comes to the front, and again until it answers.
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else { return }
+            await app.loadMeUntilAnswered()
         }
         .alert("error.title", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
             Button("action.ok", role: .cancel) {}
@@ -94,7 +112,7 @@ struct FilesView: View {
     private func destination(_ route: FilesRoute) -> some View {
         switch route {
         case .folder(let id): FolderView(library: library, folderID: id, showsMore: false, open: { path.append($0) })
-        case .document(let id): DocumentView(library: library, documentID: id)
+        case .document(let id): DocumentView(library: library, documentID: id, open: { path.append($0) })
         case .trash: TrashView(library: library)
         case .account: AccountView()
         }
@@ -129,14 +147,17 @@ struct FolderView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.undoManager) private var undoManager
     @State private var source: FileSource?
-    @State private var newFolderName: String?
+    @State private var showsNewFolder = false
     @State private var renaming: Renaming?
+    /// The name typed in the New Folder and Rename alerts, apart from what presents them:
+    /// dismissing an alert never empties it before its button reads it.
+    @State private var typedName = ""
     @State private var placing: Placing?
     @State private var showsAgent = false
 
     struct Renaming: Identifiable {
         let path: String
-        var name: String
+        let name: String
         var id: String { path }
     }
 
@@ -174,12 +195,17 @@ struct FolderView: View {
             }
         }
         .navigationTitle(library.folder(folderID).map { Text($0.name) } ?? Text("files.title"))
-        .refreshable { await library.load() }
+        .refreshable {
+            await library.load()
+            if app.me == nil {
+                await app.loadMe()
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("agent.title", systemImage: "sparkles") { showsAgent.toggle() }
                 Menu("files.add", systemImage: "plus") {
-                    Button("files.new_folder", systemImage: "folder.badge.plus") { newFolderName = "" }
+                    Button("files.new_folder", systemImage: "folder.badge.plus") { typedName = ""; showsNewFolder = true }
                     Section("files.upload") {
                         FileSourceButtons(source: $source)
                     }
@@ -211,22 +237,28 @@ struct FolderView: View {
             },
             onError: { library.error = $0 }
         )
-        .alert("files.new_folder", isPresented: Binding(get: { newFolderName != nil }, set: { if !$0 { newFolderName = nil } })) {
-            TextField("files.name", text: Binding(get: { newFolderName ?? "" }, set: { newFolderName = $0 }))
+        .alert("files.new_folder", isPresented: $showsNewFolder) {
+            TextField("files.name", text: $typedName)
             Button("action.cancel", role: .cancel) {}
             Button("action.create") {
-                let name = (newFolderName ?? "").trimmingCharacters(in: .whitespaces)
+                let name = typedName.trimmingCharacters(in: .whitespaces)
                 guard !name.isEmpty else { return }
                 run("new_folder", ["path": .string(folderPath.isEmpty ? name : "\(folderPath)/\(name)")])
             }
         }
         .alert("action.rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { item in
-            TextField("files.name", text: Binding(get: { renaming?.name ?? "" }, set: { renaming?.name = $0 }))
+            TextField("files.name", text: $typedName)
             Button("action.cancel", role: .cancel) {}
             Button("action.rename") {
-                let name = (renaming?.name ?? "").trimmingCharacters(in: .whitespaces)
+                let name = typedName.trimmingCharacters(in: .whitespaces)
                 guard !name.isEmpty else { return }
                 run("rename", ["path": .string(item.path), "name": .string(name)])
+            }
+        }
+        // The alert opens on the item's own name.
+        .onChange(of: renaming?.path) {
+            if let renaming {
+                typedName = renaming.name
             }
         }
         .sheet(item: $placing) { item in

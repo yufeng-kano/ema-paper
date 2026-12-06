@@ -59,6 +59,14 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         show(wanted)
     }
 
+    /// The system ended the page's process, which leaves the view blank: the page is loaded
+    /// again and draws what was wanted.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        isLoaded = false
+        shown = nil
+        webView.load(URLRequest(url: ReaderURL.page))
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         if action.request.url == ReaderURL.page, action.navigationType == .other {
             return .allow

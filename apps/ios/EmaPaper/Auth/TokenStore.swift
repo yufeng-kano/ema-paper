@@ -14,6 +14,8 @@ actor TokenStore {
     private let secrets: SecretStore
     private var tokens: Tokens?
     private var refreshing: Task<Tokens, Error>?
+    /// Counts the sign-outs: a refresh that began before one does not store what it is issued.
+    private var signOuts = 0
 
     /// Yields each time a refresh was refused and the tokens were deleted.
     nonisolated let signedOut: AsyncStream<Void>
@@ -64,9 +66,12 @@ actor TokenStore {
 
     private func refresh(_ current: Tokens) async throws -> Tokens {
         defer { refreshing = nil }
+        let began = signOuts
         do {
             let issued = try await oauth.refresh(current.refreshToken, clientID: try await clientID())
-            store(issued)
+            if signOuts == began {
+                store(issued)
+            }
             return issued
         } catch let error as OAuthError where error.error == OAuthError.invalidGrant || error.error == OAuthError.invalidClient {
             if error.error == OAuthError.invalidClient {
@@ -79,11 +84,17 @@ actor TokenStore {
     }
 
     /// Revokes the grant, then deletes the tokens whatever that answered. The client id stays.
+    ///
+    /// The tokens go first, so no refresh starts from here on. One already out is waited
+    /// for, and it is the pair it was issued that is revoked: the one held is spent by then.
     func signOut() async {
-        if let tokens, let stored = secrets.read(Self.clientKey) {
-            try? await oauth.revoke(tokens.refreshToken, clientID: String(decoding: stored, as: UTF8.self))
-        }
+        let held = tokens
+        signOuts += 1
         deleteTokens()
+        let latest = (try? await refreshing?.value) ?? held
+        if let latest, let stored = secrets.read(Self.clientKey) {
+            try? await oauth.revoke(latest.refreshToken, clientID: String(decoding: stored, as: UTF8.self))
+        }
     }
 
     private func deleteTokens() {

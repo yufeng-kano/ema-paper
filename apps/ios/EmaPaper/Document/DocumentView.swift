@@ -6,6 +6,8 @@ import SwiftUI
 struct DocumentView: View {
     let library: LibraryModel
     let documentID: Int
+    /// Opens a folder or a document the agent linked to.
+    var open: (FilesRoute) -> Void = { _ in }
     @Environment(AppModel.self) private var app
 
     @State private var model: DocumentModel?
@@ -13,7 +15,7 @@ struct DocumentView: View {
     var body: some View {
         Group {
             if let model {
-                OpenDocumentView(model: model, library: library)
+                OpenDocumentView(model: model, library: library, open: open)
             } else if library.library?.documents.contains(where: { $0.id == documentID }) == false {
                 ContentUnavailableView("document.gone", systemImage: "doc.questionmark")
             } else {
@@ -45,7 +47,9 @@ enum DocumentPane: String, CaseIterable, Identifiable {
 private struct OpenDocumentView: View {
     let model: DocumentModel
     let library: LibraryModel
+    let open: (FilesRoute) -> Void
     @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// The view last shown, kept across documents and launches; empty before the first.
     @AppStorage("document.pane") private var lastPane = ""
     @State private var pane: DocumentPane?
@@ -81,7 +85,7 @@ private struct OpenDocumentView: View {
                 if let markdown = model.markdown {
                     ReaderView(
                         markdown: markdown, mode: .document,
-                        onSelection: { model.selection = $0.isEmpty ? nil : $0 },
+                        onSelection: { model.selectionChanged(to: $0, keepingLast: showsAgent && sizeClass == .compact) },
                         onLink: { url in
                             // Web links only: no other scheme is Safari's to open.
                             if url.scheme == "https" || url.scheme == "http" {
@@ -128,10 +132,24 @@ private struct OpenDocumentView: View {
                 scope: .document(id: model.documentID),
                 selection: model.selection,
                 onChange: { Task { await model.load() } },
+                onOpen: { showsAgent = false; open($0) },
+                onSent: {
+                    // The passage kept under the sheet went with the message.
+                    if sizeClass == .compact {
+                        model.selection = nil
+                    }
+                },
                 onClose: { showsAgent = false },
                 isSheet: isSheet
             )
         })
+        // The passage kept under the sheet goes when the sheet does. Beside the column the
+        // page's own selection is followed throughout.
+        .onChange(of: showsAgent) {
+            if !showsAgent, sizeClass == .compact {
+                model.selection = nil
+            }
+        }
         .sheet(item: $link) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
@@ -167,10 +185,23 @@ private struct NotesView: View {
         TextEditor(text: $model.notes)
             .font(.body.monospaced())
             .padding(.horizontal, 12)
+            // Nothing is typed before the notes are read: a save needs the ETag they came with.
+            .disabled(!model.notesAreLoaded)
+            .overlay {
+                if model.notesFailedToLoad {
+                    ContentUnavailableView {
+                        Label("notes.load_failed", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("action.retry") { Task { await model.loadNotes() } }
+                    }
+                } else if !model.notesAreLoaded {
+                    ProgressView()
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("action.save") { Task { await model.saveNotes() } }
-                        .disabled(!model.notesAreDirty || model.isSavingNotes)
+                        .disabled(!model.notesAreLoaded || !model.notesAreDirty || model.isSavingNotes)
                 }
             }
             .sheet(item: $model.conflict) { conflict in

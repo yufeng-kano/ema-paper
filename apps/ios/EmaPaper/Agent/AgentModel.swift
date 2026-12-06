@@ -113,21 +113,30 @@ final class AgentModel {
 
     /// Sends the draft, with the document view's selection when there is one. The
     /// conversation is made only to send its first message.
-    func send(selection: String?, locale: String) async {
-        guard canSend else { return }
+    /// True when the message was taken.
+    @discardableResult
+    func send(selection: String?, locale: String) async -> Bool {
+        guard canSend else { return false }
         isSending = true
         defer { isSending = false }
+        // Taken before the first wait, so what is typed or attached while this is out stays
+        // for the next message. A refusal puts them back.
+        let text = draft
+        let files = attachments
+        draft = ""
+        attachments = []
         do {
             var id = detail?.conversation.id ?? madeConversationID
             if id == nil {
                 let made: Conversation = try await api.send("POST", listPath, json: [String: String]())
                 id = made.id
                 madeConversationID = made.id
-                if let pickedModel {
-                    let _: Conversation = try await api.send("PUT", "/api/conversations/\(made.id)", json: ["model": pickedModel])
-                }
             }
-            guard let id else { return }
+            guard let id else { return false }
+            // The pick as it is now: a retry after a refusal carries a pick changed since.
+            if let pickedModel {
+                let _: Conversation = try await api.send("PUT", "/api/conversations/\(id)", json: ["model": pickedModel])
+            }
             var place: OutgoingMessage.LibraryPlace?
             var passage: String?
             switch scope {
@@ -136,18 +145,20 @@ final class AgentModel {
             }
             let _: JSONValue = try await api.send(
                 "POST", "/api/conversations/\(id)/messages",
-                json: OutgoingMessage(text: draft, selection: passage, attachments: attachments.map(\.id), library: place, locale: locale)
+                json: OutgoingMessage(text: text, selection: passage, attachments: files.map(\.id), library: place, locale: locale)
             )
-            draft = ""
-            attachments = []
             madeConversationID = nil
             pickedModel = nil
             await open(id)
             if let list: ConversationList = try? await api.get(listPath) {
                 conversations = list.conversations
             }
+            return true
         } catch {
+            draft = draft.isEmpty ? text : "\(text)\n\(draft)"
+            attachments = files + attachments
             self.error = error.localizedDescription
+            return false
         }
     }
 

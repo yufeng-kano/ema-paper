@@ -23,7 +23,6 @@ struct RootView: View {
     var body: some View {
         if let library = model.library {
             FilesView(library: library)
-                .task { await model.loadMe() }
         } else {
             SignInView()
         }

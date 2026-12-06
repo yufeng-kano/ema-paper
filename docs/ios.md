@@ -60,7 +60,7 @@ The app is a public OAuth client of the API's own authorization server ([auth.md
 - **Refreshing.** A request answered **401** refreshes once and is sent again. Refreshes are serialized in one actor, because a refresh token is single use: two at once would spend it twice and sign the reader out.
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
 - A token or a refresh answered `invalid_client` forgets the `client_id` too, so the next sign-in registers again.
-- **Signing out** revokes the grant at `POST /oauth/revoke`, then deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
+- **Signing out** waits for a refresh that is out, revokes the grant at `POST /oauth/revoke` with the newest refresh token, and deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
 - No token is logged, shown, or put in a URL.
 - **Against a local stack** (`APP_ENV=local`, `AUTH_DEV_MODE=true`, plain `http://`), the sign-in sheet shows the dev login's button in place of Google ([auth.md](./auth.md) § 1).
 
@@ -94,6 +94,7 @@ What each screen calls:
   - The toolbar holds New Folder, Upload and the library's Agent.
 - **Upload.** `fileImporter` for PDFs and images, `PhotosPicker`, and VisionKit's document scanner, whose pages become one PDF. The file is filed into the folder that is open.
   - The size cap and the accepted types are `GET /api/me`'s `limits`, never the app's own numbers.
+  - `GET /api/me` is read each time the app comes to the front. While it has never answered it is tried again, with a wait that doubles up to 30 s, and on a pull to refresh; Files shows its error meanwhile, since upload and attachments wait for it.
 - **Document.** A switch between *Document*, *Notes* and *Original*, and the Agent as a sheet on an iPhone and a column beside the document on an iPad.
   - The Agent is built only while it shows. In the column its controls join the host's bar, which keeps its own title, and the button that opened it closes it.
   - The column is the app's own layout, not `inspector`: inside the split view's detail an inspector leaves the detail's bar empty.
@@ -115,9 +116,12 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - The handler answers those two shapes and the page's own files, and nothing else: the page reaches no other route with the token.
 - A web link opens in `SFSafariViewController`, never in the document's view. In an answer, a link to `/files?folder=<id>` or `/files?document=<id>` opens that folder or document in the app.
 - Text size follows Dynamic Type, and the colours follow the system's light and dark appearance.
+- When the system ends the page's process, the page is loaded again and draws what it was showing.
 
 **Notes** are plain markdown in a `TextEditor`.
 
+- The editor and Save are off until the notes have been read. A first read that failed offers *Try Again*.
+- The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the ETag held stays the one that text is based on.
 - A save sends `If-Match` with the ETag the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.
 
 **Original** is PDFKit for a PDF and a zoomable image view for an image, on the bytes of `…/original`, downloaded to a file.
@@ -128,8 +132,10 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - The stream is open only while the view shows and a turn is unfinished; otherwise the conversation is read once.
 - A message goes with the document view's selection when the reader has one, as the web's does ([chat.md](./chat.md) § What a user message carries), and with `locale` set from the app's language.
   - The selection is the selected text as the page gives it, not its markdown. One longer than `selection_max_chars` is not sent.
+  - Under the Agent's sheet the last passage selected is kept, whatever the page reports once the composer has the keyboard, until a message carries it or the sheet closes. Beside the column the page's selection is followed as it changes.
   - A library conversation's message carries the folder that is open as `library.folder_id`, with no selected items.
-- A conversation is made only to send its first message. A model picked before that is set on it with `PUT /api/conversations/{id}` between the two.
+- A conversation is made only to send its first message. A model picked before that is set on it with `PUT /api/conversations/{id}` between the two, on a retry after a refusal as well.
+- The draft and its attachments are taken when Send is pressed: what is typed while the message is out stays for the next one, and a refusal puts the message back.
 - A turn in flight is drawn from its events, and a finished one from the record: when the stream ends, the conversation is read again.
 - The app does not offer the composer's commands (`/compact`, `/rename`, skills), editing a sent message, or its versions. Those are the web app's.
 - An attachment is an image or a file from the same three pickers as an upload, sent through `POST /api/attachments`.
@@ -166,6 +172,6 @@ apps/ios/
 
 - Swift Testing, run with `xcodebuild test` on a simulator.
 - No test reaches a network: `URLSession` runs on a stub `URLProtocol` ([testing.md](./testing.md) § Cost safety — users' upstream keys are real money, which holds for the app too).
-- Covered: PKCE and the authorize URL, the `state` check, the refresh actor under two 401s at once, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
+- Covered: PKCE and the authorize URL, the `state` check, the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
 - Each signed-in screen is also laid out in the test host's window on fixture answers, at an iPhone's and an iPad's size. With `TEST_RUNNER_EMA_SNAPSHOT_DIR` set, each is written there as a PNG.
 - The app is never pointed at a paid deployment to test it.
