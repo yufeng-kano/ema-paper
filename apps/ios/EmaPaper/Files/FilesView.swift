@@ -5,8 +5,6 @@ import UniformTypeIdentifiers
 enum FilesRoute: Hashable {
     case folder(Int)
     case document(Int)
-    case trash
-    case account
 }
 
 /// The Files library: tabs for Files, the Trash and the account on an iPhone, the folder
@@ -108,8 +106,6 @@ struct FilesView: View {
         switch route {
         case .folder(let id): FolderView(library: library, folderID: id, open: { path.append($0) })
         case .document(let id): DocumentView(library: library, documentID: id, open: { path.append($0) })
-        case .trash: TrashView(library: library)
-        case .account: AccountView()
         }
     }
 }
