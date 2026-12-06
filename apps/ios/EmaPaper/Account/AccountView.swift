@@ -4,6 +4,11 @@ import SwiftUI
 /// (docs/ios.md § Screens).
 struct AccountView: View {
     @Environment(AppModel.self) private var model
+    @State private var legalPage: URL?
+    @State private var showsDelete = false
+    @State private var typedEmail = ""
+    @State private var isDeleting = false
+    @State private var deleteError: String?
 
     var body: some View {
         List {
@@ -22,6 +27,8 @@ struct AccountView: View {
                 ProgressView()
             }
             Section {
+                Button("account.privacy") { legalPage = model.config.webURL.appending(path: "privacy") }
+                Button("account.terms") { legalPage = model.config.webURL.appending(path: "terms") }
                 NavigationLink("account.acknowledgements") {
                     ScrollView {
                         // The repository's notices, bundled as they are.
@@ -40,6 +47,77 @@ struct AccountView: View {
                     Task { await model.signOut() }
                 }
             }
+            if model.me != nil {
+                Section {
+                    Button("account.delete", role: .destructive) {
+                        typedEmail = ""
+                        deleteError = nil
+                        showsDelete = true
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: Binding(get: { legalPage != nil }, set: { if !$0 { legalPage = nil } })) {
+            if let legalPage {
+                SafariView(url: legalPage).ignoresSafeArea()
+            }
+        }
+        .sheet(isPresented: $showsDelete) {
+            NavigationStack {
+                Form {
+                    Section {
+                        Text("account.delete.body")
+                    }
+                    Section {
+                        TextField("account.delete.field", text: $typedEmail)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    } footer: {
+                        if let deleteError {
+                            Text(deleteError).foregroundStyle(.red)
+                        }
+                    }
+                    Section {
+                        Button("account.delete", role: .destructive) {
+                            isDeleting = true
+                            deleteError = nil
+                            Task {
+                                do {
+                                    // A 204 shows the sign-in screen, and this sheet goes with the tab.
+                                    try await model.deleteAccount()
+                                } catch let refusal as APIError where refusal.type == "subscription_active" {
+                                    deleteError = String(localized: "account.delete.subscription_active")
+                                } catch let refusal as APIError where refusal.type == "checkout_open" {
+                                    deleteError = String(localized: "account.delete.checkout_open")
+                                } catch {
+                                    deleteError = error.localizedDescription
+                                }
+                                isDeleting = false
+                            }
+                        }
+                        // The address signed in, trimmed and in any letter case, as the web's dialog asks.
+                        .disabled(isDeleting || typedEmail.trimmingCharacters(in: .whitespaces).lowercased() != model.me?.user.email.lowercased())
+                    }
+                }
+                .disabled(isDeleting)
+                .navigationTitle("account.delete.title")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("action.cancel") { showsDelete = false }
+                            .disabled(isDeleting)
+                    }
+                    if isDeleting {
+                        ToolbarItem(placement: .confirmationAction) {
+                            ProgressView()
+                        }
+                    }
+                }
+            }
+            // A request in flight would go on after the reader thought they had backed out.
+            .interactiveDismissDisabled(isDeleting)
         }
         .navigationTitle("account.title")
         .navigationBarTitleDisplayMode(.large)

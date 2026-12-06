@@ -21,6 +21,9 @@ final class AppModel {
     /// The signed-in reader's library; nil on the sign-in screen.
     private(set) var library: LibraryModel?
     var error: String?
+    /// The reader agreed, on this device and for this account, to their content going to
+    /// the model providers (docs/ios.md § Screens, *The AI notice*).
+    private(set) var hasAIConsent = false
 
     init(config: AppConfig, session: URLSession, secrets: SecretStore, defaults: UserDefaults = .standard, caches: AccountCaches = AccountCaches()) {
         self.config = config
@@ -32,6 +35,7 @@ final class AppModel {
         // Read here, not through the actor, so the first frame is the right screen. A
         // signed-out launch sends no request.
         isSignedIn = secrets.read(TokenStore.tokensKey) != nil
+        hasAIConsent = cachedUserID.map { defaults.bool(forKey: "ai.consent.\($0)") } ?? false
         if isSignedIn {
             library = LibraryModel(api: api, caches: caches, cachedUserID: cachedUserID)
         }
@@ -87,6 +91,7 @@ final class AppModel {
                 defaults.set(answer.user.id, forKey: Self.userIDKey)
             }
             me = answer
+            hasAIConsent = defaults.bool(forKey: "ai.consent.\(answer.user.id)")
             library?.userID = answer.user.id
             error = nil
         } catch is SignedOutError {
@@ -118,10 +123,33 @@ final class AppModel {
         leave()
     }
 
+    /// Remembered per user id: another account on this device is asked again.
+    func agreeToAI() {
+        guard let id = me?.user.id else {
+            return
+        }
+        defaults.set(true, forKey: "ai.consent.\(id)")
+        hasAIConsent = true
+    }
+
+    /// `DELETE /api/account`. A 204 leaves as Sign Out leaves; a refusal is thrown to the
+    /// sheet that asked, and nothing here changes.
+    func deleteAccount() async throws {
+        try await api.data(for: api.request("DELETE", "/api/account"))
+        if let id = me?.user.id {
+            defaults.removeObject(forKey: "ai.consent.\(id)")
+        }
+        // The grant went with the account: the tokens are deleted, and the revocation the
+        // server refuses is not waited on for anything.
+        await tokens.signOut()
+        leave()
+    }
+
     private func leave() {
         caches.deleteAll()
         defaults.removeObject(forKey: Self.userIDKey)
         me = nil
+        hasAIConsent = false
         library = nil
         isSignedIn = false
     }

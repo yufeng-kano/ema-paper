@@ -183,6 +183,9 @@ struct FolderView: View {
     @State private var placing: Placing?
     @State private var showsAgent = false
     @State private var query = ""
+    /// A file picked before the reader agreed to the AI notice, uploaded once they have.
+    @State private var heldUpload: PickedFile?
+    @State private var showsAIConsent = false
 
     struct Renaming: Identifiable {
         let path: String
@@ -316,10 +319,24 @@ struct FolderView: View {
             contentTypes: uploadTypes,
             onPick: { picked in
                 guard let limits = app.me?.limits else { return }
+                // A parse sends the file to a model: nothing goes before the reader agreed.
+                guard app.hasAIConsent else {
+                    heldUpload = picked
+                    showsAIConsent = true
+                    return
+                }
                 Task { await library.upload(picked, folderPath: folderPath, limits: limits) }
             },
             onError: { library.error = $0 }
         )
+        .sheet(isPresented: $showsAIConsent, onDismiss: {
+            if app.hasAIConsent, let heldUpload, let limits = app.me?.limits {
+                Task { await library.upload(heldUpload, folderPath: folderPath, limits: limits) }
+            }
+            heldUpload = nil
+        }) {
+            AIConsentSheet()
+        }
         .alert("files.new_folder", isPresented: $showsNewFolder) {
             TextField("files.name", text: $typedName)
             Button("action.cancel", role: .cancel) {}

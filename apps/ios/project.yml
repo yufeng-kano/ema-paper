@@ -44,6 +44,7 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oauth
             CFBundleURLSchemes: [$(EMA_OAUTH_REDIRECT_SCHEME)]
         EMAApiURL: $(EMA_API_URL)
+        EMAWebURL: $(EMA_WEB_URL)
         EMAOAuthRedirectURI: $(EMA_OAUTH_REDIRECT_URI)
         ITSAppUsesNonExemptEncryption: false
         # Plain HTTP to a local address, for a backend on this Mac, in Debug builds alone

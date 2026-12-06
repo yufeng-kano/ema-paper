@@ -18,11 +18,11 @@ What it leaves to the web app:
 - editing a document's text block by block, revisions and reverts;
 - agent settings, skills, subagents and memories;
 - API keys, billing, checkout and redeem codes;
-- *Delete Immediately*, *Empty Trash* and deleting the account;
+- *Delete Immediately* and *Empty Trash*;
 - uploading a file that is not a PDF or an image, since the data plane files parses only ([api.md](./api.md) § The library on the data plane);
 - the operator console.
 
-The app has no link to the web app and offers no purchase. The reader reaches those in a browser, outside the app.
+The app has no link to the web app and offers no purchase. The reader reaches those in a browser, outside the app. Its only links to the web are the two legal pages under Account.
 
 ## Stack
 
@@ -40,6 +40,7 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 | Key | Notes |
 |-----|-------|
 | `EMA_API_URL` | the API's public origin, the deployment's `APP_URL` |
+| `EMA_WEB_URL` | the web app's origin, the deployment's `WEB_URL`: where the privacy policy and the terms are |
 | `EMA_OAUTH_REDIRECT_URI` | the app's redirect URI, the deployment's `OAUTH_APP_REDIRECT_URI` |
 | `EMA_OAUTH_REDIRECT_SCHEME` | that URI's scheme alone, which `CFBundleURLTypes` registers; an xcconfig cannot take it out of the URI |
 | `EMA_BUNDLE_ID`, `DEVELOPMENT_TEAM` | the bundle identifier and the signing team |
@@ -114,6 +115,12 @@ What each screen calls:
   - A document's conversations and the library's are the same view over the two lists.
   - The reader's credits show above the composer once they are under `chat_min_credits`.
 - **Account.** The address, the plan and the credits left, *Acknowledgements* and Sign Out. *Acknowledgements* shows the repository's `THIRD_PARTY_NOTICES`, which the app bundles, since the licences of what the document view bundles ask that their text go with every copy.
+  - *Privacy Policy* and *Terms of Service* open `{WEB_URL}/privacy` and `{WEB_URL}/terms` in the system's in-app browser.
+  - *Delete Account*, the last row, opens a sheet as the web's dialog is ([web.md](./web.md) § Deleting the account): what goes, that every device is signed out and that it cannot be undone, a field for the address signed in, and a destructive button disabled until the field matches it, trimmed and in any letter case.
+    - It sends `DELETE /api/account` ([api.md](./api.md)). A **204** leaves as Sign Out leaves: the tokens and every cache are deleted, and the sign-in screen shows.
+    - A refusal shows in the sheet, which stays open: `subscription_active` reads *Cancel your subscription first.*, with no word of where; `checkout_open` reads as the web's; anything else is the server's message.
+    - The sheet cannot be dismissed while the request runs.
+- **The AI notice.** A reader's content goes to third-party model providers when a file is converted and when the Agent answers. Before the first upload and before the first message, on this device and for this account, a sheet says so: what is sent (uploaded files, messages and attachments, the documents and library content the Agent reads), that it goes to third-party AI model providers through the service to produce the result, and a link to the privacy policy. *Agree* is remembered per user id in the app's settings, and the upload or the message goes on. *Not Now* sends nothing; the same button shows the sheet again. The providers are not named: the API does not say who they are.
 
 ## The document view
 

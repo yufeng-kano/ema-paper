@@ -220,6 +220,7 @@ private struct Composer: View {
     @Binding var source: FileSource?
     let onSent: () -> Void
     @Environment(AppModel.self) private var app
+    @State private var showsAIConsent = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -288,6 +289,11 @@ private struct Composer: View {
                         .controlSize(.large)
                     } else {
                         Button("agent.send", systemImage: "arrow.up") {
+                            // Nothing goes to a model before the reader agreed to it.
+                            guard app.hasAIConsent else {
+                                showsAIConsent = true
+                                return
+                            }
                             Task {
                                 if await model.send(selection: passage, locale: Bundle.main.preferredLocalizations.first ?? "en") {
                                     onSent()
@@ -305,6 +311,7 @@ private struct Composer: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
+        .sheet(isPresented: $showsAIConsent) { AIConsentSheet() }
     }
 }
 

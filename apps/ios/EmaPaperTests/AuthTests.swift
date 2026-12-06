@@ -293,7 +293,7 @@ extension SignInTests {
 
     /// A build pointed at one server never reads or deletes what another server issued.
     @Test func theKeychainKeepsEachServersGrantApart() {
-        let config = { AppConfig(apiURL: URL(string: $0)!, redirectURI: "emapaper://oauth/callback") }
+        let config = { AppConfig(apiURL: URL(string: $0)!, webURL: URL(string: $0)!, redirectURI: "emapaper://oauth/callback") }
         let production = KeychainStore(service: KeychainStore.service(for: config("https://api.example.invalid")) + " test")
         let local = KeychainStore(service: KeychainStore.service(for: config("http://localhost:8010")) + " test")
         defer { production.delete("k"); local.delete("k") }
