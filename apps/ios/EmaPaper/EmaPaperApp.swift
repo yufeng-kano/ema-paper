@@ -2,19 +2,24 @@ import SwiftUI
 
 @main
 struct EmaPaperApp: App {
-    @State private var model: AppModel = {
+    /// Nil while the app is only the host of its unit tests: they make their own models on
+    /// stubs, and the host must not read the Keychain, the caches or the network of the
+    /// app installed under the same bundle id.
+    @State private var model: AppModel? = {
+        guard NSClassFromString("XCTestCase") == nil else {
+            return nil
+        }
         let config = AppConfig(bundle: .main)
-        // A grant belongs to the server that issued it: a build pointed at another server
-        // keeps its own, and never spends or deletes this one's.
-        let service = "\(Bundle.main.bundleIdentifier ?? "EmaPaper") \(config.apiURL.absoluteString)"
-        return AppModel(config: config, session: URLSession(configuration: .ephemeral), secrets: KeychainStore(service: service))
+        return AppModel(config: config, session: URLSession(configuration: .ephemeral), secrets: KeychainStore(service: KeychainStore.service(for: config)))
     }()
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(model)
-                .task { await model.watchSignOut() }
+            if let model {
+                RootView()
+                    .environment(model)
+                    .task { await model.watchSignOut() }
+            }
         }
     }
 }

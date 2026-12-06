@@ -290,4 +290,16 @@ extension SignInTests {
         #expect(headers.withLock { $0["Authorization"] } == "Bearer a1")
         #expect(headers.withLock { $0["X-Requested-With"] } == "EmaPaper-iOS")
     }
+
+    /// A build pointed at one server never reads or deletes what another server issued.
+    @Test func theKeychainKeepsEachServersGrantApart() {
+        let config = { AppConfig(apiURL: URL(string: $0)!, webURL: URL(string: $0)!, redirectURI: "emapaper://oauth/callback") }
+        let production = KeychainStore(service: KeychainStore.service(for: config("https://api.example.invalid")) + " test")
+        let local = KeychainStore(service: KeychainStore.service(for: config("http://localhost:8010")) + " test")
+        defer { production.delete("k"); local.delete("k") }
+        production.write("k", Data("grant".utf8))
+        #expect(local.read("k") == nil)
+        local.delete("k")
+        #expect(production.read("k") == Data("grant".utf8))
+    }
 }

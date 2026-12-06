@@ -13,6 +13,12 @@ protocol SecretStore: Sendable {
 struct KeychainStore: SecretStore {
     let service: String
 
+    /// A grant belongs to the server that issued it: a build pointed at another server
+    /// keeps its own, and never spends or deletes this one's.
+    static func service(for config: AppConfig) -> String {
+        "\(Bundle.main.bundleIdentifier ?? "EmaPaper") \(config.apiURL.absoluteString)"
+    }
+
     private func query(_ key: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key]
     }

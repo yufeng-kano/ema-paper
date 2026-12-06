@@ -180,6 +180,7 @@ apps/ios/
 
 - Swift Testing, run with `xcodebuild test` on a simulator.
 - No test reaches a network: `URLSession` runs on a stub `URLProtocol` ([testing.md](./testing.md) § Cost safety — users' upstream keys are real money, which holds for the app too).
+- While the app is only the host of its unit tests it makes no model: it reads no Keychain item, cache or network of the app installed under the same bundle id. The tests make their own models on stubs.
 - Covered: PKCE and the authorize URL, the `state` check, the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
 - Each signed-in screen is also laid out in the test host's window on fixture answers, at an iPhone's and an iPad's size. With `TEST_RUNNER_EMA_SNAPSHOT_DIR` set, each is written there as a PNG.
 - The app is never pointed at a paid deployment to test it.
