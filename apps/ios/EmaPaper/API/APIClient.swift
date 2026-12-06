@@ -71,21 +71,47 @@ actor APIClient {
         return (data, response)
     }
 
-    /// The answer's body as a file in the temporary directory, which the caller moves or deletes.
-    func download(_ path: String) async throws -> (URL, HTTPURLResponse) {
-        let (file, response) = try await authorized(request("GET", path)) { [session] in
-            // The system deletes its own file when this returns, so it is moved first.
-            let (location, response) = try await session.download(for: $0)
-            let kept = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.moveItem(at: location, to: kept)
-            return (kept, response)
-        }
+    /// The answer's bytes as they arrive, whatever its status, for a caller that reads a
+    /// large body in pieces.
+    func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        try await authorized(request) { [session] in try await session.bytes(for: $0) }
+    }
+
+    /// The answer's body as a file in the temporary directory, which the caller moves or
+    /// deletes. `progress` hears the part written so far, when the answer says its length.
+    func download(_ path: String, progress: @Sendable (Double) -> Void = { _ in }) async throws -> (URL, HTTPURLResponse) {
+        let (bytes, response) = try await bytes(for: request("GET", path))
         guard (200..<300).contains(response.statusCode) else {
-            let body = (try? Data(contentsOf: file)) ?? Data()
-            try? FileManager.default.removeItem(at: file)
+            var body = Data()
+            for try await byte in bytes {
+                body.append(byte)
+            }
             throw APIError(status: response.statusCode, body: body)
         }
-        return (file, response)
+        let kept = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        FileManager.default.createFile(atPath: kept.path(percentEncoded: false), contents: nil)
+        do {
+            let handle = try FileHandle(forWritingTo: kept)
+            defer { try? handle.close() }
+            var buffer = Data()
+            var written: Int64 = 0
+            for try await byte in bytes {
+                buffer.append(byte)
+                if buffer.count >= 1 << 16 {
+                    try handle.write(contentsOf: buffer)
+                    written += Int64(buffer.count)
+                    buffer.removeAll(keepingCapacity: true)
+                    if response.expectedContentLength > 0 {
+                        progress(Double(written) / Double(response.expectedContentLength))
+                    }
+                }
+            }
+            try handle.write(contentsOf: buffer)
+        } catch {
+            try? FileManager.default.removeItem(at: kept)
+            throw error
+        }
+        return (kept, response)
     }
 
     /// An SSE stream's events, until the server ends it or the consumer stops reading.

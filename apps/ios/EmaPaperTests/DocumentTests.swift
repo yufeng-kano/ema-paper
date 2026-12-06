@@ -424,7 +424,39 @@ extension ReaderPageTests {
         let kinds = ["a.pdf": OriginalKind.pdf, "a.png": .image, "a.heic": .image, "a.m4v": .media, "a.mp4": .media,
                      "a.mov": .media, "a.mp3": .media, "a.m4a": .media, "a.txt": .text, "a.csv": .text, "a.zip": .other, "a": .other]
         for (name, kind) in kinds {
-            #expect(OriginalKind(file: URL(filePath: "/tmp/\(name)")) == kind, "\(name)")
+            #expect(OriginalKind(name: name) == kind, "\(name)")
         }
+    }
+
+    @Test func originalKindPrefersTheMediaType() {
+        #expect(OriginalKind(name: "clip", mediaType: "video/mp4") == .media)
+        #expect(OriginalKind(name: "clip.bin", mediaType: "audio/mpeg") == .media)
+        #expect(OriginalKind(name: "notes.mp4", mediaType: "text/plain") == .text)
+    }
+
+    @Test func mediaStreamAsksForTheRangeThePlayerWants() {
+        #expect(MediaStream.rangeHeader(offset: 0, length: 2, toEnd: false) == "bytes=0-1")
+        #expect(MediaStream.rangeHeader(offset: 65536, length: 1024, toEnd: false) == "bytes=65536-66559")
+        #expect(MediaStream.rangeHeader(offset: 4096, length: 10, toEnd: true) == "bytes=4096-")
+    }
+
+    @Test func mediaStreamReadsTheWholeFileFromARangedAnswer() async throws {
+        let (session, config) = StubURLProtocol.session { request, _ in
+            // The token is in a header, never in the address.
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer a", request.url?.query() == nil else {
+                return .json("{}", status: 401)
+            }
+            return request.value(forHTTPHeaderField: "Range") == "bytes=0-1"
+                ? StubURLProtocol.Answer(status: 206, headers: ["Content-Type": "video/mp4; charset=binary", "Content-Range": "bytes 0-1/5000"], body: Data([0, 1]))
+                : StubURLProtocol.Answer(status: 200, headers: ["Content-Type": "video/mp4"], body: Data([0, 1, 2]))
+        }
+        let api = APIClient(config: config, session: session, tokens: TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))))
+        var request = api.request("GET", "/v1/library/documents/7/file")
+        request.setValue(MediaStream.rangeHeader(offset: 0, length: 2, toEnd: false), forHTTPHeaderField: "Range")
+        let ranged = try await api.bytes(for: request).1
+        #expect(MediaStream.information(from: ranged) == MediaStream.Information(contentType: "public.mpeg-4", length: 5000))
+        // A server that ignores `Range` answers 200: nothing to stream from.
+        let whole = try await api.bytes(for: api.request("GET", "/v1/library/documents/7/file")).1
+        #expect(MediaStream.information(from: whole) == nil)
     }
 }

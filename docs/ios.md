@@ -135,7 +135,7 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the ETag held stays the one that text is based on.
 - A save sends `If-Match` with the ETag the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.
 
-**Original** shows the bytes of `…/original`, or of `…/file` for a kept file, downloaded to a file. The view is picked by the file's type, the server's `Content-Type` first:
+**Original** shows the bytes of `…/original`, or of `…/file` for a kept file. The view is picked by the file's type, the server's `Content-Type` first:
 
 - A PDF: PDFKit.
 - An image: a zoomable image view.
@@ -143,7 +143,14 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - A text file: its text, monospaced, selectable.
 - Anything else, and a video or audio file the system cannot play: a sheet that says so, with *Quick Look* and *Share* for the downloaded file.
 
-The player plays the downloaded file, so a seek never waits for the network. The file route answers `Range` requests ([media-viewer.md](./media-viewer.md)), and playing while the file is still arriving is not built.
+A kept video or audio file is not downloaded first. The player reads it in ranges of `…/file` ([media-viewer.md](./media-viewer.md)), so it starts before the file has arrived and a seek reads only what it needs:
+
+- The asset has an address on a scheme of the app's own, and an `AVAssetResourceLoaderDelegate` answers every read of it. The address names nothing and carries no token.
+- Each read is one `GET …/file` with `Range` and the bearer token in a header, through the same client as every other call: one refresh on a **401**. A read the player cancels cancels its request.
+- The file's type and length come from the **206** answer: `Content-Type` and the total of `Content-Range`.
+- An answer that is not a **206** cannot be streamed from. The app then downloads the whole file as it does any other original and plays that file.
+
+Every other original, and that fallback, is downloaded to a file. The download shows how much has arrived, as a bar once the length is known, with *Cancel*; a download that failed or was cancelled offers *Try Again*.
 
 ## The agent view
 

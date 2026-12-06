@@ -8,8 +8,9 @@ import UniformTypeIdentifiers
 enum OriginalKind: Equatable {
     case pdf, image, media, text, other
 
-    init(file: URL) {
-        let type = UTType(filenameExtension: file.pathExtension)
+    /// By the server's media type first, else by the name's extension.
+    init(name: String, mediaType: String? = nil) {
+        let type = mediaType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: (name as NSString).pathExtension)
         self = if type?.conforms(to: .pdf) == true {
             .pdf
         } else if type?.conforms(to: .image) == true {
@@ -24,20 +25,35 @@ enum OriginalKind: Equatable {
     }
 }
 
-/// The original, on the bytes downloaded to a file: PDFKit for a PDF, a zoomable image
-/// view for an image, the system's player for a video and an audio file, the text of a
-/// text file, and Quick Look and Share for the rest.
+/// The original: PDFKit for a PDF, a zoomable image view for an image, the system's player
+/// for a video and an audio file, the text of a text file, and Quick Look and Share for
+/// the rest. A kept video or audio file is played as it arrives; everything else is shown
+/// from the bytes downloaded to a file.
 struct OriginalView: View {
     let model: DocumentModel
     /// The file Quick Look shows.
     @State private var preview: URL?
     /// Whether the system can play the file: nil until it has said.
     @State private var isPlayable: Bool?
+    /// A kept video or audio file read in ranges, and whether the player takes it that way:
+    /// nil until it has said, false when the file has to be downloaded whole instead.
+    @State private var stream: MediaStream?
+    @State private var streams: Bool?
+
+    private var isKeptMedia: Bool {
+        model.document.kind == "file" && OriginalKind(name: model.document.name, mediaType: model.document.mediaType) == .media
+    }
 
     var body: some View {
         Group {
-            if let file = model.originalFile {
-                switch OriginalKind(file: file) {
+            if isKeptMedia, streams != false {
+                if let stream, streams == true {
+                    PlayerView(asset: stream.asset)
+                } else {
+                    ProgressView()
+                }
+            } else if let file = model.originalFile {
+                switch OriginalKind(name: file.lastPathComponent) {
                 case .pdf:
                     PDFFileView(file: file).ignoresSafeArea(edges: .bottom)
                 case .image:
@@ -48,7 +64,7 @@ struct OriginalView: View {
                     }
                 case .media:
                     switch isPlayable {
-                    case true: PlayerView(file: file)
+                    case true: PlayerView(asset: AVURLAsset(url: file))
                     case false: noPreview(file, title: "original.cannot_play", hint: "original.cannot_play.hint", systemImage: "play.slash")
                     default: ProgressView()
                     }
@@ -68,15 +84,38 @@ struct OriginalView: View {
                     noPreview(file, title: "original.no_preview", hint: "original.no_preview.hint", systemImage: "doc")
                 }
             } else if model.isLoadingOriginal {
-                ProgressView()
+                VStack(spacing: 16) {
+                    if let progress = model.originalProgress {
+                        ProgressView(value: progress).frame(maxWidth: 240)
+                    } else {
+                        ProgressView()
+                    }
+                    Button("action.cancel") { model.cancelOriginal() }
+                }
             } else {
-                ContentUnavailableView("original.unavailable", systemImage: "doc.questionmark")
+                ContentUnavailableView {
+                    Label("original.unavailable", systemImage: "doc.questionmark")
+                } actions: {
+                    Button("action.retry") { Task { await model.loadOriginal() } }
+                }
             }
         }
         .quickLookPreview($preview)
-        .task { await model.loadOriginal() }
+        .task {
+            if isKeptMedia {
+                let stream = model.mediaStream()
+                self.stream = stream
+                streams = (try? await stream.asset.load(.isPlayable)) ?? false
+                // Read in ranges or not at all: a server that ignores `Range`, and a file
+                // the player refuses, are downloaded whole.
+                if streams == true {
+                    return
+                }
+            }
+            await model.loadOriginal()
+        }
         .task(id: model.originalFile) {
-            if let file = model.originalFile, OriginalKind(file: file) == .media {
+            if let file = model.originalFile, OriginalKind(name: file.lastPathComponent) == .media {
                 isPlayable = (try? await AVURLAsset(url: file).load(.isPlayable)) ?? false
             }
         }
@@ -96,13 +135,13 @@ struct OriginalView: View {
 
 /// The system's player, with its own controls, full screen, AirPlay and Picture in Picture.
 private struct PlayerView: UIViewControllerRepresentable {
-    let file: URL
+    let asset: AVURLAsset
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         // Sound plays with the ring switch off, as in any player.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let controller = AVPlayerViewController()
-        controller.player = AVPlayer(url: file)
+        controller.player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
         return controller
     }
 
