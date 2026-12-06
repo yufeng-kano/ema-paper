@@ -200,7 +200,7 @@ private struct NotesView: View {
 
     var body: some View {
         TextEditor(text: $model.notes)
-            .font(.body.monospaced())
+            .font(.body)
             .padding(.horizontal, 12)
             .focused($isEditing)
             // Nothing is typed before the notes are read: a save needs the ETag they came with.
@@ -209,7 +209,7 @@ private struct NotesView: View {
                 if model.notesAreLoaded, model.notes.isEmpty {
                     // Where the editor's own first line starts.
                     Text("notes.placeholder")
-                        .font(.body.monospaced())
+                        .font(.body)
                         .foregroundStyle(.tertiary)
                         .padding(.leading, 17)
                         .padding(.top, 8)
@@ -242,13 +242,13 @@ private struct NotesView: View {
                 NavigationStack {
                     List {
                         Section("notes.conflict.theirs") {
-                            Text(conflict.theirs).font(.callout.monospaced())
+                            Text(conflict.theirs).font(.callout)
                             Button("notes.conflict.use_theirs") {
                                 Task { await model.resolve(conflict, keepingMine: false) }
                             }
                         }
                         Section("notes.conflict.mine") {
-                            Text(conflict.mine).font(.callout.monospaced())
+                            Text(conflict.mine).font(.callout)
                             Button("notes.conflict.keep_mine") {
                                 Task { await model.resolve(conflict, keepingMine: true) }
                             }
