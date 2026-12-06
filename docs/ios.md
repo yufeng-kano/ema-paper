@@ -55,7 +55,7 @@ The app is a public OAuth client of the API's own authorization server ([auth.md
 1. On its first sign-in it registers itself: `POST /oauth/register` with its one redirect URI. The `client_id` is kept in the Keychain.
 2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession` (SwiftUI's `webAuthenticationSession`), with a PKCE S256 challenge and a random `state`. The reader signs in with Google there and approves the consent page.
 3. The session returns to the app's redirect URI. The app checks `state` and redeems the code at `POST /oauth/token` with the verifier.
-4. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else.
+4. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else. The Keychain items are kept per API URL, so a build that points at another server (a Debug build at a local API) holds its own grant and never spends or deletes the one another server issued.
 
 - **Refreshing.** A request answered **401** refreshes once and is sent again. Refreshes are serialized in one actor, because a refresh token is single use: two at once would spend it twice and sign the reader out.
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
