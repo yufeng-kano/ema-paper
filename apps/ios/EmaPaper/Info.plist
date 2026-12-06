@@ -49,6 +49,8 @@
 	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Ema Paper uses the camera to scan paper documents.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Ema Paper saves the pictures and videos you choose to your photo library.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

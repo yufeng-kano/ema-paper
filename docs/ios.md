@@ -22,7 +22,7 @@ What it leaves to the web app:
 - uploading a file that is not a PDF or an image, since the data plane files parses only ([api.md](./api.md) § The library on the data plane);
 - the operator console.
 
-The app has no link to the web app, and names no purchase: the App Store's rules leave both out (Review Guidelines 3.1.1 and 3.1.3). The reader reaches those in a browser, outside the app.
+The app has no link to the web app and offers no purchase. The reader reaches those in a browser, outside the app.
 
 ## Stack
 

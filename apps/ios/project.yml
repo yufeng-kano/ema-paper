@@ -51,6 +51,8 @@ targets:
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: $(EMA_ALLOW_LOCAL_NETWORKING)
         NSCameraUsageDescription: Ema Paper uses the camera to scan paper documents.
+        # Asked when the reader saves a picture or a video from the share sheet or the page.
+        NSPhotoLibraryAddUsageDescription: Ema Paper saves the pictures and videos you choose to your photo library.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
