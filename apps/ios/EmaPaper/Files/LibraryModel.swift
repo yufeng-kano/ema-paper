@@ -92,7 +92,8 @@ final class LibraryModel {
     func loadTrash() async {
         do {
             let answer: Trash = try await api.get("/v1/library/trash")
-            trash = answer.trash
+            // Newest first, as the web's Trash lists it.
+            trash = answer.trash.sorted { $0.trashedAt > $1.trashedAt }
         } catch {
             self.error = error.localizedDescription
         }

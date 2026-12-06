@@ -91,7 +91,7 @@ What each screen calls:
   - A folder is a plain list: its name in the bar with the search field under it, and below the top folder the name is a menu with Rename and New Folder.
   - A folder's row has the system's filled folder icon and the count of what is directly in it. A document's row has its `created_at` date, its kind, pages and state. The list ends with the count of its rows.
   - A search field filters the whole library by name, from the library already read: no route of its own. A kept file's icon and kind come from its `media_type`, else from its name's extension, and the kind is the system's own name for the type.
-  - Folders and documents are each in name order, numbers by value and case ignored, in the reader's language: the rule of the web's Files page (`compareNames` in `apps/web/app/lib/library.ts`).
+  - Folders and documents are each in name order, numbers by value and case ignored, in the reader's language: the rule of the web's Files page (`byName` in `apps/web/app/lib/library.ts`), applied in the app as the web applies it in the browser, and to search results too. The Trash lists the newest first, as the web's does. Every tab's title is in the bar.
   - While any document is `queued` or `running`, the library is read again every 2 s, as the web app's Files page does ([web.md](./web.md) § Files).
   - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner above the tab bar, and through shake to undo. The banner says what was done in the app's own words; the answer's `result` sentence is written for an agent, and is shown only when a part of a batch was refused.
   - The Trash is a list of its own with Put Back.

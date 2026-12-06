@@ -194,9 +194,11 @@ struct FolderView: View {
         let folders = query.isEmpty
             ? library.folders(in: folderID)
             : (library.library?.folders ?? []).filter { $0.name.localizedStandardContains(query) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         let documents = query.isEmpty
             ? library.documents(in: folderID)
             : (library.library?.documents ?? []).filter { $0.name.localizedStandardContains(query) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         List {
             Section {
                 ForEach(folders) { folder in
@@ -556,6 +558,7 @@ struct TrashView: View {
         }
         .listStyle(.plain)
         .navigationTitle("trash.title")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await library.loadTrash() }
         .refreshable { await library.loadTrash() }
     }
