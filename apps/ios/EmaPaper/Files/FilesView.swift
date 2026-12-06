@@ -31,7 +31,7 @@ struct FilesView: View {
         Group {
             if sizeClass == .compact {
                 NavigationStack(path: $path) {
-                    FolderView(library: library, folderID: nil, more: { path.append($0) })
+                    FolderView(library: library, folderID: nil, showsMore: true, open: { path.append($0) })
                         .navigationDestination(for: FilesRoute.self, destination: destination)
                 }
             } else {
@@ -53,8 +53,8 @@ struct FilesView: View {
                             switch sidebar {
                             case .trash: TrashView(library: library)
                             case .account: AccountView()
-                            case .folder(let id): FolderView(library: library, folderID: id, more: nil)
-                            case nil: FolderView(library: library, folderID: nil, more: nil)
+                            case .folder(let id): FolderView(library: library, folderID: id, showsMore: false, open: { path.append($0) })
+                            case nil: FolderView(library: library, folderID: nil, showsMore: false, open: { path.append($0) })
                             }
                         }
                         .navigationDestination(for: FilesRoute.self, destination: destination)
@@ -93,7 +93,7 @@ struct FilesView: View {
     @ViewBuilder
     private func destination(_ route: FilesRoute) -> some View {
         switch route {
-        case .folder(let id): FolderView(library: library, folderID: id, more: nil)
+        case .folder(let id): FolderView(library: library, folderID: id, showsMore: false, open: { path.append($0) })
         case .document(let id): DocumentView(library: library, documentID: id)
         case .trash: TrashView(library: library)
         case .account: AccountView()
@@ -123,7 +123,9 @@ struct FolderView: View {
     let library: LibraryModel
     let folderID: Int?
     /// On an iPhone the top folder also leads to the Trash and the account.
-    let more: ((FilesRoute) -> Void)?
+    let showsMore: Bool
+    /// Pushes a folder, a document, the Trash or the account.
+    let open: (FilesRoute) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.undoManager) private var undoManager
     @State private var source: FileSource?
@@ -183,10 +185,10 @@ struct FolderView: View {
                     }
                     .disabled(app.me == nil)
                 }
-                if let more {
+                if showsMore {
                     Menu("files.more", systemImage: "ellipsis.circle") {
-                        Button("trash.title", systemImage: "trash") { more(.trash) }
-                        Button("account.title", systemImage: "person.crop.circle") { more(.account) }
+                        Button("trash.title", systemImage: "trash") { open(.trash) }
+                        Button("account.title", systemImage: "person.crop.circle") { open(.account) }
                     }
                 }
             }
@@ -233,7 +235,12 @@ struct FolderView: View {
             }
         }
         .inspector(isPresented: $showsAgent) {
-            AgentView(scope: .library(folderID: folderID), selection: nil, onClose: { showsAgent = false })
+            AgentView(
+                scope: .library(folderID: folderID), selection: nil,
+                onChange: { Task { await library.load() } },
+                onOpen: { showsAgent = false; open($0) },
+                onClose: { showsAgent = false }
+            )
                 .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
         }
     }

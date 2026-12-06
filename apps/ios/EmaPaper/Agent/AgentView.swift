@@ -1,17 +1,367 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-enum AgentScope: Hashable {
-    case document(id: Int)
-    case library(folderID: Int?)
-}
-
+/// The conversation: messages, tool calls collapsed to one line each, the composer, Stop
+/// while a turn runs, the model menu and the thread list (docs/ios.md § Screens, *Agent*).
 struct AgentView: View {
     let scope: AgentScope
+    /// The passage selected in the document view, which the next message carries.
     let selection: String?
-    var onEdit: () -> Void = {}
+    /// The agent changed what the screen behind shows.
+    var onChange: () -> Void = {}
+    /// A link of the agent's to a folder or a document of the library.
+    var onOpen: (FilesRoute) -> Void = { _ in }
     let onClose: () -> Void
+    @Environment(AppModel.self) private var app
+    @State private var model: AgentModel?
 
     var body: some View {
-        EmptyView()
+        NavigationStack {
+            Group {
+                if let model {
+                    ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen)
+                } else {
+                    ProgressView()
+                }
+            }
+            .navigationTitle("agent.title")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.close", systemImage: "xmark", action: onClose)
+                }
+            }
+        }
+        .task(id: scope) {
+            let made = AgentModel(scope: scope, api: app.api)
+            made.onChange = onChange
+            model = made
+            await made.load()
+        }
+    }
+}
+
+private struct ConversationView: View {
+    @Bindable var model: AgentModel
+    let scope: AgentScope
+    let selection: String?
+    let onOpen: (FilesRoute) -> Void
+    @Environment(AppModel.self) private var app
+    @State private var source: FileSource?
+    @State private var link: URL?
+
+    /// The selection as a message may carry it: a document's, and within the server's cap.
+    private var passage: String? {
+        guard case .document = scope, let selection, let limits = app.me?.limits, selection.count <= limits.selectionMaxChars else {
+            return nil
+        }
+        return selection
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                ForEach(model.items) { item in
+                    ThreadRow(item: item, model: model, scope: scope, onLink: open)
+                }
+                if model.liveTurnID != nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding()
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollDismissesKeyboard(.interactively)
+        .overlay {
+            if model.items.isEmpty && !model.isLoading {
+                ContentUnavailableView(
+                    "agent.empty", systemImage: "sparkles",
+                    description: scope.isLibrary ? Text("agent.empty.library") : Text("agent.empty.document")
+                )
+            }
+        }
+        .safeAreaInset(edge: .bottom) { composer }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !model.models.isEmpty {
+                    Menu("agent.model", systemImage: "cpu") {
+                        Picker("agent.model", selection: Binding(get: { model.modelID ?? "" }, set: { id in Task { await model.pick(model: id) } })) {
+                            ForEach(model.models) { offered in
+                                Text(offered.name ?? offered.id).tag(offered.id)
+                            }
+                        }
+                    }
+                    // A move is refused while the conversation answers.
+                    .disabled(model.liveTurnID != nil)
+                }
+                Menu("agent.threads", systemImage: "list.bullet") {
+                    Button("agent.new", systemImage: "square.and.pencil") { model.startNew() }
+                    Section {
+                        ForEach(model.conversations) { conversation in
+                            Button {
+                                Task { await model.open(conversation.id) }
+                            } label: {
+                                if conversation.id == model.detail?.conversation.id {
+                                    Label(title(conversation), systemImage: "checkmark")
+                                } else {
+                                    Text(title(conversation))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .filePickers(
+            source: $source,
+            contentTypes: (app.me?.limits.attachmentExtensions ?? []).compactMap { UTType(filenameExtension: String($0.dropFirst())) },
+            onPick: { picked in
+                guard let limits = app.me?.limits else { return }
+                Task { await model.attach(picked, limits: limits) }
+            },
+            onError: { model.error = $0 }
+        )
+        .sheet(item: Binding(get: { link.map(DocumentLink.init) }, set: { link = $0?.url })) { target in
+            SafariView(url: target.url).ignoresSafeArea()
+        }
+        .alert("error.title", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("action.ok", role: .cancel) {}
+        } message: {
+            Text(model.error ?? "")
+        }
+        // The stream is open only while this view shows and a turn is unfinished.
+        .task(id: StreamKey(conversation: model.detail?.conversation.id, turn: model.liveTurnID)) {
+            await model.stream()
+        }
+    }
+
+    private struct StreamKey: Equatable {
+        let conversation: Int?
+        let turn: String?
+    }
+
+    private struct DocumentLink: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    private func title(_ conversation: Conversation) -> String {
+        conversation.title.flatMap { $0.isEmpty ? nil : $0 } ?? String(localized: "agent.untitled")
+    }
+
+    /// A web link opens in Safari's view. A link to the library, which the agent writes as
+    /// `/files?folder=<id>` or `/files?document=<id>`, opens the folder or the document.
+    private func open(_ url: URL) {
+        if url.scheme == "https" || url.scheme == "http" {
+            link = url
+            return
+        }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        guard url.scheme == ReaderURL.scheme, url.path() == "/files" else { return }
+        if let id = query.first(where: { $0.name == "document" })?.value.flatMap(Int.init) {
+            onOpen(.document(id))
+        } else if let id = query.first(where: { $0.name == "folder" })?.value.flatMap(Int.init) {
+            onOpen(.folder(id))
+        }
+    }
+
+    private var composer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // The credits show once they are under what a message needs.
+            if let me = app.me, me.creditsRemaining < me.chatMinCredits {
+                Label("agent.credits_low \(me.creditsRemaining.formatted(.number.precision(.fractionLength(0...2))))", systemImage: "exclamationmark.circle")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if let passage {
+                Label {
+                    Text(passage).lineLimit(2)
+                } icon: {
+                    Image(systemName: "text.quote")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text("agent.selection"))
+            }
+            if !model.attachments.isEmpty || model.attaching > 0 {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(model.attachments) { attachment in
+                            HStack(spacing: 4) {
+                                Image(systemName: attachment.kind == "image" ? "photo" : "doc")
+                                Text(attachment.name).lineLimit(1)
+                                Button("agent.attach.remove", systemImage: "xmark.circle.fill") {
+                                    Task { await model.remove(attachment) }
+                                }
+                                .labelStyle(.iconOnly)
+                            }
+                            .font(.footnote)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(.quaternary, in: Capsule())
+                        }
+                        if model.attaching > 0 {
+                            ProgressView()
+                        }
+                    }
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                Menu("agent.attach", systemImage: "paperclip") {
+                    FileSourceButtons(source: $source)
+                }
+                .labelStyle(.iconOnly)
+                .disabled(app.me == nil)
+                TextField("agent.placeholder", text: $model.draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .textFieldStyle(.roundedBorder)
+                if model.liveTurnID != nil {
+                    Button("agent.stop", systemImage: "stop.circle.fill") {
+                        Task { await model.stop() }
+                    }
+                    .labelStyle(.iconOnly)
+                    .font(.title2)
+                } else {
+                    Button("agent.send", systemImage: "arrow.up.circle.fill") {
+                        Task {
+                            await model.send(selection: passage, locale: Bundle.main.preferredLocalizations.first ?? "en")
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .font(.title2)
+                    .disabled(!model.canSend)
+                }
+            }
+        }
+        .padding(12)
+        .background(.bar)
+    }
+}
+
+private extension AgentScope {
+    var isLibrary: Bool {
+        if case .library = self { true } else { false }
+    }
+}
+
+private struct ThreadRow: View {
+    let item: ThreadItem
+    let model: AgentModel
+    let scope: AgentScope
+    let onLink: (URL) -> Void
+    @State private var height: CGFloat = 24
+
+    var body: some View {
+        switch item.kind {
+        case .user(let messageID, let text, let selection, let files):
+            VStack(alignment: .trailing, spacing: 6) {
+                ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+                    if let index = file.imageIndex {
+                        AttachedImage(model: model, messageID: messageID, index: index, name: file.name)
+                    } else {
+                        Label(file.name, systemImage: "doc").font(.footnote)
+                    }
+                }
+                if let selection {
+                    Label {
+                        Text(selection).lineLimit(3)
+                    } icon: {
+                        Image(systemName: "text.quote")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+                if !text.isEmpty {
+                    Text(text)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+        case .assistant(let markdown):
+            // Drawn by the document view's renderer, as tall as its text.
+            ReaderView(
+                markdown: documentID.map { ReaderURL.rewrite(markdown, documentID: $0) } ?? markdown,
+                mode: .message,
+                onHeight: { height = max($0, 1) },
+                onLink: onLink
+            )
+            .frame(height: height)
+        case .tool(let tool):
+            HStack(spacing: 8) {
+                switch tool.status {
+                case .pending: ProgressView().controlSize(.small)
+                case .done: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
+                case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+                }
+                Text(tool.name)
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                // A library tool's step, taken back with the record it came with.
+                if let step = tool.library {
+                    if model.undone.contains(item.id) {
+                        Text("agent.undone").font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Button("action.undo") {
+                            Task { await model.undo(toolID: item.id, step: step) }
+                        }
+                        .font(.footnote)
+                    }
+                }
+            }
+        case .outcome(.cancelled):
+            Label("agent.stopped", systemImage: "stop.circle")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        case .outcome(.failed(let error)):
+            Label(failure(error), systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(.red)
+        }
+    }
+
+    private var documentID: Int? {
+        if case .document(let id) = scope { id } else { nil }
+    }
+
+    /// The worker's error is written for its log: the thread says what to do instead.
+    private func failure(_ error: String) -> LocalizedStringKey {
+        switch error {
+        case "out_of_credits": "error.insufficient_credits"
+        case "storage_full": "error.storage_full"
+        default: "agent.failed"
+        }
+    }
+}
+
+/// An image attached to a stored message, asked for by its block's index.
+private struct AttachedImage: View {
+    let model: AgentModel
+    let messageID: Int
+    let index: Int
+    let name: String
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 200, maxHeight: 200)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .accessibilityLabel(Text(name))
+            } else {
+                Label(name, systemImage: "photo").font(.footnote)
+            }
+        }
+        .task {
+            image = await model.attachedImage(messageID: messageID, index: index).flatMap(UIImage.init(data:))
+        }
     }
 }

@@ -127,7 +127,7 @@ private struct OpenDocumentView: View {
             AgentView(
                 scope: .document(id: model.documentID),
                 selection: model.selection,
-                onEdit: { Task { await model.load() } },
+                onChange: { Task { await model.load() } },
                 onClose: { showsAgent = false }
             )
             .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
