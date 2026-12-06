@@ -413,8 +413,10 @@ private struct DocumentRow: View {
             if document.isParsing {
                 ProgressView()
             } else {
+                // The folders are the blue ones.
                 Image(systemName: icon)
                     .font(.title)
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -563,7 +565,7 @@ struct TrashView: View {
                 if item.kind == "folder" {
                     Image(systemName: "folder.fill").font(.title).foregroundStyle(.blue.gradient)
                 } else {
-                    Image(systemName: "doc.text").font(.title)
+                    Image(systemName: "doc.text").font(.title).foregroundStyle(.secondary)
                 }
             }
             .swipeActions(edge: .trailing) {

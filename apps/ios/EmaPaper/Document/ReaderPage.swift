@@ -43,11 +43,11 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         webView.load(URLRequest(url: ReaderURL.page))
     }
 
-    /// The app's accent in its light and dark values, as CSS colours: a link in the page is
-    /// the colour a link is in the rest of the app.
+    /// The system's blue in its light and dark values, as CSS colours: a link in the page
+    /// is the colour a link is in the rest of the app.
     private static let accent: [String] = [UIUserInterfaceStyle.light, .dark].map { style in
         var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-        (UIColor(named: "AccentColor") ?? .tintColor).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        UIColor.systemBlue.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         return "rgb(\(Int(red * 255)) \(Int(green * 255)) \(Int(blue * 255)))"
     }
 

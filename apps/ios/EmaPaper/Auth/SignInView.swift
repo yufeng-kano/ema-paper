@@ -37,10 +37,7 @@ struct SignInView: View {
                     }
                 }
             } label: {
-                // The accent is dark in the light appearance and pale in the dark one, so
-                // the label takes the background's colour to keep its contrast in both.
                 Text("signin.continue")
-                    .foregroundStyle(Color(.systemBackground))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

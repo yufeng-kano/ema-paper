@@ -344,9 +344,11 @@ private struct ThreadRow: View {
                 if !text.isEmpty {
                     Text(text)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 12)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+                        // The reader's own message, as Messages draws one.
+                        .background(.blue, in: RoundedRectangle(cornerRadius: 18))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
