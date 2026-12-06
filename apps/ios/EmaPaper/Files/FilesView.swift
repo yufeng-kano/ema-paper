@@ -309,7 +309,7 @@ private struct DocumentRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(document.name)
                 HStack(spacing: 6) {
-                    Text(kind)
+                    kind
                     if let pages = document.pageCount {
                         Text("files.pages \(pages)")
                     }
@@ -327,17 +327,38 @@ private struct DocumentRow: View {
             if document.isParsing {
                 ProgressView()
             } else {
-                Image(systemName: document.kind == "image" ? "photo" : document.kind == "file" ? "doc" : "doc.text")
+                Image(systemName: icon)
             }
         }
     }
 
-    private var kind: LocalizedStringKey {
+    /// What a kept file is, by the media type the server gives, else by its name's extension.
+    private var fileType: UTType? {
+        guard document.kind == "file" else { return nil }
+        return document.mediaType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: (document.name as NSString).pathExtension)
+    }
+
+    private var icon: String {
         switch document.kind {
-        case "pdf": "files.kind.pdf"
-        case "image": "files.kind.image"
-        case "markdown": "files.kind.markdown"
-        default: "files.kind.file"
+        case "image": return "photo"
+        case "file":
+            guard let fileType else { return "doc" }
+            return if fileType.conforms(to: .image) { "photo" }
+                else if fileType.conforms(to: .movie) { "film" }
+                else if fileType.conforms(to: .audio) { "waveform" }
+                else if fileType.conforms(to: .archive) { "doc.zipper" }
+                else { "doc" }
+        default: return "doc.text"
+        }
+    }
+
+    private var kind: Text {
+        switch document.kind {
+        case "pdf": Text("files.kind.pdf")
+        case "image": Text("files.kind.image")
+        case "markdown": Text("files.kind.markdown")
+        // The system's own name for the type, in the reader's language.
+        default: fileType?.localizedDescription.map { Text(verbatim: $0) } ?? Text("files.kind.file")
         }
     }
 }
@@ -470,6 +491,8 @@ struct TrashView: View {
                 ContentUnavailableView("trash.empty", systemImage: "trash", description: Text("trash.empty.hint"))
             }
         }
+        // An empty list keeps the grouped background the other lists have.
+        .listStyle(.insetGrouped)
         .navigationTitle("trash.title")
         .task { await library.loadTrash() }
         .refreshable { await library.loadTrash() }

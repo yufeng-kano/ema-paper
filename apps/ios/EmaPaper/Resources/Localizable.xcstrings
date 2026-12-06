@@ -444,13 +444,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It reads this document's pages and can search the web."
+            "value": "It reads every page of this document,\nand can search the web."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "它讀得到這份文件的每一頁，也能上網查資料。"
+            "value": "整份文件它都讀得到，\n也能上網查資料。"
           }
         }
       }
@@ -461,13 +461,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It sees your whole library and can put it in order."
+            "value": "It sees your whole library,\nand can put it in order."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "它看得到整個檔案庫，也能幫你整理。"
+            "value": "它看得到整個檔案庫，\n也能幫你整理。"
           }
         }
       }
@@ -502,6 +502,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型"
+          }
+        }
+      }
+    },
+    "agent.model.default": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default model"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預設模型"
           }
         }
       }
@@ -638,6 +655,363 @@
           "stringUnit": {
             "state": "translated",
             "value": "Agent"
+          }
+        }
+      }
+    },
+    "agent.tool.bash": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run a command"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行指令"
+          }
+        }
+      }
+    },
+    "agent.tool.convert_file": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert to a document"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轉換成文件"
+          }
+        }
+      }
+    },
+    "agent.tool.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "建立副本"
+          }
+        }
+      }
+    },
+    "agent.tool.download_file": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download a file"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載檔案"
+          }
+        }
+      }
+    },
+    "agent.tool.insert_image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert an image"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插入圖片"
+          }
+        }
+      }
+    },
+    "agent.tool.list_files": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "List files"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列出檔案"
+          }
+        }
+      }
+    },
+    "agent.tool.memory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update memory"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新記憶"
+          }
+        }
+      }
+    },
+    "agent.tool.move": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移動"
+          }
+        }
+      }
+    },
+    "agent.tool.new_document": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New document"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增文件"
+          }
+        }
+      }
+    },
+    "agent.tool.new_folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New folder"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增資料夾"
+          }
+        }
+      }
+    },
+    "agent.tool.put_back": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Put back"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放回原處"
+          }
+        }
+      }
+    },
+    "agent.tool.read_url": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a URL"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取網址"
+          }
+        }
+      }
+    },
+    "agent.tool.rename": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新命名"
+          }
+        }
+      }
+    },
+    "agent.tool.search_papers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search papers"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋論文"
+          }
+        }
+      }
+    },
+    "agent.tool.skill": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a skill"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 skill"
+          }
+        }
+      }
+    },
+    "agent.tool.str_replace_based_edit_tool": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read or edit a file"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取或編輯檔案"
+          }
+        }
+      }
+    },
+    "agent.tool.subagent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run a subagent"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行 subagent"
+          }
+        }
+      }
+    },
+    "agent.tool.trash": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Trash"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "丟到垃圾桶"
+          }
+        }
+      }
+    },
+    "agent.tool.view_figure": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View a figure"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看圖"
+          }
+        }
+      }
+    },
+    "agent.tool.view_page": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View a page"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看頁面"
+          }
+        }
+      }
+    },
+    "agent.tool.web_search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search the web"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋網頁"
           }
         }
       }
@@ -1021,13 +1395,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upload a PDF or an image to read it as text."
+            "value": "Upload a PDF or an image\nto read it as text."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "上傳 PDF 或圖片，就能讀成文字。"
+            "value": "上傳 PDF 或圖片，\n就能讀成文字。"
           }
         }
       }
@@ -1384,6 +1758,23 @@
         }
       }
     },
+    "notes.placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your notes on this document, in markdown."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在這裡寫這份文件的筆記，支援 Markdown。"
+          }
+        }
+      }
+    },
     "original.no_preview": {
       "extractionState": "manual",
       "localizations": {
@@ -1526,13 +1917,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read your papers as clean text, and ask an agent about them."
+            "value": "Read your papers as clean text,\nand ask an agent about them."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "把論文讀成乾淨的文字，有問題直接問 Agent。"
+            "value": "把論文讀成乾淨的文字，\n有問題直接問 Agent。"
           }
         }
       }
@@ -1560,13 +1951,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Items stay here until they are emptied on the web."
+            "value": "Items stay here until they are\nemptied on the web."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "項目會留在這裡，要永久刪除請到網頁版。"
+            "value": "項目會留在這裡，\n永久刪除請到網頁版。"
           }
         }
       }

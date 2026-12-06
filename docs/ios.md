@@ -88,7 +88,8 @@ What each screen calls:
 
 - **Sign in.** The mark, one sentence, *Continue with Google*.
 - **Files.** A `NavigationSplitView`: the folder tree in the sidebar on an iPad, a pushed list on an iPhone.
-  - A row is a folder or a document, with its kind, pages and state.
+  - A row is a folder or a document, with its kind, pages and state. A kept file's icon and kind come from its `media_type`, else from its name's extension, and the kind is the system's own name for the type.
+  - Folders and documents are each in name order, numbers by value and case ignored, in the reader's language: the rule of the web's Files page (`compareNames` in `apps/web/app/lib/library.ts`).
   - While any document is `queued` or `running`, the library is read again every 2 s, as the web app's Files page does ([web.md](./web.md) § Files).
   - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner, and through shake to undo.
   - The Trash is a list of its own with Put Back.
@@ -97,10 +98,14 @@ What each screen calls:
   - The size cap and the accepted types are `GET /api/me`'s `limits`, never the app's own numbers.
   - `GET /api/me` is read each time the app comes to the front. While it has never answered it is tried again, with a wait that doubles up to 30 s, and on a pull to refresh; Files shows its error meanwhile, since upload and attachments wait for it.
 - **Document.** A switch between *Document*, *Notes* and *Original*, and the Agent as a sheet on an iPhone and a column beside the document on an iPad.
+  - The bar's title is the document's name. The switch is in the bottom bar, so nothing a view adds to the top bar (Save, for the notes) moves it.
   - The Agent is built only while it shows. In the column its controls join the host's bar, which keeps its own title, and the button that opened it closes it.
   - The column is the app's own layout, not `inspector`: inside the split view's detail an inspector leaves the detail's bar empty.
   - It opens on `default_view` of `GET /api/me` the first time, and on the view last shown after that.
 - **Agent.** The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model menu and the thread list.
+  - A tool call's line says what the tool does, from the String Catalog (`agent.tool.<name>` for the tools of [chat.md](./chat.md) § Tools). A tool the app does not know shows the name the server gave it.
+  - The model menu lists `GET /api/agents/chat/models` in its order, each by its `name`, else its `id`, with the current one ticked. The sheet's bar names the current model under its title: the conversation's, or the reader's pick for one not started. With neither it says *Default model*, since only the server knows which that is.
+  - The composer and the bars are the system's glass controls.
   - A document's conversations and the library's are the same view over the two lists.
   - The reader's credits show above the composer once they are under `chat_min_credits`.
 - **Account.** The address, the plan and the credits left, links to the web app for what the app leaves to it, and Sign Out.
@@ -116,11 +121,13 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - A `sightread://pN/…` placeholder and an inserted image are rewritten to the app's own scheme, `emapaper-doc://`. A `WKURLSchemeHandler` answers them from `…/figures/…` and `…/images/{name}` with the reader's token, so the token never enters the page.
 - The handler answers those two shapes and the page's own files, and nothing else: the page reaches no other route with the token.
 - A web link opens in `SFSafariViewController`, never in the document's view. In an answer, a link to `/files?folder=<id>` or `/files?document=<id>` opens that folder or document in the app.
-- Text size follows Dynamic Type, and the colours follow the system's light and dark appearance.
+- Text size follows Dynamic Type, and the colours follow the system's light and dark appearance. A link is the app's accent colour, which the app passes to the page.
+- The page tells the app when it has drawn the text, and a progress indicator shows until then: a long document takes the page a moment.
 - When the system ends the page's process, the page is loaded again and draws what it was showing.
 
 **Notes** are plain markdown in a `TextEditor`.
 
+- Empty notes show a line saying what goes there.
 - The editor and Save are off until the notes have been read. A first read that failed offers *Try Again*.
 - The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the ETag held stays the one that text is based on.
 - A save sends `If-Match` with the ETag the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.

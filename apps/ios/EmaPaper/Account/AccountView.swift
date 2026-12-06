@@ -11,7 +11,8 @@ struct AccountView: View {
             if let me = model.me {
                 Section {
                     LabeledContent("account.email", value: me.user.email)
-                    LabeledContent("account.plan", value: me.plan)
+                    // The server names a plan by its id (`pro`): shown as a name.
+                    LabeledContent("account.plan", value: me.plan.localizedCapitalized)
                     LabeledContent("account.credits", value: me.creditsRemaining.formatted(.number.precision(.fractionLength(0...2))))
                 }
             } else if let error = model.error {
