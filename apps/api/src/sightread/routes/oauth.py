@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from ..auth.deps import AppSettings, DbSession
 from ..auth.oauth_as import (
+    APP_GRANTED_SCOPE,
     CODE_CHALLENGE_METHOD,
     GRANTED_SCOPE,
     LIBRARY_SCOPE,
@@ -33,8 +34,10 @@ from ..auth.oauth_as import (
     issue_code,
     refresh_tokens,
     register_client,
+    revoke_client_grants,
+    valid_redirect_uri,
 )
-from ..auth.oidc import POST_LOGIN_KEY
+from ..auth.oidc import DEV_LOGIN_FORM_KEY, POST_LOGIN_KEY
 from ..auth.sessions import SESSION_COOKIE, resolve_session
 from ..config import Settings
 from ..db.models import OAuthClient, User
@@ -181,6 +184,7 @@ async def authorization_server_metadata(settings: AppSettings) -> JSONResponse:
             "authorization_endpoint": f"{issuer}/oauth/authorize",
             "token_endpoint": f"{issuer}/oauth/token",
             "registration_endpoint": f"{issuer}/oauth/register",
+            "revocation_endpoint": f"{issuer}/oauth/revoke",
             "scopes_supported": [SCOPE, LIBRARY_SCOPE, ORGANIZE_SCOPE],
             "response_types_supported": ["code"],
             "response_modes_supported": ["query"],
@@ -237,6 +241,7 @@ async def register(request: Request, db: DbSession, settings: AppSettings):
             client_name=name if isinstance(name, str) else "",
             redirect_uris=redirect_uris,
             allow_localhost=settings.app_env == "local",
+            app_redirect_uri=settings.oauth_app_redirect_uri,
         )
     except RegistrationError as exc:
         return _oauth_error(400, exc.error, exc.description)
@@ -253,7 +258,10 @@ async def register(request: Request, db: DbSession, settings: AppSettings):
             "grant_types": ["authorization_code", "refresh_token"],
             "response_types": ["code"],
             "token_endpoint_auth_method": "none",
-            "scope": GRANTED_SCOPE,
+            # What a grant through each of its redirect URIs can hold at most.
+            "scope": APP_GRANTED_SCOPE
+            if settings.oauth_app_redirect_uri in client.redirect_uris
+            else GRANTED_SCOPE,
         },
     )
 
@@ -262,16 +270,23 @@ async def register(request: Request, db: DbSession, settings: AppSettings):
 
 
 async def _validated_request(
-    db: DbSession, client_id: str, redirect_uri: str
+    db: DbSession, settings: Settings, client_id: str, redirect_uri: str
 ) -> OAuthClient | HTMLResponse:
-    """Client and redirect URI checks whose failure must *not* redirect (RFC 6749 § 4.1.2.1)."""
+    """Client and redirect URI checks whose failure must *not* redirect (RFC 6749 § 4.1.2.1).
+
+    The URI is checked against the settings in effect too, not only the client's registered
+    list: an app redirect URI registered before `OAUTH_APP_REDIRECT_URI` was emptied or
+    changed is handed no code (docs/auth.md § 4, The iOS app).
+    """
     client = await get_client(db, client_id) if client_id else None
     if client is None:
-        return _page("Unknown client", "<p>This connector is not registered here.</p>", 400)
-    if redirect_uri not in (client.redirect_uris or []):
+        return _page("Unknown client", "<p>This client is not registered here.</p>", 400)
+    if redirect_uri not in (client.redirect_uris or []) or not valid_redirect_uri(
+        redirect_uri, settings.app_env == "local", settings.oauth_app_redirect_uri
+    ):
         return _page(
             "Invalid redirect URI",
-            "<p>The redirect URI does not match the one this connector registered.</p>",
+            "<p>The redirect URI does not match the one this client registered.</p>",
             400,
         )
     return client
@@ -296,13 +311,24 @@ def _sign_in_page(request: Request, settings: Settings) -> RedirectResponse | HT
             f"?{request.url.query}" if request.url.query else ""
         )
         return RedirectResponse("/api/auth/login", status_code=302)
-    hint = (
-        "<p>This deployment has no Google sign-in configured. Sign in through the web app "
-        f"at <code>{html.escape(settings.web_url)}</code> (dev login), then reload this page.</p>"
-        if settings.dev_login_enabled
-        else "<p>Sign-in is unavailable on this deployment.</p>"
+    if not settings.dev_login_enabled:
+        return _page("Sign in required", "<p>Sign-in is unavailable on this deployment.</p>", 401)
+    # The dev login as a button, for a sign-in sheet with no web app beside it
+    # (docs/auth.md § 4, Without Google). The request is parked as it is for Google.
+    form_token = secrets.token_urlsafe(16)
+    request.session[DEV_LOGIN_FORM_KEY] = form_token
+    request.session[POST_LOGIN_KEY] = request.url.path + (
+        f"?{request.url.query}" if request.url.query else ""
     )
-    return _page("Sign in required", hint, 401)
+    return _page(
+        "Sign in required",
+        "<p>This deployment has no Google sign-in configured.</p>"
+        "<form method='post' action='/api/auth/dev-login/form'>"
+        f"<input type='hidden' name='token' value='{form_token}'>"
+        "<div class='actions'><button class='approve' type='submit'>"
+        "Continue as dev@localhost</button></div></form>",
+        401,
+    )
 
 
 @router.get("/oauth/authorize")
@@ -322,7 +348,7 @@ async def authorize(
     `resource` (RFC 8707) is accepted and ignored: this AS protects exactly one resource.
     So is `scope`: a grant always holds all three scopes (docs/auth.md § 4).
     """
-    client = await _validated_request(db, client_id, redirect_uri)
+    client = await _validated_request(db, settings, client_id, redirect_uri)
     if isinstance(client, HTMLResponse):
         return client
     if response_type != "code":
@@ -347,29 +373,45 @@ async def authorize(
         f"<input type='hidden' name='{name}' value='{html.escape(value)}'>"
         for name, value in fields.items()
     )
-    body = (
-        f"<p><strong>{html.escape(client.client_name)}</strong> wants to use Ema Paper as "
-        f"<code>{html.escape(user.email)}</code>.</p>"
-        "<p class='note'>It will be able to submit documents and file them into your Files "
-        "folders, read your Files library, save the text and notes of its documents, and "
-        "organize your Files: make folders, move, rename and copy items, move them to the "
-        "Trash and put them back. It cannot delete anything for good, or reach your "
+    # The app's request is told by its redirect URI, and its consent page says what its
+    # fourth scope adds (docs/auth.md § 4, The iOS app).
+    is_app = bool(settings.oauth_app_redirect_uri) and (
+        redirect_uri == settings.oauth_app_redirect_uri
+    )
+    reach = (
+        "<p class='note'>It will be able to do what you do in Ema Paper: submit documents, "
+        "read and organize your Files, save text and notes, and talk to the agent about "
+        "them. It cannot delete anything for good, or reach your API keys, settings or "
+        "billing.</p>"
+        "<p class='terms'>Every page it parses and every answer of the agent uses credits "
+        "from your plan, the same as on the web.</p>"
+        if is_app
+        else "<p class='note'>It will be able to submit documents and file them into your "
+        "Files folders, read your Files library, save the text and notes of its documents, "
+        "and organize your Files: make folders, move, rename and copy items, move them to "
+        "the Trash and put them back. It cannot delete anything for good, or reach your "
         "settings, API keys or billing.</p>"
         "<p class='terms'>Every page it parses uses credits from your plan, the same as a "
         "parse in the app.</p>"
+    )
+    body = (
+        f"<p><strong>{html.escape(client.client_name)}</strong> wants to use Ema Paper as "
+        f"<code>{html.escape(user.email)}</code>.</p>"
+        f"{reach}"
         f"<form method='post' action='/oauth/authorize'>{hidden}"
         "<div class='actions'>"
         "<button class='deny' name='decision' value='deny' type='submit'>Deny</button>"
         "<button class='approve' name='decision' value='approve' type='submit'>Approve</button>"
         "</div></form>"
     )
-    return _page("Authorize connector", body)
+    return _page("Authorize app" if is_app else "Authorize connector", body)
 
 
 @router.post("/oauth/authorize")
 async def authorize_decision(
     request: Request,
     db: DbSession,
+    settings: AppSettings,
     consent_token: Annotated[str, Form()] = "",
     decision: Annotated[str, Form()] = "",
     client_id: Annotated[str, Form()] = "",
@@ -380,9 +422,9 @@ async def authorize_decision(
     """Approve or deny. The consent token pairs with the session cookie against CSRF."""
     expected = request.session.pop(CONSENT_STATE_KEY, None)
     if not expected or not secrets.compare_digest(expected, consent_token):
-        return _page("Expired form", "<p>Start the connector flow again.</p>", 400)
+        return _page("Expired form", "<p>Start the sign-in again.</p>", 400)
 
-    client = await _validated_request(db, client_id, redirect_uri)
+    client = await _validated_request(db, settings, client_id, redirect_uri)
     if isinstance(client, HTMLResponse):
         return client
     user = await _session_user(request, db)
@@ -391,8 +433,16 @@ async def authorize_decision(
     if decision != "approve":
         return _redirect(redirect_uri, state, error="access_denied")
 
+    is_app = bool(settings.oauth_app_redirect_uri) and (
+        redirect_uri == settings.oauth_app_redirect_uri
+    )
     code = await issue_code(
-        db, client=client, user=user, redirect_uri=redirect_uri, code_challenge=code_challenge
+        db,
+        client=client,
+        user=user,
+        redirect_uri=redirect_uri,
+        code_challenge=code_challenge,
+        scope=APP_GRANTED_SCOPE if is_app else GRANTED_SCOPE,
     )
     await db.commit()
     return _redirect(redirect_uri, state, code=code)
@@ -449,3 +499,18 @@ async def token(
             "scope": issued.scope,
         },
     )
+
+
+@router.post("/oauth/revoke")
+async def revoke(
+    db: DbSession,
+    token: Annotated[str, Form()] = "",
+    client_id: Annotated[str, Form()] = "",
+):
+    """RFC 7009: the app's sign-out. A live access or refresh token of `client_id` ends
+    every live token that client holds for that user; anything else changes nothing and is
+    answered the same 200, as the RFC asks (docs/auth.md § 4)."""
+    if token and client_id:
+        await revoke_client_grants(db, presented=token, client_id=client_id)
+        await db.commit()
+    return JSONResponse(headers=NO_STORE, content={})

@@ -15,7 +15,7 @@ from ..db.session import db_session
 from ..errors import ApiError
 from . import document_tickets, upload_tickets
 from .api_keys import KEY_PREFIX, resolve_api_key
-from .oauth_as import resolve_access_token
+from .oauth_as import resolve_access_token, resolve_chat_token
 from .sessions import SESSION_COOKIE, resolve_session
 from .upload_tickets import TICKET_PREFIX
 
@@ -46,6 +46,30 @@ async def require_session_user(request: Request, db: DbSession) -> User:
 
 
 SessionUser = Annotated[User, Depends(require_session_user)]
+
+
+async def require_app_user(request: Request, db: DbSession, settings: AppSettings) -> User:
+    """The control-plane routes the iOS app shares with the web app: the session cookie, or
+    the access token of a grant that holds `chat` (docs/api.md § The app's bearer).
+
+    A live session answers first. Without one, only a `chat` token does: a connector's
+    token, an API key and a ticket are refused as a request with no credential is.
+    """
+    token = request.cookies.get(SESSION_COOKIE)
+    user = await resolve_session(db, token) if token else None
+    if user is None:
+        credential = bearer_credential(request)
+        user = (
+            await resolve_chat_token(db, credential, settings.oauth_app_redirect_uri)
+            if credential
+            else None
+        )
+    if user is None:
+        raise ApiError(401, "auth", "Not signed in")
+    return user
+
+
+AppUser = Annotated[User, Depends(require_app_user)]
 
 
 async def resolve_bearer_identity(db: AsyncSession, credential: str) -> User | None:

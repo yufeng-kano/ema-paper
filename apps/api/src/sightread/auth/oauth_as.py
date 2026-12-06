@@ -19,7 +19,7 @@ from datetime import timedelta
 from urllib.parse import urlparse
 
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db.models import OAuthClient, OAuthGrant, User, utcnow
@@ -44,6 +44,11 @@ SCOPE = "parse"
 LIBRARY_SCOPE = "library"
 ORGANIZE_SCOPE = "organize"
 GRANTED_SCOPE = f"{SCOPE} {LIBRARY_SCOPE} {ORGANIZE_SCOPE}"
+# The iOS app's grant holds a fourth, checked on the control-plane routes that take the
+# app's token (docs/auth.md § 4, The iOS app). It follows the redirect URI, never the
+# request's `scope`.
+CHAT_SCOPE = "chat"
+APP_GRANTED_SCOPE = f"{GRANTED_SCOPE} {CHAT_SCOPE}"
 CODE_CHALLENGE_METHOD = "S256"
 CLIENT_ID_CHARS = 32
 
@@ -65,12 +70,15 @@ class IssuedTokens:
     scope: str
 
 
-def valid_redirect_uri(uri: str, allow_localhost: bool) -> bool:
-    """`https://` only, plus `http://localhost` when the deployment is local (docs/auth.md).
+def valid_redirect_uri(uri: str, allow_localhost: bool, app_redirect_uri: str) -> bool:
+    """`https://` only, plus `http://localhost` when the deployment is local, plus the iOS
+    app's own redirect URI as a whole string (docs/auth.md § 4).
 
     A registered redirect URI is where an authorization code is handed out, so plain http
     is refused everywhere a network can see it.
     """
+    if app_redirect_uri and uri == app_redirect_uri:
+        return True
     parsed = urlparse(uri)
     if parsed.fragment or not parsed.netloc:
         return False
@@ -84,13 +92,18 @@ def valid_redirect_uri(uri: str, allow_localhost: bool) -> bool:
 
 
 async def register_client(
-    db: AsyncSession, *, client_name: str, redirect_uris: list[str], allow_localhost: bool
+    db: AsyncSession,
+    *,
+    client_name: str,
+    redirect_uris: list[str],
+    allow_localhost: bool,
+    app_redirect_uri: str,
 ) -> OAuthClient:
     """Open DCR (RFC 7591): anyone may register, but only as a public PKCE client."""
     if not redirect_uris:
         raise RegistrationError("invalid_redirect_uri", "At least one redirect_uri is required")
     for uri in redirect_uris:
-        if not valid_redirect_uri(uri, allow_localhost):
+        if not valid_redirect_uri(uri, allow_localhost, app_redirect_uri):
             raise RegistrationError("invalid_redirect_uri", f"redirect_uri must use https: {uri}")
 
     client = OAuthClient(
@@ -116,6 +129,7 @@ async def issue_code(
     user: User,
     redirect_uri: str,
     code_challenge: str,
+    scope: str,
 ) -> str:
     """Mint an authorization code bound to this client, user, redirect URI and PKCE challenge."""
     code = secrets.token_urlsafe(32)
@@ -127,7 +141,7 @@ async def issue_code(
             token_hash=hash_token(code),
             pkce_challenge=code_challenge,
             redirect_uri=redirect_uri,
-            scope=GRANTED_SCOPE,
+            scope=scope,
             expires_at=utcnow() + CODE_TTL,
         )
     )
@@ -228,3 +242,44 @@ async def resolve_access_token(db: AsyncSession, presented: str) -> User | None:
     if grant is None:
         return None
     return (await db.execute(select(User).where(User.id == grant.user_id))).scalar_one_or_none()
+
+
+async def resolve_chat_token(
+    db: AsyncSession, presented: str, app_redirect_uri: str
+) -> User | None:
+    """The iOS app's bearer on the control plane: an access token whose grant holds `chat`
+    resolves to its user; a connector's token resolves to nobody, and so does every token
+    while `OAUTH_APP_REDIRECT_URI` is empty (docs/auth.md § 4)."""
+    if not app_redirect_uri:
+        return None
+    grant = await _live_grant(db, ACCESS, presented)
+    if grant is None or CHAT_SCOPE not in grant.scope.split():
+        return None
+    return (await db.execute(select(User).where(User.id == grant.user_id))).scalar_one_or_none()
+
+
+async def revoke_client_grants(db: AsyncSession, *, presented: str, client_id: str) -> None:
+    """Revoke every live access and refresh token `client_id` holds for the user of the
+    presented one (RFC 7009). A token that is not that client's live one revokes nothing."""
+    grant = (
+        await db.execute(
+            select(OAuthGrant).where(
+                OAuthGrant.token_hash == hash_token(presented),
+                OAuthGrant.kind.in_((ACCESS, REFRESH)),
+                OAuthGrant.client_id == client_id,
+                OAuthGrant.revoked_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if grant is None or grant.expires_at <= utcnow():
+        return
+    await db.execute(
+        update(OAuthGrant)
+        .where(
+            OAuthGrant.client_id == client_id,
+            OAuthGrant.user_id == grant.user_id,
+            OAuthGrant.kind.in_((ACCESS, REFRESH)),
+            OAuthGrant.revoked_at.is_(None),
+        )
+        .values(revoked_at=utcnow())
+    )

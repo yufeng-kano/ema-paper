@@ -85,7 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         session_cookie=OIDC_STATE_COOKIE,
         max_age=OIDC_STATE_MAX_AGE_SECONDS,
         same_site="lax",
-        https_only=True,
+        https_only=settings.cookie_secure,
     )
 
     install_error_handlers(app)

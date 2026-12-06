@@ -30,7 +30,7 @@ from ..agents import memory as memory_defs
 from ..agents import skills as skill_defs
 from ..agents.chat import TURN_CONTEXT
 from ..agents.summary import TITLE_MAX_CHARS
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..billing import ledger
 from ..billing.credits import credits_for_usd
 from ..db.models import (
@@ -146,9 +146,7 @@ async def _listed(db: AsyncSession, settings: AppSettings, *where: ColumnElement
 
 
 @router.get("/library/documents/{document_id}/conversations")
-async def list_conversations(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def list_conversations(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     document = await live_text_document(db, user.id, document_id)
     return await _listed(db, settings, Conversation.document_id == document.id)
 
@@ -159,7 +157,7 @@ async def list_conversations(
     status_code=status.HTTP_201_CREATED,
 )
 async def create_conversation(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, user: AppUser, db: DbSession, settings: AppSettings
 ):
     document = await live_text_document(db, user.id, document_id)
     # The document's directory exists from here on: the thread is about its files.
@@ -183,7 +181,7 @@ async def create_conversation(
 
 
 @router.get("/library/conversations")
-async def list_library_conversations(user: SessionUser, db: DbSession, settings: AppSettings):
+async def list_library_conversations(user: AppUser, db: DbSession, settings: AppSettings):
     """The Files page's threads: the caller's library conversations, apart from every
     document's, only those holding a message, the one continued last first (docs/chat.md
     § Library conversations)."""
@@ -195,7 +193,7 @@ async def list_library_conversations(user: SessionUser, db: DbSession, settings:
 @router.post(
     "/library/conversations", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED
 )
-async def create_library_conversation(user: SessionUser, db: DbSession, settings: AppSettings):
+async def create_library_conversation(user: AppUser, db: DbSession, settings: AppSettings):
     """A library conversation, about no document: the workspace is made sure of first, since
     there is no document to materialize (docs/chat.md § Library conversations)."""
     async with workspace_lock(user_root(settings.workspaces_dir, user.id)):
@@ -297,7 +295,7 @@ def display_content(content: list) -> list:
 
 @router.get("/conversations/{conversation_id}")
 async def read_conversation(
-    conversation_id: int, user: SessionUser, db: DbSession, settings: AppSettings
+    conversation_id: int, user: AppUser, db: DbSession, settings: AppSettings
 ):
     row = await owned_conversation(db, user.id, conversation_id)
     # The branch the conversation shows, root to head, and the rows of no turn, which
@@ -381,7 +379,7 @@ async def read_conversation(
     dependencies=[CsrfGuard],
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def delete_conversation(conversation_id: int, user: SessionUser, db: DbSession) -> Response:
+async def delete_conversation(conversation_id: int, user: AppUser, db: DbSession) -> Response:
     row = await owned_conversation(db, user.id, conversation_id)
     # Under the same row lock a send takes: the worker must not be driving a turn whose
     # rows vanish under it (docs/chat.md § Conversations, turns, events). A cancelled turn
@@ -413,7 +411,7 @@ class ConversationUpdate(BaseModel):
 async def update_conversation(
     conversation_id: int,
     body: ConversationUpdate,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -504,7 +502,7 @@ class TitleRequest(BaseModel):
 async def write_title(
     conversation_id: int,
     body: TitleRequest,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -602,7 +600,7 @@ async def _ready_to_chat(
 
 
 async def _admitted(
-    db: AsyncSession, settings: AppSettings, user: SessionUser, row: Conversation
+    db: AsyncSession, settings: AppSettings, user: AppUser, row: Conversation
 ) -> tuple:
     """The admission a message and an edit share (docs/chat.md § Conversations, turns,
     events): the workspace's quota, the locks, the live-document check, the model fixed on
@@ -673,7 +671,7 @@ async def _admitted(
 async def post_message(
     conversation_id: int,
     body: MessageCreate,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -840,7 +838,7 @@ async def edit_message(
     conversation_id: int,
     message_id: int,
     body: MessageEdit,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -1272,7 +1270,7 @@ async def message_attachment(
     conversation_id: int,
     message_id: int,
     index: int,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ) -> Response:
@@ -1317,7 +1315,7 @@ async def message_attachment(
     dependencies=[CsrfGuard],
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def cancel_turn(conversation_id: int, user: SessionUser, db: DbSession) -> Response:
+async def cancel_turn(conversation_id: int, user: AppUser, db: DbSession) -> Response:
     """Mark the active turn cancelled. A running one is wound down by the worker, which
     sets `finished_at`; a queued one is never claimed, so it is finished here and now."""
     row = await owned_conversation(db, user.id, conversation_id)
@@ -1364,7 +1362,7 @@ async def cancel_turn(conversation_id: int, user: SessionUser, db: DbSession) ->
 async def conversation_events(
     conversation_id: int,
     request: Request,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
     after: int = Query(default=0, ge=0),

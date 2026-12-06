@@ -159,6 +159,7 @@ ema-paper/
       server/routes/              # robots.txt and sitemap.xml, prerendered; no API (docs/web.md § Search engines)
       public/                     # icons and the web manifest
       nuxt.config.ts, package.json, Dockerfile
+    ios/                          # the native iPhone and iPad app (docs/ios.md § Code)
   deploy/
     caddy/Caddyfile               # production routing + TLS
     caddy/Caddyfile.local         # the local stack's single origin, plain HTTP
@@ -173,7 +174,7 @@ ema-paper/
   .rule                           # the agent rules; AGENTS.md and CLAUDE.md link to it
   README.md, README.zh-TW.md
   LICENSE                         # MIT
-  THIRD_PARTY_NOTICES             # what the PDF viewer ships from others, with its licences (docs/pdf-viewer.md § Licences)
+  THIRD_PARTY_NOTICES             # what the PDF viewer and the iOS app's document view ship from others, with their licences (docs/pdf-viewer.md § Licences, docs/ios.md § The document view)
 ```
 
 ## Boundaries

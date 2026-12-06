@@ -163,6 +163,7 @@
 - Source-file deletion at terminal state.
 - Sweeper.
 - OAuth AS happy path (DCR → PKCE → token → `/mcp` auth).
+- The iOS app's grant: its redirect URI accepted only as configured, `chat` granted by that URI and kept through a refresh, and its token opening the app's control-plane routes while a connector's token and an API key do not; the setting refused at start when it is an `https` URL; the app turned off when the setting is emptied; `POST /oauth/revoke` ending the client's tokens for that user and nobody else's.
 - 402/429 upstream handling.
 - The connector's parity with a Files upload:
   - a `/v1/parse` checked when the switch is on, and `markdown`/`result.md` the reading copy;
@@ -279,6 +280,10 @@
   - no test loads an image or a video, or reaches the network;
   - the catalog check above covers the `viewer.image`, `viewer.video`, `viewer.audio` and `viewer.media` keys;
   - what the image view and the player do in a browser is checked by hand on the owner's Mac and iPhone with [media-viewer.md](./media-viewer.md) § The device test list. The rule above, no browser automation, stands.
+
+## iOS (`apps/ios`)
+
+Swift Testing under `xcodebuild test`, on a stub `URLProtocol` with no network ([ios.md](./ios.md) § Tests).
 
 ## Lint/format
 
