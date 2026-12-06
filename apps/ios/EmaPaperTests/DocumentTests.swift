@@ -247,6 +247,57 @@ extension NotesTests {
 }
 
 extension ReaderPageTests {
+    /// LaTeX's own delimiters, which GPT models write: `\( … \)` and `\[ … \]`, in prose, in
+    /// a table and as a block, with underscores that are TeX's and not emphasis.
+    @Test @MainActor func drawsLatexDelimitedMath() async throws {
+        let (session, config) = StubURLProtocol.session { _, _ in .json("{}", status: 404) }
+        let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")))
+        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), mode: .document)
+        page.show(#"""
+            The dimension \(d_{\text{model}}\) and \(W_i^Q \in \mathbb{R}^{d_k}\) are _given_, with $\text{a $x_1$ b}$.
+
+            \[ PE_{(pos,2i)} = \sin(pos/10000^{2i/d_{\text{model}}}) \]
+
+            \[
+            V_{p,q}(x) = \mathbb{E}_{y^+ \sim p}[k(x, y^+)] \tag{5}
+            \]
+
+            \[87\] A. Author, costs $5 and $6. Two in a line: \[x^2\] and \[y^2\]. Code keeps `\(a_b\)`.
+
+            | Layer | Complexity |
+            |-------|------------|
+            | Self-Attention | \(O(n^2 \cdot d)\) |
+            """#)
+        var state: [String: Any] = [:]
+        for _ in 0..<200 where state["text"] == nil {
+            try await Task.sleep(for: .milliseconds(50))
+            state = try await page.webView.callAsyncJavaScript("""
+                const content = document.getElementById('content')
+                if (!content || !content.innerText) { return {} }
+                return {
+                  inline: content.querySelectorAll('p .katex').length,
+                  display: content.querySelectorAll('.katex-display').length,
+                  cell: content.querySelectorAll('td .katex').length,
+                  failed: content.querySelectorAll('.tex').length,
+                  emphasis: content.querySelectorAll('em').length,
+                  code: content.querySelector('p code')?.innerText ?? '',
+                  text: content.innerText,
+                }
+                """, arguments: [:], in: nil, contentWorld: .page) as? [String: Any] ?? [:]
+        }
+        #expect(state["inline"] as? Int == 5)
+        #expect(state["display"] as? Int == 2)
+        #expect(state["cell"] as? Int == 1)
+        #expect(state["failed"] as? Int == 0)
+        // The one emphasis is the prose's `_given_`: no underscore of a formula made another.
+        #expect(state["emphasis"] as? Int == 1)
+        #expect(state["code"] as? String == #"\(a_b\)"#)
+        let text = state["text"] as? String ?? ""
+        #expect(text.contains("[87] A. Author, costs $5 and $6."))
+        #expect(!text.contains(#"\("#) || text.contains(#"\(a_b\)"#))
+        #expect(!text.contains(#"\["#))
+    }
+
     @Test @MainActor func aPageWhoseProcessWasEndedIsDrawnAgain() async throws {
         let (session, config) = StubURLProtocol.session { _, _ in .json("{}", status: 404) }
         let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")))

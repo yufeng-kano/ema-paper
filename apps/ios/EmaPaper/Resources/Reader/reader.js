@@ -13,7 +13,11 @@
   /* A formula KaTeX refuses falls back to its source, never to wrong glyphs. */
   function typeset(tex, display) {
     try {
-      return window.katex.renderToString(tex, { displayMode: display, throwOnError: true })
+      // Warnings (unicode in math mode, say) are not errors, and `\\degree` is a command
+      // transcriptions write that KaTeX does not define: both as the web reader has them.
+      return window.katex.renderToString(tex, {
+        displayMode: display, throwOnError: true, strict: 'ignore', macros: { '\\degree': '^{\\circ}' }
+      })
     } catch (error) {
       return display
         ? '<pre class="tex"><code>' + escapeHtml(tex) + '</code></pre>'
@@ -41,25 +45,57 @@
     return '<div class="page-marker" data-page="' + tokens[index].content + '">' + tokens[index].content + '</div>\n'
   }
 
-  /* `$$ … $$` as a block: fenced on its own lines, or with the dollars sharing a line with
-     the formula. */
+  /* What a formula holds and an escaped reference number does not. */
+  var TEX_LIKE = /[\\^_{}=]/
+
+  /* The fence a line opens display math with, or null: the rules of the web reader
+     (`mathFence` in apps/web/app/lib/markdown.ts). `$$` alone, `$$x = 1$$` on one line, or
+     `$$x = 1` closed lines later; a second `$$` anywhere but the line's end is prose. `\[`
+     opens only alone on its line or on a line its first `\]` ends, around TeX: `\[87\]` is
+     an escaped reference number. */
+  function mathFence(line) {
+    if (line.slice(0, 2) === '$$') {
+      var again = line.indexOf('$$', 2)
+      return again === -1 || (again === line.length - 2 && again > 2) ? '$$' : null
+    }
+    if (line === '\\[') {
+      return '\\]'
+    }
+    var close = line.indexOf('\\]', 2)
+    return line.slice(0, 2) === '\\[' && close === line.length - 2 && TEX_LIKE.test(line.slice(2, -2)) ? '\\]' : null
+  }
+
+  /* Display math as a block, in both spellings: `$$ … $$` and LaTeX's `\[ … \]`. The fence
+     may share a line with the formula at either end. */
   md.block.ruler.before('fence', 'math_block', function (state, startLine, endLine, silent) {
-    var start = state.bMarks[startLine] + state.tShift[startLine]
-    if (state.sCount[startLine] - state.blkIndent >= 4 || state.src.slice(start, start + 2) !== '$$') {
+    if (state.sCount[startLine] - state.blkIndent >= 4) {
       return false
     }
-    var first = state.src.slice(start + 2, state.eMarks[startLine])
+    var line = state.src.slice(state.bMarks[startLine] + state.tShift[startLine], state.eMarks[startLine]).trimEnd()
+    var close = mathFence(line)
+    if (!close) {
+      return false
+    }
+    var opening = line.slice(2)
     var lines = []
     var last = startLine
-    if (first.trim().length > 0 && /\$\$\s*$/.test(first)) {
-      lines.push(first.replace(/\$\$\s*$/, ''))
+    if (opening.slice(-2) === close) {
+      lines.push(opening.slice(0, -2).trim())
     } else {
-      lines.push(first)
+      if (opening.trim()) {
+        lines.push(opening.trim())
+      }
       var closed = false
       for (last = startLine + 1; last < endLine; last++) {
-        var text = state.src.slice(state.bMarks[last] + state.tShift[last], state.eMarks[last])
-        if (/\$\$\s*$/.test(text)) {
-          lines.push(text.replace(/\$\$\s*$/, ''))
+        var text = state.src.slice(state.bMarks[last] + state.tShift[last], state.eMarks[last]).trimEnd()
+        // A fence nobody closed must not take the next page with it.
+        if (/^<!--\s*page:\s*\d+\s*-->$/.test(text)) {
+          break
+        }
+        if (text.slice(-2) === close) {
+          if (text.slice(0, -2).trim()) {
+            lines.push(text.slice(0, -2).trimEnd())
+          }
           closed = true
           break
         }
@@ -83,8 +119,10 @@
     return typeset(tokens[index].content, true) + '\n'
   }
 
-  /* `$…$` and `$$…$$` inside a line. A dollar followed by a space, a closing one after a
-     space or before a digit, is money, not math. */
+  /* `$…$` inside a line, as the web reader reads it (`mathSpanAt`): it closes on the first
+     dollar at brace depth zero, since TeX nests math inside `\text{…}`. It never crosses a
+     backtick or a line break, holds no leading or trailing space, and a closing dollar
+     before a digit is money. `$$…$$` inside a line closes on the next unescaped `$$`. */
   md.inline.ruler.after('escape', 'math_inline', function (state, silent) {
     var src = state.src
     var start = state.pos
@@ -92,27 +130,41 @@
       return false
     }
     var display = src.charCodeAt(start + 1) === 0x24
-    var fence = display ? '$$' : '$'
-    var end = start + fence.length
-    for (;;) {
-      end = src.indexOf(fence, end)
-      if (end === -1) {
-        return false
+    var end = -1
+    if (display) {
+      for (end = src.indexOf('$$', start + 2); end !== -1; end = src.indexOf('$$', end + 1)) {
+        var slashes = 0
+        while (src.charCodeAt(end - 1 - slashes) === 0x5c) {
+          slashes++
+        }
+        if (slashes % 2 === 0) {
+          break
+        }
       }
-      var slashes = 0
-      while (src.charCodeAt(end - 1 - slashes) === 0x5c) {
-        slashes++
+    } else {
+      var depth = 0
+      for (var index = start + 1; index < src.length; index++) {
+        var char = src.charAt(index)
+        if (char === '\\') {
+          index++
+        } else if (char === '`' || char === '\n') {
+          break
+        } else if (char === '{') {
+          depth++
+        } else if (char === '}') {
+          depth = Math.max(0, depth - 1)
+        } else if (char === '$' && depth === 0) {
+          end = index
+          break
+        }
       }
-      if (slashes % 2 === 0) {
-        break
-      }
-      end++
     }
-    var tex = src.slice(start + fence.length, end)
-    if (!tex.trim()) {
+    if (end === -1) {
       return false
     }
-    if (!display && (/^\s|\s$/.test(tex) || /\d/.test(src.charAt(end + 1)))) {
+    var fence = display ? 2 : 1
+    var tex = src.slice(start + fence, end)
+    if (!tex.trim() || (!display && (/^\s|\s$/.test(tex) || /\d/.test(src.charAt(end + 1))))) {
       return false
     }
     if (!silent) {
@@ -120,8 +172,46 @@
       token.content = tex
       token.meta = { display: display }
     }
-    state.pos = end + fence.length
+    state.pos = end + fence
     return true
+  })
+
+  /* `\( … \)` and `\[ … \]` inside a line, the LaTeX spellings (`latexMathAt` on the web).
+     Read before markdown's own backslash escape, which would take the `\(` for itself, and
+     before emphasis, so an underscore inside is TeX's. Spaces inside are trimmed; the span
+     never crosses a backtick or a line break; `\[87\]` is a reference number, not TeX. */
+  md.inline.ruler.before('escape', 'math_latex', function (state, silent) {
+    var src = state.src
+    var start = state.pos
+    var kind = src.charAt(start + 1)
+    if (src.charCodeAt(start) !== 0x5c || (kind !== '(' && kind !== '[')) {
+      return false
+    }
+    var close = kind === '(' ? ')' : ']'
+    for (var index = start + 2; index < src.length; index++) {
+      var char = src.charAt(index)
+      if (char === '`' || char === '\n') {
+        return false
+      }
+      if (char !== '\\') {
+        continue
+      }
+      if (src.charAt(index + 1) === close) {
+        var tex = src.slice(start + 2, index).trim()
+        if (!tex || (kind === '[' && !TEX_LIKE.test(tex))) {
+          return false
+        }
+        if (!silent) {
+          var token = state.push('math_inline', 'span', 0)
+          token.content = tex
+          token.meta = { display: false }
+        }
+        state.pos = index + 2
+        return true
+      }
+      index++
+    }
+    return false
   })
 
   md.renderer.rules.math_inline = function (tokens, index) {
