@@ -91,6 +91,8 @@ struct AccountView: View {
                                     deleteError = String(localized: "account.delete.subscription_active")
                                 } catch let refusal as APIError where refusal.type == "checkout_open" {
                                     deleteError = String(localized: "account.delete.checkout_open")
+                                } catch let refusal as APIError where refusal.type == "pay_unavailable" {
+                                    deleteError = String(localized: "account.delete.pay_unavailable")
                                 } catch {
                                     deleteError = error.localizedDescription
                                 }

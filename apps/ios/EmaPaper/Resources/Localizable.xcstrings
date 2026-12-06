@@ -98,6 +98,22 @@
         }
       }
     },
+    "account.delete.pay_unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The account can't be deleted right now. Try again later."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前無法刪除帳戶，請稍後再試。"
+          }
+        }
+      }
+    },
     "account.delete.subscription_active": {
       "localizations": {
         "en": {
