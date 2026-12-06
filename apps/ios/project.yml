@@ -30,6 +30,9 @@ targets:
       # The bundled reader page keeps its folder: the scheme handler serves it by path.
       - path: EmaPaper/Resources/Reader
         type: folder
+      # The licences of what the app bundles, shown under Account.
+      - path: ../../THIRD_PARTY_NOTICES
+        buildPhase: resources
     info:
       path: EmaPaper/Info.plist
       properties:
@@ -41,7 +44,6 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oauth
             CFBundleURLSchemes: [$(EMA_OAUTH_REDIRECT_SCHEME)]
         EMAApiURL: $(EMA_API_URL)
-        EMAWebURL: $(EMA_WEB_URL)
         EMAOAuthRedirectURI: $(EMA_OAUTH_REDIRECT_URI)
         ITSAppUsesNonExemptEncryption: false
         # Plain HTTP to a local address, for a backend on this Mac, in Debug builds alone

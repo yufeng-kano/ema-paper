@@ -27,7 +27,6 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         configuration.protocolClasses = [StubURLProtocol.self]
         let config = AppConfig(
             apiURL: URL(string: "https://\(host)")!,
-            webURL: URL(string: "https://web.\(host)")!,
             redirectURI: "emapaper-test://oauth/callback"
         )
         return (URLSession(configuration: configuration), config)

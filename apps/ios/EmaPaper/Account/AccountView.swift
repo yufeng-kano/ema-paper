@@ -1,10 +1,9 @@
 import SwiftUI
 
-/// The address, the plan and the credits left, links to the web app for what the app
-/// leaves to it, and Sign Out (docs/ios.md § Screens).
+/// The address, the plan and the credits left, the third-party notices and Sign Out
+/// (docs/ios.md § Screens).
 struct AccountView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         List {
@@ -23,11 +22,18 @@ struct AccountView: View {
                 ProgressView()
             }
             Section {
-                Button("account.open_web") {
-                    openURL(model.config.webURL)
+                NavigationLink("account.acknowledgements") {
+                    ScrollView {
+                        // The repository's notices, bundled as they are.
+                        Text(verbatim: Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: nil)
+                            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+                            .font(.caption.monospaced())
+                            .textSelection(.enabled)
+                            .padding()
+                    }
+                    .navigationTitle("account.acknowledgements")
+                    .navigationBarTitleDisplayMode(.inline)
                 }
-            } footer: {
-                Text("account.open_web.footer")
             }
             Section {
                 Button("account.sign_out", role: .destructive) {

@@ -40,8 +40,6 @@
 	<string>$(EMA_API_URL)</string>
 	<key>EMAOAuthRedirectURI</key>
 	<string>$(EMA_OAUTH_REDIRECT_URI)</string>
-	<key>EMAWebURL</key>
-	<string>$(EMA_WEB_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSAppTransportSecurity</key>
