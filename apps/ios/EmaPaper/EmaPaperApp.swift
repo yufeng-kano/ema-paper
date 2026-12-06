@@ -21,8 +21,8 @@ struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.isSignedIn {
-            AccountView()
+        if let library = model.library {
+            FilesView(library: library)
                 .task { await model.loadMe() }
         } else {
             SignInView()

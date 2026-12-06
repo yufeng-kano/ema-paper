@@ -1,0 +1,438 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Where the Files screen can go.
+enum FilesRoute: Hashable {
+    case folder(Int)
+    case document(Int)
+    case trash
+    case account
+}
+
+/// The Files library: the folder tree in the sidebar on an iPad, a pushed list on an
+/// iPhone (docs/ios.md § Screens, *Files*).
+struct FilesView: View {
+    let library: LibraryModel
+    @Environment(AppModel.self) private var app
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var path: [FilesRoute] = []
+    /// The sidebar's selection on an iPad; nil is the top of the library.
+    @State private var sidebar: SidebarItem? = .folder(nil)
+
+    enum SidebarItem: Hashable {
+        case folder(Int?)
+        case trash
+        case account
+    }
+
+    var body: some View {
+        @Bindable var library = library
+        Group {
+            if sizeClass == .compact {
+                NavigationStack(path: $path) {
+                    FolderView(library: library, folderID: nil, more: { path.append($0) })
+                        .navigationDestination(for: FilesRoute.self, destination: destination)
+                }
+            } else {
+                NavigationSplitView {
+                    List(selection: $sidebar) {
+                        Label("files.title", systemImage: "tray.full").tag(SidebarItem.folder(nil))
+                        OutlineGroup(FolderNode.tree(library.library?.folders ?? [], parent: nil), children: \.children) { node in
+                            Label(node.folder.name, systemImage: "folder").tag(SidebarItem.folder(node.folder.id))
+                        }
+                        Section {
+                            Label("trash.title", systemImage: "trash").tag(SidebarItem.trash)
+                            Label("account.title", systemImage: "person.crop.circle").tag(SidebarItem.account)
+                        }
+                    }
+                    .navigationTitle("app.name")
+                } detail: {
+                    NavigationStack(path: $path) {
+                        Group {
+                            switch sidebar {
+                            case .trash: TrashView(library: library)
+                            case .account: AccountView()
+                            case .folder(let id): FolderView(library: library, folderID: id, more: nil)
+                            case nil: FolderView(library: library, folderID: nil, more: nil)
+                            }
+                        }
+                        .navigationDestination(for: FilesRoute.self, destination: destination)
+                    }
+                }
+                .onChange(of: sidebar) { path = [] }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let offer = library.undoOffer {
+                UndoBanner(library: library, offer: offer)
+            }
+        }
+        .alert("error.title", isPresented: Binding(get: { library.error != nil }, set: { if !$0 { library.error = nil } })) {
+            Button("action.ok", role: .cancel) {}
+        } message: {
+            Text(library.error ?? "")
+        }
+        // The library is read again every 2 s while any document is queued or running, and
+        // only while the app shows.
+        .task(id: PollKey(parsing: library.isParsing, active: scenePhase == .active)) {
+            guard scenePhase == .active else { return }
+            await library.load()
+            while library.isParsing, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                await library.load()
+            }
+        }
+    }
+
+    private struct PollKey: Equatable {
+        let parsing: Bool
+        let active: Bool
+    }
+
+    @ViewBuilder
+    private func destination(_ route: FilesRoute) -> some View {
+        switch route {
+        case .folder(let id): FolderView(library: library, folderID: id, more: nil)
+        case .document(let id): DocumentView(library: library, documentID: id)
+        case .trash: TrashView(library: library)
+        case .account: AccountView()
+        }
+    }
+}
+
+/// The folders as the sidebar's outline.
+struct FolderNode: Identifiable {
+    let folder: Library.Folder
+    let children: [FolderNode]?
+    var id: Int { folder.id }
+
+    static func tree(_ folders: [Library.Folder], parent: Int?) -> [FolderNode] {
+        folders
+            .filter { $0.parentID == parent }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            .map { folder in
+                let children = tree(folders, parent: folder.id)
+                return FolderNode(folder: folder, children: children.isEmpty ? nil : children)
+            }
+    }
+}
+
+/// One folder's rows, with the toolbar's New Folder, Upload and Agent.
+struct FolderView: View {
+    let library: LibraryModel
+    let folderID: Int?
+    /// On an iPhone the top folder also leads to the Trash and the account.
+    let more: ((FilesRoute) -> Void)?
+    @Environment(AppModel.self) private var app
+    @Environment(\.undoManager) private var undoManager
+    @State private var source: FileSource?
+    @State private var newFolderName: String?
+    @State private var renaming: Renaming?
+    @State private var placing: Placing?
+    @State private var showsAgent = false
+
+    struct Renaming: Identifiable {
+        let path: String
+        var name: String
+        var id: String { path }
+    }
+
+    /// A move or a copy waiting for its destination.
+    struct Placing: Identifiable {
+        let tool: String
+        let path: String
+        var id: String { tool + path }
+    }
+
+    private var folderPath: String { library.folder(folderID)?.path ?? "" }
+
+    var body: some View {
+        let folders = library.folders(in: folderID)
+        let documents = library.documents(in: folderID)
+        List {
+            ForEach(folders) { folder in
+                NavigationLink(value: FilesRoute.folder(folder.id)) {
+                    Label(folder.name, systemImage: "folder")
+                }
+                .modifier(ItemActions(path: folder.path, name: folder.name, renaming: $renaming, placing: $placing, trash: trash))
+            }
+            ForEach(documents) { document in
+                NavigationLink(value: FilesRoute.document(document.id)) {
+                    DocumentRow(document: document)
+                }
+                .modifier(ItemActions(path: document.path, name: document.name, renaming: $renaming, placing: $placing, trash: trash))
+            }
+        }
+        .overlay {
+            if library.library == nil {
+                ProgressView()
+            } else if folders.isEmpty && documents.isEmpty {
+                ContentUnavailableView("files.empty", systemImage: "tray", description: Text("files.empty.hint"))
+            }
+        }
+        .navigationTitle(library.folder(folderID).map { Text($0.name) } ?? Text("files.title"))
+        .refreshable { await library.load() }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("agent.title", systemImage: "sparkles") { showsAgent = true }
+                Menu("files.add", systemImage: "plus") {
+                    Button("files.new_folder", systemImage: "folder.badge.plus") { newFolderName = "" }
+                    Section("files.upload") {
+                        FileSourceButtons(source: $source)
+                    }
+                    .disabled(app.me == nil)
+                }
+                if let more {
+                    Menu("files.more", systemImage: "ellipsis.circle") {
+                        Button("trash.title", systemImage: "trash") { more(.trash) }
+                        Button("account.title", systemImage: "person.crop.circle") { more(.account) }
+                    }
+                }
+            }
+            if library.uploading > 0 {
+                ToolbarItem(placement: .status) {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("files.uploading")
+                    }
+                    .font(.footnote)
+                }
+            }
+        }
+        .filePickers(
+            source: $source,
+            contentTypes: uploadTypes,
+            onPick: { picked in
+                guard let limits = app.me?.limits else { return }
+                Task { await library.upload(picked, folderPath: folderPath, limits: limits) }
+            },
+            onError: { library.error = $0 }
+        )
+        .alert("files.new_folder", isPresented: Binding(get: { newFolderName != nil }, set: { if !$0 { newFolderName = nil } })) {
+            TextField("files.name", text: Binding(get: { newFolderName ?? "" }, set: { newFolderName = $0 }))
+            Button("action.cancel", role: .cancel) {}
+            Button("action.create") {
+                let name = (newFolderName ?? "").trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                run("new_folder", ["path": .string(folderPath.isEmpty ? name : "\(folderPath)/\(name)")])
+            }
+        }
+        .alert("action.rename", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { item in
+            TextField("files.name", text: Binding(get: { renaming?.name ?? "" }, set: { renaming?.name = $0 }))
+            Button("action.cancel", role: .cancel) {}
+            Button("action.rename") {
+                let name = (renaming?.name ?? "").trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty else { return }
+                run("rename", ["path": .string(item.path), "name": .string(name)])
+            }
+        }
+        .sheet(item: $placing) { item in
+            FolderPicker(library: library, title: item.tool == "move" ? "action.move" : "action.copy") { destination in
+                run(item.tool, ["paths": .array([.string(item.path)]), "to": .string(destination)])
+            }
+        }
+        .inspector(isPresented: $showsAgent) {
+            AgentView(scope: .library(folderID: folderID), selection: nil, onClose: { showsAgent = false })
+                .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+        }
+    }
+
+    /// The types the server parses, as the system names them: `limits` without markdown.
+    private var uploadTypes: [UTType] {
+        guard let limits = app.me?.limits else { return [] }
+        return Set(limits.acceptedMediaTypes).subtracting(limits.markdownMediaTypes).compactMap { UTType(mimeType: $0) }
+    }
+
+    private func trash(_ path: String) {
+        run("trash", ["paths": .array([.string(path)])])
+    }
+
+    /// Runs one organizing route and registers its undo record for shake to undo.
+    private func run(_ tool: String, _ body: [String: JSONValue]) {
+        Task {
+            await library.organize(tool, body)
+            guard let offer = library.undoOffer else { return }
+            undoManager?.registerUndo(withTarget: library) { library in
+                Task { await library.undo(offer.step) }
+            }
+            undoManager?.setActionName(offer.result)
+        }
+    }
+}
+
+/// A document's row: its name, kind, pages and state.
+private struct DocumentRow: View {
+    let document: Library.Document
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(document.name)
+                HStack(spacing: 6) {
+                    Text(kind)
+                    if let pages = document.pageCount {
+                        Text("files.pages \(pages)")
+                    }
+                    switch document.status {
+                    case "queued": Text("files.state.queued")
+                    case "running": Text("files.state.running")
+                    case "failed": Text("files.state.failed").foregroundStyle(.red)
+                    default: EmptyView()
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+        } icon: {
+            if document.isParsing {
+                ProgressView()
+            } else {
+                Image(systemName: document.kind == "image" ? "photo" : document.kind == "file" ? "doc" : "doc.text")
+            }
+        }
+    }
+
+    private var kind: LocalizedStringKey {
+        switch document.kind {
+        case "pdf": "files.kind.pdf"
+        case "image": "files.kind.image"
+        case "markdown": "files.kind.markdown"
+        default: "files.kind.file"
+        }
+    }
+}
+
+/// Rename, Move, Copy and Move to Trash, on a swipe and in the context menu.
+private struct ItemActions: ViewModifier {
+    let path: String
+    let name: String
+    @Binding var renaming: FolderView.Renaming?
+    @Binding var placing: FolderView.Placing?
+    let trash: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .swipeActions(edge: .trailing) {
+                Button("action.trash", systemImage: "trash", role: .destructive) { trash(path) }
+                Button("action.move", systemImage: "folder") { placing = .init(tool: "move", path: path) }
+                Button("action.rename", systemImage: "pencil") { renaming = .init(path: path, name: name) }
+            }
+            .contextMenu {
+                Button("action.rename", systemImage: "pencil") { renaming = .init(path: path, name: name) }
+                Button("action.move", systemImage: "folder") { placing = .init(tool: "move", path: path) }
+                Button("action.copy", systemImage: "doc.on.doc") { placing = .init(tool: "copy", path: path) }
+                Button("action.trash", systemImage: "trash", role: .destructive) { trash(path) }
+            }
+    }
+}
+
+/// Picks the folder a move or a copy goes to; `/` is the top.
+private struct FolderPicker: View {
+    let library: LibraryModel
+    let title: LocalizedStringKey
+    let onPick: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Button {
+                    onPick("/")
+                    dismiss()
+                } label: {
+                    Label("files.title", systemImage: "tray.full")
+                }
+                ForEach((library.library?.folders ?? []).sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }) { folder in
+                    Button {
+                        onPick(folder.path)
+                        dismiss()
+                    } label: {
+                        Label(folder.path, systemImage: "folder")
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// An organizing answer's undo, offered once.
+private struct UndoBanner: View {
+    let library: LibraryModel
+    let offer: LibraryModel.UndoOffer
+    @Environment(\.undoManager) private var undoManager
+
+    var body: some View {
+        HStack {
+            Text(offer.result)
+                .font(.footnote)
+                .lineLimit(2)
+            Spacer()
+            Button("action.undo") {
+                undoManager?.removeAllActions(withTarget: library)
+                Task { await library.undo(offer.step) }
+            }
+            .buttonStyle(.bordered)
+            Button("action.dismiss", systemImage: "xmark") { library.undoOffer = nil }
+                .labelStyle(.iconOnly)
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal)
+        .task(id: offer.id) {
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled, library.undoOffer?.id == offer.id {
+                library.undoOffer = nil
+            }
+        }
+    }
+}
+
+/// The Trash: each item trashed on its own, with Put Back.
+struct TrashView: View {
+    let library: LibraryModel
+
+    var body: some View {
+        List(library.trash) { item in
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.name)
+                    Text(item.path)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text(item.trashedAt, format: .relative(presentation: .named))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: item.kind == "folder" ? "folder" : "doc.text")
+            }
+            .swipeActions(edge: .trailing) {
+                Button("trash.put_back", systemImage: "arrow.uturn.backward") {
+                    Task { await library.organize("put_back", ["paths": .array([.string(item.path)])]) }
+                }
+                .tint(.accentColor)
+            }
+            .contextMenu {
+                Button("trash.put_back", systemImage: "arrow.uturn.backward") {
+                    Task { await library.organize("put_back", ["paths": .array([.string(item.path)])]) }
+                }
+            }
+        }
+        .overlay {
+            if library.trash.isEmpty {
+                ContentUnavailableView("trash.empty", systemImage: "trash", description: Text("trash.empty.hint"))
+            }
+        }
+        .navigationTitle("trash.title")
+        .task { await library.loadTrash() }
+        .refreshable { await library.loadTrash() }
+    }
+}

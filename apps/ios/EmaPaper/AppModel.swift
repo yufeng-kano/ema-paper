@@ -18,6 +18,8 @@ final class AppModel {
     private(set) var isSigningIn = false
     /// `GET /api/me`, nil until it answered.
     private(set) var me: Me?
+    /// The signed-in reader's library; nil on the sign-in screen.
+    private(set) var library: LibraryModel?
     var error: String?
 
     init(config: AppConfig, session: URLSession, secrets: SecretStore, defaults: UserDefaults = .standard, caches: AccountCaches = AccountCaches()) {
@@ -30,6 +32,9 @@ final class AppModel {
         // Read here, not through the actor, so the first frame is the right screen. A
         // signed-out launch sends no request.
         isSignedIn = secrets.read(TokenStore.tokensKey) != nil
+        if isSignedIn {
+            library = LibraryModel(api: api, caches: caches, cachedUserID: cachedUserID)
+        }
     }
 
     /// The user id the caches on disk belong to, nil when there are none to show.
@@ -66,6 +71,7 @@ final class AppModel {
                 throw refusal
             }
             error = nil
+            library = LibraryModel(api: api, caches: caches, cachedUserID: nil)
             isSignedIn = true
         } catch {
             self.error = error.localizedDescription
@@ -81,6 +87,7 @@ final class AppModel {
                 defaults.set(answer.user.id, forKey: Self.userIDKey)
             }
             me = answer
+            library?.userID = answer.user.id
         } catch is SignedOutError {
         } catch {
             self.error = error.localizedDescription
@@ -96,6 +103,7 @@ final class AppModel {
         caches.deleteAll()
         defaults.removeObject(forKey: Self.userIDKey)
         me = nil
+        library = nil
         isSignedIn = false
     }
 }
