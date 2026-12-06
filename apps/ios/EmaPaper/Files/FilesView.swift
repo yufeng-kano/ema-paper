@@ -36,12 +36,13 @@ struct FilesView: View {
                             FolderView(library: library, folderID: nil, open: { path.append($0) })
                                 .navigationDestination(for: FilesRoute.self, destination: destination)
                         }
+                        .modifier(LibraryNotices(library: library))
                     }
                     Tab("trash.title", systemImage: "trash") {
-                        NavigationStack { TrashView(library: library) }
+                        NavigationStack { TrashView(library: library) }.modifier(LibraryNotices(library: library))
                     }
                     Tab("account.title", systemImage: "person.crop.circle") {
-                        NavigationStack { AccountView() }
+                        NavigationStack { AccountView() }.modifier(LibraryNotices(library: library))
                     }
                 }
                 .tabBarMinimizeBehavior(.onScrollDown)
@@ -72,24 +73,7 @@ struct FilesView: View {
                     }
                 }
                 .onChange(of: sidebar) { path = [] }
-            }
-        }
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 8) {
-                // Upload, attachments and the selection wait for `GET /api/me`: its failure
-                // shows here, where they are missing, while it is tried again.
-                if app.me == nil, let error = app.error {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-                        .padding(.horizontal)
-                }
-                if let offer = library.undoOffer {
-                    UndoBanner(library: library, offer: offer)
-                }
+                .modifier(LibraryNotices(library: library))
             }
         }
         // The account is read when the app comes to the front, and again until it answers.
@@ -143,6 +127,35 @@ struct FolderNode: Identifiable {
             .map { folder in
                 let children = tree(folders, parent: folder.id)
                 return FolderNode(folder: folder, children: children.isEmpty ? nil : children)
+            }
+    }
+}
+
+/// What the library has to say over any screen: why the account is not read yet, and the
+/// offer to take the last change back. Inside a tab it stands above the tab bar.
+private struct LibraryNotices: ViewModifier {
+    let library: LibraryModel
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 8) {
+                    // Upload, attachments and the selection wait for `GET /api/me`: its failure
+                    // shows here, where they are missing, while it is tried again.
+                    if app.me == nil, let error = app.error {
+                        Label(error, systemImage: "exclamationmark.triangle")
+                            .font(.footnote)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                            .padding(.horizontal)
+                    }
+                    if let offer = library.undoOffer {
+                        UndoBanner(library: library, offer: offer)
+                    }
+                }
             }
     }
 }
@@ -538,6 +551,7 @@ struct TrashView: View {
                     Task { await library.organize("put_back", ["paths": .array([.string(item.path)])]) }
                 }
             }
+            .listSectionSeparator(.hidden, edges: .top)
         }
         .overlay {
             if library.trash.isEmpty {
