@@ -6,7 +6,8 @@ Two planes, one FastAPI app.
   - `POST /v1/parse`, the `GET /v1/jobs/{id}*` routes (status, `/result`, `/result.md`, `/figures/…`, `/events`) and the `last` forms of all but `/events` additionally accept a single-use upload ticket (`srt_...`, [auth.md](./auth.md) § 5): one upload, then reads of the job that upload created, nothing else.
   - The routes under `/v1/library/documents/{id}` additionally accept a document ticket (`srd_...`, [auth.md](./auth.md) § 6) for that one document.
   - An OAuth access token reaches `/v1/library*` too: every live grant holds `library` and `organize` ([auth.md](./auth.md) § 4).
-- **Control plane `/api/*`** — session cookie (Google OIDC), consumed only by the Nuxt web app.
+- **Control plane `/api/*`** — session cookie (Google OIDC), consumed by the Nuxt web app.
+  - A few of its routes also take the iOS app's access token (§ The app's bearer).
 
 **Upstream.** Every call goes to **Kano Proxy** on the operator's own key ([chat.md](./chat.md), [auth.md](./auth.md) § 3). There are no user-defined upstreams.
 
@@ -313,6 +314,25 @@ Every route answers for the caller's live rows only: a document in the Trash, or
 - Nothing on the data plane deletes for good: *Delete Immediately* and *Empty Trash* stay with the reader on the Files page.
 
 ## Control plane (session cookie, CSRF-safe: SameSite=Lax + custom header check on mutations)
+
+### The app's bearer
+
+The iOS app ([ios.md](./ios.md)) holds no session cookie. It presents the access token of its own OAuth grant, the one that holds the `chat` scope ([auth.md](./auth.md) § 4, *The iOS app*), as `Authorization: Bearer`.
+
+These control-plane routes take it in place of the cookie, and answer as they answer the web app:
+
+- `GET /api/me`;
+- `GET /api/agents/{name}/models`, the models an agent may run, for the chat models a conversation may move to;
+- `POST /api/attachments` and `DELETE /api/attachments/{id}`;
+- every route under § Chat: the document's and the library's conversation lists, and `/api/conversations/{id}…`.
+
+Rules:
+
+- A live session cookie answers first, as on every control-plane route. Without one, the `Authorization` header is read.
+- **401** `auth` for a token that is invalid, expired or revoked, for one whose grant lacks `chat` (a connector's), and for an API key or a ticket.
+- A mutation still needs the `X-Requested-With` header (**403** `auth` without), so the app sends it on every request.
+- Every other control-plane route takes the cookie only, and answers the app's token **401**.
+- The rest of what the app does runs on the data plane with the same token (§ Data plane).
 
 ### Account
 

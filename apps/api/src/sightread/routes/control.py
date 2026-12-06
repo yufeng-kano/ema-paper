@@ -27,7 +27,7 @@ from ..agents import subagents as subagent_defs
 from ..agents.bbox import convention_for_model
 from ..agents.summary import TITLE_MAX_CHARS
 from ..auth.api_keys import create_api_key
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..auth.oidc import (
     DEV_USER_EMAIL,
     DEV_USER_SUB,
@@ -206,7 +206,7 @@ async def site(settings: AppSettings):
 
 
 @router.get("/me")
-async def me(user: SessionUser, db: DbSession, settings: AppSettings):
+async def me(user: AppUser, db: DbSession, settings: AppSettings):
     return {
         "user": {
             "id": user.id,
@@ -864,7 +864,7 @@ async def put_memory_file(
 
 
 @router.get("/agents/{agent_name}/models")
-async def list_agent_models(agent_name: str, user: SessionUser, settings: AppSettings):
+async def list_agent_models(agent_name: str, user: AppUser, settings: AppSettings):
     """The models the agent may run — the Agent page's model picker (docs/api.md)."""
     agent = _known_agent(agent_name)
     return {"data": await agent_models(settings, agent.name)}

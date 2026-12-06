@@ -2,7 +2,7 @@
 
 Ema Paper is a hosted, multi-user **vision document parsing** service.
 
-- A reader signs in with Google and uploads a PDF or an image; a script posts it to the REST API with an API key; Claude hands it over through the hosted MCP endpoint (Claude Connectors compatible).
+- A reader signs in with Google, on the web or in the iOS app, and uploads a PDF or an image; a script posts it to the REST API with an API key; Claude hands it over through the hosted MCP endpoint (Claude Connectors compatible).
 - Back comes markdown with page markers and figure bounding boxes.
 - In the web app the reader reads and edits it with a tool-using chat agent, and keeps files of any kind beside it, in the one tree the agent works in ([workspace.md](./workspace.md) § Files).
 - Every model call runs on the operator's Kano Proxy key. Readers pay in credits: Free each month, more on a paid plan ([billing.md](./billing.md)).
@@ -64,7 +64,7 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[sandbox.md](./sandbox.md)** — the per-user microVM the chat agent's `bash` runs in: the runner service and its contract, isolation, the egress proxy, lifecycle and the image.
   - Read: anything that runs inside the VM, reaches out of it, or is installed in its image.
 
-### The web and the console
+### The web, the app and the console
 
 - **[web.md](./web.md)** — the Nuxt app: its stack, pages, settings dialog, design system, the Files library, the result viewer with its editor, notes and agent panel, phones and tablets, and search engines.
   - Read: any screen, component, interaction or piece of copy.
@@ -75,6 +75,9 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[media-viewer.md](./media-viewer.md)** — how the web app shows a kept file that is not a PDF's pages: which viewer shows what, the shell the result viewer and the file viewer share, the one More menu of every original, the image view (layout, zoom, loading, failure, phone), the player for video and audio (its keys, a video with no picture told apart by reading the file's tracks, a device that does not preload, failure by cause and by the media error), text and files with no preview, its colour and size tokens, accessibility, the code, what it does not do, its edge cases, and the device test list for a Mac and an iPhone.
   - Read: anything about an image, a video, an audio file, a text file or another file opened from Files, the viewers' header and More menu, or `app/lib/media/`, `app/components/media/` and `app/components/viewer/`.
   - Not here: where a file opens from and its menu in the list (web.md § Files); how a PDF's pages are drawn (pdf-viewer.md); the routes that serve the bytes (api.md).
+- **[ios.md](./ios.md)** — the native iPhone and iPad app: its scope, stack and configuration, how it signs in, the routes each screen calls, the document and agent views, its caches, code and tests.
+  - Read: anything under `apps/ios`, or a change to a route or a credential the app uses.
+  - Not here: the app's grant and its `chat` scope (auth.md § 4); the routes themselves (api.md).
 - **[admin.md](./admin.md)** — the operator console: permissions and groups, signing in, the audit log, what an operator sees, the settings the database may override, and the console's routes and pages.
   - Read: anything under `/api/admin` or `/admin`, a new permission, or a setting the console may change.
   - Not here: the rules of the grants and codes it makes (billing.md).
@@ -100,6 +103,7 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **PDF engine:** Poppler CLI (`pdfinfo`, `pdftoppm`, `pdftotext`) via subprocess — the API and the worker never link a PDF library. See [parsing.md](./parsing.md).
   - The browser draws a PDF with the web app's own viewer, on permissively licensed libraries only ([pdf-viewer.md](./pdf-viewer.md)).
 - **Web:** Nuxt (latest stable) + TypeScript + `@nuxtjs/i18n` (en, zh-TW), pnpm ([web.md](./web.md) § Stack).
+- **iOS:** Swift 6 + SwiftUI, no third-party Swift package ([ios.md](./ios.md) § Stack).
 - **Data:** PostgreSQL only — relational state **and** job queue (`FOR UPDATE SKIP LOCKED`). No Redis, no message broker.
 - **Upstream:** Kano Proxy (`KANO_PROXY_BASE_URL`) on the operator's own key (`KANO_PROXY_API_KEY`, [auth.md](./auth.md) § 3); users connect none of their own.
   - The models are the deployment's (`PARSE_MODEL`, `MODEL_PRICES_JSON`, …, [billing.md](./billing.md) § Models and the operator's upstream), never hard-coded.

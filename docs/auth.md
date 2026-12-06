@@ -56,7 +56,7 @@ Every upstream call runs on the operator's own Kano Proxy key, `KANO_PROXY_API_K
 Claude custom connectors assume OAuth 2.1 on remote MCP servers and attempt Dynamic Client Registration. Tokens in query strings are prohibited. So this app is also a minimal OAuth AS (Authlib):
 
 - Discovery: `/.well-known/oauth-authorization-server` (RFC 8414) and `/.well-known/oauth-protected-resource` (RFC 9728, pointing at `/mcp`). The latter is also served under its path-suffixed form `/.well-known/oauth-protected-resource/mcp`, where a client that starts from `<origin>/mcp` looks first.
-- `POST /oauth/register` — open DCR (RFC 7591). Redirect URIs are restricted to `https://`, plus `http://localhost` and `http://127.0.0.1` when `APP_ENV=local`.
+- `POST /oauth/register` — open DCR (RFC 7591). Redirect URIs are restricted to `https://`, plus `http://localhost` and `http://127.0.0.1` when `APP_ENV=local`, plus the iOS app's own redirect URI (below, *The iOS app*).
 - `GET /oauth/authorize` — requires a web session (redirects to Google login and back if absent), renders the consent page, and issues a short-lived code bound to PKCE S256.
   - The consent page is server-rendered by FastAPI, not Nuxt.
   - It is one card carrying its own styles, mark and icon links inline. It may open in a stripped-down connector webview, so it makes no external request and cannot half-load while asking for account access.
@@ -64,7 +64,14 @@ Claude custom connectors assume OAuth 2.1 on remote MCP servers and attempt Dyna
   - English only; it is the one user-facing surface outside the i18n catalog.
 - `POST /oauth/token` — code + PKCE → access token (opaque random, stored hashed, 1 h) + refresh token (30 d, rotating).
   - Access tokens authenticate `/mcp` and `/v1/*` like an API key, resolved to the same user.
-  - Every live grant holds all three scopes (below), so a token reaches what an API key reaches, and no request is checked against a scope.
+  - Every live grant holds the three connector scopes (below), so a token reaches what an API key reaches, and no `/v1` or `/mcp` request is checked against a scope.
+  - The iOS app's grant holds a fourth, `chat`, which is checked (below, *The iOS app*).
+
+- `POST /oauth/revoke` — RFC 7009, for a client's sign-out. The form holds `token`, an access or a refresh token, and `client_id`.
+  - A live token of that client's ends every live access and refresh token the client holds for that user.
+  - Anything else — an unknown, expired or revoked token, another client's — changes nothing.
+  - Always **200** `{}`, as the RFC asks, so the answer says nothing about a token.
+  - Discovery names it as `revocation_endpoint`.
 
 Result: adding the connector in Claude is "paste URL → Google login → consent" — no manual key copying.
 
@@ -82,6 +89,18 @@ Implementation notes:
   - A refresh keeps the scope of the grant it rotates, so every live grant holds all three scopes. A scope is never widened without the consent page.
   - So a grant approved before `organize` existed is revoked, with its codes, access and refresh tokens, by a data-only migration ([database.md](./database.md) § Migrations): its connector is answered 401 and goes through the consent page again, once. The grants approved before `library` existed went the same way.
   - An API key carries all three, as the account's own.
+- **The iOS app** signs in through this server, as a public PKCE client of its own ([ios.md](./ios.md) § Signing in).
+  - `OAUTH_APP_REDIRECT_URI` is the app's redirect URI: a private-use URI scheme of the app's (RFC 8252 § 7.1), such as `emapaper://oauth/callback`. Empty (the default) = no app sign-in, and nothing below applies.
+  - The API refuses to start on a value whose scheme is `http` or `https`, or that carries a query or a fragment: this URI alone decides which grants hold `chat`, and a callback a connector could register must never be it.
+  - **Emptying or changing it turns the app off.** `GET /oauth/authorize` checks the redirect URI against the value in effect as well as the client's registered list, so the old URI is handed no code. While it is empty a `chat` token opens no control-plane route. On `/v1` such a token still answers as a connector's does, until it expires or is revoked.
+  - The registration answer's `scope` names the four scopes for a client that registered that URI.
+  - `POST /oauth/register` accepts that one URI beside the `https://` ones, compared as a whole string. Any other scheme is refused as before.
+  - An authorization request whose `redirect_uri` is that URI is the app's. Its consent page says what the app reaches, and its grant holds four scopes: the connector's three and `chat`.
+  - `chat` is the reader's own account as the app shows it: `GET /api/me`, the chat models, and the conversations with their attachments ([api.md](./api.md) § The app's bearer). It reaches no API key, no agent setting, no billing route and no console.
+  - `chat` is checked: those routes take an access token only when its grant holds it. A connector's token and an API key are answered **401** there.
+  - A connector cannot ask for `chat`: the scope follows the redirect URI, never the request's `scope`.
+  - The app's consent page says: *It will be able to do what you do in Ema Paper: submit documents, read and organize your Files, save text and notes, and talk to the agent about them. It cannot delete anything for good, or reach your API keys, settings or billing.*
+  - **What the scheme does not prove.** Another app on the phone can claim the same URI scheme, and registration is open. PKCE keeps a code another app intercepts useless, since only the app that started the flow holds the verifier. An app that runs the whole flow itself still needs the reader to sign in with Google and approve the consent page, which names the client and what it reaches.
 - **Error shapes.** `/oauth/register` and `/oauth/token` answer in RFC form (`{"error": "...", "error_description": "..."}`), because OAuth clients parse that.
   - The app's own error envelope stays on `/v1` and `/api`.
   - `/oauth/authorize` answers a browser, so it renders HTML or redirects.

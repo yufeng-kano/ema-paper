@@ -58,14 +58,16 @@ async def register_client(client: AsyncClient, redirect_uri: str = REDIRECT_URI)
     )
 
 
-async def authorize_code(client: AsyncClient, client_id: str) -> str:
+async def authorize_code(
+    client: AsyncClient, client_id: str, redirect_uri: str = REDIRECT_URI
+) -> str:
     """Run the browser half of the flow and return the issued authorization code."""
     consent = await client.get(
         "/oauth/authorize",
         params={
             "response_type": "code",
             "client_id": client_id,
-            "redirect_uri": REDIRECT_URI,
+            "redirect_uri": redirect_uri,
             "code_challenge": CHALLENGE,
             "code_challenge_method": "S256",
             "state": STATE,
@@ -81,7 +83,7 @@ async def authorize_code(client: AsyncClient, client_id: str) -> str:
             "consent_token": match.group(1),
             "decision": "approve",
             "client_id": client_id,
-            "redirect_uri": REDIRECT_URI,
+            "redirect_uri": redirect_uri,
             "code_challenge": CHALLENGE,
             "state": STATE,
         },

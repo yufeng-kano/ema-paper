@@ -6,6 +6,7 @@ import re
 from decimal import Decimal
 from functools import cached_property, lru_cache
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -68,6 +69,9 @@ class Settings(BaseSettings):
     google_client_secret: str = ""
 
     auth_dev_mode: bool = False
+    # The iOS app's OAuth redirect URI (docs/auth.md § 4, The iOS app): a private-use URI
+    # scheme of the app's. Empty = the app cannot sign in, and its tokens are refused.
+    oauth_app_redirect_uri: str = ""
 
     # The operator console (docs/admin.md): the Google addresses that join its built-in
     # owner group when they sign in with the address verified, comma-separated, in any
@@ -386,6 +390,24 @@ class Settings(BaseSettings):
     sandbox_egress_hosts: str = "pypi.org,files.pythonhosted.org"
     sandbox_egress_hosts_file: str = ""
     sandbox_exec_grace_seconds: int = 60
+
+    @model_validator(mode="after")
+    def _check_app_redirect_uri(self) -> Settings:
+        # This URI alone decides which grants hold `chat` (docs/auth.md § 4, The iOS app),
+        # so an https callback a connector could also register is refused at start.
+        if self.oauth_app_redirect_uri:
+            parsed = urlparse(self.oauth_app_redirect_uri)
+            if (
+                not parsed.scheme
+                or parsed.scheme in ("http", "https")
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError(
+                    "OAUTH_APP_REDIRECT_URI must be a private-use URI scheme of the app's, "
+                    "such as emapaper://oauth/callback, with no query and no fragment"
+                )
+        return self
 
     @model_validator(mode="after")
     def _check_secrets(self) -> Settings:
