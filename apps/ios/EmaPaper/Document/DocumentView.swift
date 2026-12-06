@@ -55,6 +55,8 @@ private struct OpenDocumentView: View {
     @State private var pane: DocumentPane?
     @State private var showsAgent = false
     @State private var link: LinkTarget?
+    /// Whether the reader page has drawn the text: a long document takes the page a moment.
+    @State private var isDrawn = false
 
     struct LinkTarget: Identifiable {
         let url: URL
@@ -85,6 +87,7 @@ private struct OpenDocumentView: View {
                 if let markdown = model.markdown {
                     ReaderView(
                         markdown: markdown, mode: .document,
+                        onDrawn: { isDrawn = true },
                         onSelection: { model.selectionChanged(to: $0, keepingLast: showsAgent && sizeClass == .compact) },
                         onLink: { url in
                             // Web links only: no other scheme is Safari's to open.
@@ -94,6 +97,13 @@ private struct OpenDocumentView: View {
                         }
                     )
                     .ignoresSafeArea(edges: .bottom)
+                    .overlay {
+                        if !isDrawn {
+                            ProgressView()
+                        }
+                    }
+                    // The page is made anew each time this view comes back.
+                    .onDisappear { isDrawn = false }
                 } else {
                     ProgressView()
                 }
@@ -113,13 +123,17 @@ private struct OpenDocumentView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if panes.count > 1 {
-                ToolbarItem(placement: .principal) {
+                // In the bottom bar, where the title stays visible above it and nothing a
+                // view adds to the top bar moves it.
+                ToolbarItem(placement: .bottomBar) {
                     Picker("document.pane", selection: Binding(get: { current ?? .document }, set: { pane = $0; lastPane = $0.rawValue })) {
                         ForEach(panes) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .fixedSize()
                 }
+                // The segmented control is glass already: the bar adds none around it.
+                .sharedBackgroundVisibility(.hidden)
             }
             if model.document.hasText {
                 ToolbarItem(placement: .primaryAction) {
@@ -187,6 +201,17 @@ private struct NotesView: View {
             .padding(.horizontal, 12)
             // Nothing is typed before the notes are read: a save needs the ETag they came with.
             .disabled(!model.notesAreLoaded)
+            .overlay(alignment: .topLeading) {
+                if model.notesAreLoaded, model.notes.isEmpty {
+                    // Where the editor's own first line starts.
+                    Text("notes.placeholder")
+                        .font(.body.monospaced())
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 17)
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
+                }
+            }
             .overlay {
                 if model.notesFailedToLoad {
                     ContentUnavailableView {

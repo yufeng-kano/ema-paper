@@ -14,7 +14,7 @@ struct OriginalView: View {
             if let file = model.originalFile {
                 let type = UTType(filenameExtension: file.pathExtension)
                 if type?.conforms(to: .pdf) == true {
-                    PDFFileView(file: file)
+                    PDFFileView(file: file).ignoresSafeArea(edges: .bottom)
                 } else if type?.conforms(to: .image) == true, let image = UIImage(contentsOfFile: file.path(percentEncoded: false)) {
                     ZoomableImageView(image: image)
                 } else {

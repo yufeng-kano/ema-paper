@@ -260,11 +260,18 @@
   }
 
   /* `mode` is `document` for the document view and `message` for an answer in the thread,
-     which has no padding of its own and reports its height. */
-  window.emaRender = function (markdown, mode) {
+     which has no padding of its own and reports its height. `accent` is the app's accent
+     colour, light and dark, which links take. */
+  window.emaRender = function (markdown, mode, accent) {
     document.body.className = mode
+    if (accent) {
+      document.documentElement.style.setProperty('--accent', 'light-dark(' + accent[0] + ', ' + accent[1] + ')')
+    }
     document.getElementById('content').innerHTML = md.render(markdown)
     reportHeight()
+    /* Once the page is free again, which is after it laid the text out. Not on a frame:
+       a page that is not on screen is given none. */
+    setTimeout(function () { post({ type: 'drawn' }) }, 0)
   }
 
   document.addEventListener('DOMContentLoaded', function () {

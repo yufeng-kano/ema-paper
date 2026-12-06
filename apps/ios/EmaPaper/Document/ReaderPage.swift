@@ -20,6 +20,8 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
     private var shown: String?
 
     var onHeight: (CGFloat) -> Void = { _ in }
+    /// The page has drawn the markdown it was last given.
+    var onDrawn: () -> Void = {}
     var onSelection: (String) -> Void = { _ in }
     var onLink: (URL) -> Void = { _ in }
 
@@ -41,6 +43,14 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         webView.load(URLRequest(url: ReaderURL.page))
     }
 
+    /// The app's accent in its light and dark values, as CSS colours: a link in the page is
+    /// the colour a link is in the rest of the app.
+    private static let accent: [String] = [UIUserInterfaceStyle.light, .dark].map { style in
+        var (red, green, blue, alpha): (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        (UIColor(named: "AccentColor") ?? .tintColor).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        return "rgb(\(Int(red * 255)) \(Int(green * 255)) \(Int(blue * 255)))"
+    }
+
     /// Draws `markdown`, now or once the page has loaded.
     func show(_ markdown: String) {
         wanted = markdown
@@ -50,7 +60,7 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         shown = markdown
         // Passed as an argument, never spliced into the script.
         webView.callAsyncJavaScript(
-            "emaRender(markdown, mode)", arguments: ["markdown": markdown, "mode": mode.rawValue], in: nil, in: .page
+            "emaRender(markdown, mode, accent)", arguments: ["markdown": markdown, "mode": mode.rawValue, "accent": Self.accent], in: nil, in: .page
         )
     }
 
@@ -84,6 +94,7 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         }
         switch message["type"] as? String {
         case "height": (message["value"] as? Double).map { onHeight($0) }
+        case "drawn": onDrawn()
         case "selection": (message["text"] as? String).map(onSelection)
         default: break
         }
@@ -167,6 +178,7 @@ struct ReaderView: UIViewRepresentable {
     let markdown: String
     let mode: ReaderPage.Mode
     var onHeight: (CGFloat) -> Void = { _ in }
+    var onDrawn: () -> Void = {}
     var onSelection: (String) -> Void = { _ in }
     let onLink: (URL) -> Void
     @Environment(AppModel.self) private var app
@@ -181,6 +193,7 @@ struct ReaderView: UIViewRepresentable {
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.onHeight = onHeight
+        context.coordinator.onDrawn = onDrawn
         context.coordinator.onSelection = onSelection
         context.coordinator.onLink = onLink
         context.coordinator.show(markdown)
