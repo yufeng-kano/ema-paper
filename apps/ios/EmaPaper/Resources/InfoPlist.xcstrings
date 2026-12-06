@@ -1,0 +1,13 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Ema Paper uses the camera to scan paper documents." } },
+        "zh-TW" : { "stringUnit" : { "state" : "translated", "value" : "Ema Paper 需要使用相機來掃描紙本文件。" } }
+      }
+    }
+  },
+  "version" : "1.0"
+}

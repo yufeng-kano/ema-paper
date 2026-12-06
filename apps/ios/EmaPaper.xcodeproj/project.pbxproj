@@ -1,0 +1,466 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 54;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0CBFC2C60990FE8234AC6B52 /* EmaPaperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 878070BC6041770AA7E1829D /* EmaPaperApp.swift */; };
+		1D5F0FE92C12D5E7EEB663E1 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3C6512D022E88A510EBF8AF /* AppConfig.swift */; };
+		40E1E0087B552C576445A079 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C88D13E8FFDC352C7632B596 /* InfoPlist.xcstrings */; };
+		5E52AAB01CC10F2458798EF4 /* SkeletonTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA7468E298ED0D4FB3ACA9E8 /* SkeletonTests.swift */; };
+		7DEA468281AB23F0493FB8B2 /* Reader in Resources */ = {isa = PBXBuildFile; fileRef = 35DABEBC724898859DE17D22 /* Reader */; };
+		8D3DE6F3D6C661B7DD295F4A /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 87E6AFB353D2C78157E7E14F /* Localizable.xcstrings */; };
+		A4398774F430D6D90C2E557C /* SignInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84688484EA8290AA53596971 /* SignInView.swift */; };
+		B1D587EC01A7F6D7F264DFA1 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5BC389276C238380F0AD8D0C /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		B169C1BCED43536FF7E82C16 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5E8329AFEB93070A0BEC6E60 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D864F5151B2BF4C2A2B32E30;
+			remoteInfo = EmaPaper;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		224B2B322477DC4698602749 /* EmaPaperTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EmaPaperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		35DABEBC724898859DE17D22 /* Reader */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Reader; path = EmaPaper/Resources/Reader; sourceTree = SOURCE_ROOT; };
+		3B907C8436A8AB3B97FEFA65 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
+		40A01B1E7F8079D4176EB447 /* EmaPaper.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EmaPaper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5BC389276C238380F0AD8D0C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		84688484EA8290AA53596971 /* SignInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInView.swift; sourceTree = "<group>"; };
+		878070BC6041770AA7E1829D /* EmaPaperApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmaPaperApp.swift; sourceTree = "<group>"; };
+		87E6AFB353D2C78157E7E14F /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		9973CCB955CD107D57A81B0C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		C88D13E8FFDC352C7632B596 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
+		D3C6512D022E88A510EBF8AF /* AppConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppConfig.swift; sourceTree = "<group>"; };
+		EA7468E298ED0D4FB3ACA9E8 /* SkeletonTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkeletonTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		1190C46E1497FE3851D74FB9 = {
+			isa = PBXGroup;
+			children = (
+				71CEF3F6A0FEE60FC3021EFE /* Config */,
+				C513374E540AD541F1A9004E /* EmaPaper */,
+				FCFEB8291E378DC824BD6408 /* EmaPaperTests */,
+				C1B5F15819049483C73659C9 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		324317DF49D7C6B66E564D1C /* Auth */ = {
+			isa = PBXGroup;
+			children = (
+				84688484EA8290AA53596971 /* SignInView.swift */,
+			);
+			path = Auth;
+			sourceTree = "<group>";
+		};
+		71CEF3F6A0FEE60FC3021EFE /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				3B907C8436A8AB3B97FEFA65 /* App.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		81EF4C16A873BFD843449C70 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				5BC389276C238380F0AD8D0C /* Assets.xcassets */,
+				C88D13E8FFDC352C7632B596 /* InfoPlist.xcstrings */,
+				87E6AFB353D2C78157E7E14F /* Localizable.xcstrings */,
+				35DABEBC724898859DE17D22 /* Reader */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+		C1B5F15819049483C73659C9 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				40A01B1E7F8079D4176EB447 /* EmaPaper.app */,
+				224B2B322477DC4698602749 /* EmaPaperTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		C513374E540AD541F1A9004E /* EmaPaper */ = {
+			isa = PBXGroup;
+			children = (
+				324317DF49D7C6B66E564D1C /* Auth */,
+				81EF4C16A873BFD843449C70 /* Resources */,
+				D3C6512D022E88A510EBF8AF /* AppConfig.swift */,
+				878070BC6041770AA7E1829D /* EmaPaperApp.swift */,
+				9973CCB955CD107D57A81B0C /* Info.plist */,
+			);
+			path = EmaPaper;
+			sourceTree = "<group>";
+		};
+		FCFEB8291E378DC824BD6408 /* EmaPaperTests */ = {
+			isa = PBXGroup;
+			children = (
+				EA7468E298ED0D4FB3ACA9E8 /* SkeletonTests.swift */,
+			);
+			path = EmaPaperTests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		D864F5151B2BF4C2A2B32E30 /* EmaPaper */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 91EECEE55F875BBC3EAB5C6E /* Build configuration list for PBXNativeTarget "EmaPaper" */;
+			buildPhases = (
+				CF63C4D6BC598B8ECCE92CDE /* Sources */,
+				974BD869BA9ACF1DACFAA3A4 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = EmaPaper;
+			productName = EmaPaper;
+			productReference = 40A01B1E7F8079D4176EB447 /* EmaPaper.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F03C928786D3DCA5B46F45E2 /* EmaPaperTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0C26BD72F21BB3F3AF43C8AC /* Build configuration list for PBXNativeTarget "EmaPaperTests" */;
+			buildPhases = (
+				BF74EE0622547EB0655A27C4 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				969366E8DB09D1CC7C94F9A6 /* PBXTargetDependency */,
+			);
+			name = EmaPaperTests;
+			productName = EmaPaperTests;
+			productReference = 224B2B322477DC4698602749 /* EmaPaperTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5E8329AFEB93070A0BEC6E60 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					D864F5151B2BF4C2A2B32E30 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					F03C928786D3DCA5B46F45E2 = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = BBD21347031A4BDA80B5D9FD /* Build configuration list for PBXProject "EmaPaper" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				"zh-TW",
+			);
+			mainGroup = 1190C46E1497FE3851D74FB9;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D864F5151B2BF4C2A2B32E30 /* EmaPaper */,
+				F03C928786D3DCA5B46F45E2 /* EmaPaperTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		974BD869BA9ACF1DACFAA3A4 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B1D587EC01A7F6D7F264DFA1 /* Assets.xcassets in Resources */,
+				40E1E0087B552C576445A079 /* InfoPlist.xcstrings in Resources */,
+				8D3DE6F3D6C661B7DD295F4A /* Localizable.xcstrings in Resources */,
+				7DEA468281AB23F0493FB8B2 /* Reader in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		BF74EE0622547EB0655A27C4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5E52AAB01CC10F2458798EF4 /* SkeletonTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CF63C4D6BC598B8ECCE92CDE /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D5F0FE92C12D5E7EEB663E1 /* AppConfig.swift in Sources */,
+				0CBFC2C60990FE8234AC6B52 /* EmaPaperApp.swift in Sources */,
+				A4398774F430D6D90C2E557C /* SignInView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		969366E8DB09D1CC7C94F9A6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D864F5151B2BF4C2A2B32E30 /* EmaPaper */;
+			targetProxy = B169C1BCED43536FF7E82C16 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0500176BA08E74A9C2EB658B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMA_BUNDLE_ID).tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EmaPaper.app/EmaPaper";
+			};
+			name = Release;
+		};
+		22167ED034AA6458D4A3FADD /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = EmaPaper/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMA_BUNDLE_ID)";
+				PRODUCT_NAME = EmaPaper;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		6361C1F541C1FC6AACC95903 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMA_BUNDLE_ID).tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/EmaPaper.app/EmaPaper";
+			};
+			name = Debug;
+		};
+		7792B366FDDF1AF6A61D5379 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3B907C8436A8AB3B97FEFA65 /* App.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		B977D9B1112FE351D3D038A7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				INFOPLIST_FILE = EmaPaper/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(EMA_BUNDLE_ID)";
+				PRODUCT_NAME = EmaPaper;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E07C542857636BF57610FA4E /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 3B907C8436A8AB3B97FEFA65 /* App.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0C26BD72F21BB3F3AF43C8AC /* Build configuration list for PBXNativeTarget "EmaPaperTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6361C1F541C1FC6AACC95903 /* Debug */,
+				0500176BA08E74A9C2EB658B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		91EECEE55F875BBC3EAB5C6E /* Build configuration list for PBXNativeTarget "EmaPaper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				22167ED034AA6458D4A3FADD /* Debug */,
+				B977D9B1112FE351D3D038A7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		BBD21347031A4BDA80B5D9FD /* Build configuration list for PBXProject "EmaPaper" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7792B366FDDF1AF6A61D5379 /* Debug */,
+				E07C542857636BF57610FA4E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5E8329AFEB93070A0BEC6E60 /* Project object */;
+}

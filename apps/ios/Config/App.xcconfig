@@ -1,0 +1,18 @@
+// The deployment's values (docs/ios.md § Configuration). Placeholders: the real ones go in
+// Config/Local.xcconfig, which is gitignored and overrides these.
+//
+// `//` starts a comment in an xcconfig, so a URL is written with `/$()/` for its slashes.
+
+// The API's public origin, the deployment's APP_URL.
+EMA_API_URL = https:/$()/api.example.invalid
+// The web app's origin, the deployment's WEB_URL.
+EMA_WEB_URL = https:/$()/app.example.invalid
+// The app's redirect URI, the deployment's OAUTH_APP_REDIRECT_URI, and its scheme alone,
+// which CFBundleURLTypes registers.
+EMA_OAUTH_REDIRECT_SCHEME = emapaper
+EMA_OAUTH_REDIRECT_URI = $(EMA_OAUTH_REDIRECT_SCHEME):/$()/oauth/callback
+// The bundle identifier and the signing team.
+EMA_BUNDLE_ID = invalid.example.emapaper
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

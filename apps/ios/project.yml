@@ -1,0 +1,89 @@
+# XcodeGen's input (docs/ios.md § Stack). Regenerate with `xcodegen generate` in this
+# folder after changing it or adding a file; the generated project is committed.
+name: EmaPaper
+options:
+  bundleIdPrefix: ""
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  groupSortPosition: top
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  EmaPaper:
+    type: application
+    platform: iOS
+    sources:
+      - path: EmaPaper
+        excludes:
+          - Resources/Reader
+      # The bundled reader page keeps its folder: the scheme handler serves it by path.
+      - path: EmaPaper/Resources/Reader
+        type: folder
+    info:
+      path: EmaPaper/Info.plist
+      properties:
+        CFBundleDisplayName: Ema Paper
+        CFBundleLocalizations: [en, zh-TW]
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oauth
+            CFBundleURLSchemes: [$(EMA_OAUTH_REDIRECT_SCHEME)]
+        EMAApiURL: $(EMA_API_URL)
+        EMAWebURL: $(EMA_WEB_URL)
+        EMAOAuthRedirectURI: $(EMA_OAUTH_REDIRECT_URI)
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Ema Paper uses the camera to scan paper documents.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EMA_BUNDLE_ID)
+        PRODUCT_NAME: EmaPaper
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_PREVIEWS: YES
+        CODE_SIGN_STYLE: Automatic
+  EmaPaperTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: EmaPaperTests
+    dependencies:
+      - target: EmaPaper
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EMA_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/EmaPaper.app/EmaPaper
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  EmaPaper:
+    build:
+      targets:
+        EmaPaper: all
+        EmaPaperTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - EmaPaperTests

@@ -40,10 +40,12 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 |-----|-------|
 | `EMA_API_URL` | the API's public origin, the deployment's `APP_URL` |
 | `EMA_WEB_URL` | the web app's origin, the deployment's `WEB_URL` |
-| `EMA_OAUTH_REDIRECT_URI` | the app's redirect URI, the deployment's `OAUTH_APP_REDIRECT_URI`; its scheme is registered in `CFBundleURLTypes` |
+| `EMA_OAUTH_REDIRECT_URI` | the app's redirect URI, the deployment's `OAUTH_APP_REDIRECT_URI` |
+| `EMA_OAUTH_REDIRECT_SCHEME` | that URI's scheme alone, which `CFBundleURLTypes` registers; an xcconfig cannot take it out of the URI |
 | `EMA_BUNDLE_ID`, `DEVELOPMENT_TEAM` | the bundle identifier and the signing team |
 
 - The tracked file holds placeholders. `Config/Local.xcconfig`, gitignored, overrides them with a deployment's real values.
+- `//` starts a comment in an xcconfig, so a URL's slashes are written `/$()/`: `https:/$()/api.example.com`.
 
 ## Signing in
 
