@@ -42,6 +42,10 @@ targets:
         EMAWebURL: $(EMA_WEB_URL)
         EMAOAuthRedirectURI: $(EMA_OAUTH_REDIRECT_URI)
         ITSAppUsesNonExemptEncryption: false
+        # Plain HTTP to a local address, for a backend on this Mac, in Debug builds alone
+        # (docs/ios.md § Configuration). Nothing wider, and never in Release.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: $(EMA_ALLOW_LOCAL_NETWORKING)
         NSCameraUsageDescription: Ema Paper uses the camera to scan paper documents.
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
@@ -62,6 +66,11 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_PREVIEWS: YES
         CODE_SIGN_STYLE: Automatic
+      configs:
+        Debug:
+          EMA_ALLOW_LOCAL_NETWORKING: YES
+        Release:
+          EMA_ALLOW_LOCAL_NETWORKING: NO
   EmaPaperTests:
     type: bundle.unit-test
     platform: iOS

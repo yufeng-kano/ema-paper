@@ -45,6 +45,7 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 | `EMA_BUNDLE_ID`, `DEVELOPMENT_TEAM` | the bundle identifier and the signing team |
 
 - The tracked file holds placeholders. `Config/Local.xcconfig`, gitignored, overrides them with a deployment's real values.
+- To run against an API on the same Mac, `Local.xcconfig` sets the two URLs for Debug alone: `EMA_API_URL[config=Debug] = http:/$()/localhost:8000`. A Debug build sets `NSAllowsLocalNetworking`, which lets plain `http` reach local addresses and nothing else; a Release build does not set it.
 - `//` starts a comment in an xcconfig, so a URL's slashes are written `/$()/`: `https:/$()/api.example.com`.
 
 ## Signing in

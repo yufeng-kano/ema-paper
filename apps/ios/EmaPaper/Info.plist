@@ -44,6 +44,11 @@
 	<string>$(EMA_WEB_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<string>$(EMA_ALLOW_LOCAL_NETWORKING)</string>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Ema Paper uses the camera to scan paper documents.</string>
 	<key>UILaunchScreen</key>
