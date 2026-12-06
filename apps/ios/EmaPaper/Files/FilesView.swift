@@ -9,8 +9,8 @@ enum FilesRoute: Hashable {
     case account
 }
 
-/// The Files library: the folder tree in the sidebar on an iPad, a pushed list on an
-/// iPhone (docs/ios.md § Screens, *Files*).
+/// The Files library: tabs for Files, the Trash and the account on an iPhone, the folder
+/// tree in the sidebar on an iPad (docs/ios.md § Screens, *Files*).
 struct FilesView: View {
     let library: LibraryModel
     @Environment(AppModel.self) private var app
@@ -30,10 +30,21 @@ struct FilesView: View {
         @Bindable var library = library
         Group {
             if sizeClass == .compact {
-                NavigationStack(path: $path) {
-                    FolderView(library: library, folderID: nil, showsMore: true, open: { path.append($0) })
-                        .navigationDestination(for: FilesRoute.self, destination: destination)
+                TabView {
+                    Tab("files.title", systemImage: "folder") {
+                        NavigationStack(path: $path) {
+                            FolderView(library: library, folderID: nil, open: { path.append($0) })
+                                .navigationDestination(for: FilesRoute.self, destination: destination)
+                        }
+                    }
+                    Tab("trash.title", systemImage: "trash") {
+                        NavigationStack { TrashView(library: library) }
+                    }
+                    Tab("account.title", systemImage: "person.crop.circle") {
+                        NavigationStack { AccountView() }
+                    }
                 }
+                .tabBarMinimizeBehavior(.onScrollDown)
             } else {
                 NavigationSplitView {
                     List(selection: $sidebar) {
@@ -53,8 +64,8 @@ struct FilesView: View {
                             switch sidebar {
                             case .trash: TrashView(library: library)
                             case .account: AccountView()
-                            case .folder(let id): FolderView(library: library, folderID: id, showsMore: false, open: { path.append($0) })
-                            case nil: FolderView(library: library, folderID: nil, showsMore: false, open: { path.append($0) })
+                            case .folder(let id): FolderView(library: library, folderID: id, open: { path.append($0) })
+                            case nil: FolderView(library: library, folderID: nil, open: { path.append($0) })
                             }
                         }
                         .navigationDestination(for: FilesRoute.self, destination: destination)
@@ -111,7 +122,7 @@ struct FilesView: View {
     @ViewBuilder
     private func destination(_ route: FilesRoute) -> some View {
         switch route {
-        case .folder(let id): FolderView(library: library, folderID: id, showsMore: false, open: { path.append($0) })
+        case .folder(let id): FolderView(library: library, folderID: id, open: { path.append($0) })
         case .document(let id): DocumentView(library: library, documentID: id, open: { path.append($0) })
         case .trash: TrashView(library: library)
         case .account: AccountView()
@@ -140,9 +151,7 @@ struct FolderNode: Identifiable {
 struct FolderView: View {
     let library: LibraryModel
     let folderID: Int?
-    /// On an iPhone the top folder also leads to the Trash and the account.
-    let showsMore: Bool
-    /// Pushes a folder, a document, the Trash or the account.
+    /// Pushes a folder or a document.
     let open: (FilesRoute) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.undoManager) private var undoManager
@@ -154,6 +163,7 @@ struct FolderView: View {
     @State private var typedName = ""
     @State private var placing: Placing?
     @State private var showsAgent = false
+    @State private var query = ""
 
     struct Renaming: Identifiable {
         let path: String
@@ -171,33 +181,65 @@ struct FolderView: View {
     private var folderPath: String { library.folder(folderID)?.path ?? "" }
 
     var body: some View {
-        let folders = library.folders(in: folderID)
-        let documents = library.documents(in: folderID)
+        // A search is over the whole library, by name, from what is already read.
+        let folders = query.isEmpty
+            ? library.folders(in: folderID)
+            : (library.library?.folders ?? []).filter { $0.name.localizedStandardContains(query) }
+        let documents = query.isEmpty
+            ? library.documents(in: folderID)
+            : (library.library?.documents ?? []).filter { $0.name.localizedStandardContains(query) }
         List {
-            ForEach(folders) { folder in
-                NavigationLink(value: FilesRoute.folder(folder.id)) {
-                    Label(folder.name, systemImage: "folder")
+            Section {
+                ForEach(folders) { folder in
+                    NavigationLink(value: FilesRoute.folder(folder.id)) {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(folder.name)
+                                Text("files.items \(library.folders(in: folder.id).count + library.documents(in: folder.id).count)")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: "folder.fill")
+                                .font(.title)
+                                .foregroundStyle(.blue.gradient)
+                        }
+                    }
+                    .modifier(ItemActions(path: folder.path, name: folder.name, renaming: $renaming, placing: $placing, trash: trash))
                 }
-                .modifier(ItemActions(path: folder.path, name: folder.name, renaming: $renaming, placing: $placing, trash: trash))
+                ForEach(documents) { document in
+                    NavigationLink(value: FilesRoute.document(document.id)) {
+                        DocumentRow(document: document)
+                    }
+                    .modifier(ItemActions(path: document.path, name: document.name, renaming: $renaming, placing: $placing, trash: trash))
+                }
             }
-            ForEach(documents) { document in
-                NavigationLink(value: FilesRoute.document(document.id)) {
-                    DocumentRow(document: document)
-                }
-                .modifier(ItemActions(path: document.path, name: document.name, renaming: $renaming, placing: $placing, trash: trash))
+            .listSectionSeparator(.hidden, edges: .top)
+            if !folders.isEmpty || !documents.isEmpty {
+                Text("files.items \(folders.count + documents.count)")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 24)
+                    .listRowSeparator(.hidden)
             }
         }
+        .listStyle(.plain)
         .overlay {
             if library.library == nil {
                 ProgressView()
             } else if folders.isEmpty && documents.isEmpty {
-                ContentUnavailableView("files.empty", systemImage: "tray", description: Text("files.empty.hint"))
+                if query.isEmpty {
+                    ContentUnavailableView("files.empty", systemImage: "tray", description: Text("files.empty.hint"))
+                } else {
+                    ContentUnavailableView.search(text: query)
+                }
             }
         }
-        // An empty list draws no grouped background of its own.
-        .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        // Always under the bar, as Files has it.
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "files.search")
         .navigationTitle(library.folder(folderID).map { Text($0.name) } ?? Text("files.title"))
+        // As Files has a folder: its name in the bar, the search field under it.
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await library.load()
             if app.me == nil {
@@ -214,11 +256,11 @@ struct FolderView: View {
                     }
                     .disabled(app.me == nil)
                 }
-                if showsMore {
-                    Menu("files.more", systemImage: "ellipsis.circle") {
-                        Button("trash.title", systemImage: "trash") { open(.trash) }
-                        Button("account.title", systemImage: "person.crop.circle") { open(.account) }
-                    }
+            }
+            if let folder = library.folder(folderID) {
+                ToolbarTitleMenu {
+                    Button("action.rename", systemImage: "pencil") { renaming = .init(path: folder.path, name: folder.name) }
+                    Button("files.new_folder", systemImage: "folder.badge.plus") { typedName = ""; showsNewFolder = true }
                 }
             }
             if library.uploading > 0 {
@@ -312,6 +354,9 @@ private struct DocumentRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(document.name)
                 HStack(spacing: 6) {
+                    if let createdAt = document.createdAt {
+                        Text(createdAt, format: .dateTime.year().month(.defaultDigits).day())
+                    }
                     kind
                     if let pages = document.pageCount {
                         Text("files.pages \(pages)")
@@ -331,6 +376,7 @@ private struct DocumentRow: View {
                 ProgressView()
             } else {
                 Image(systemName: icon)
+                    .font(.title)
             }
         }
     }
@@ -475,7 +521,11 @@ struct TrashView: View {
                         .foregroundStyle(.secondary)
                 }
             } icon: {
-                Image(systemName: item.kind == "folder" ? "folder" : "doc.text")
+                if item.kind == "folder" {
+                    Image(systemName: "folder.fill").font(.title).foregroundStyle(.blue.gradient)
+                } else {
+                    Image(systemName: "doc.text").font(.title)
+                }
             }
             .swipeActions(edge: .trailing) {
                 Button("trash.put_back", systemImage: "arrow.uturn.backward") {
@@ -494,9 +544,7 @@ struct TrashView: View {
                 ContentUnavailableView("trash.empty", systemImage: "trash", description: Text("trash.empty.hint"))
             }
         }
-        // An empty list draws no grouped background of its own.
-        .scrollContentBackground(.hidden)
-        .background(Color(.systemGroupedBackground))
+        .listStyle(.plain)
         .navigationTitle("trash.title")
         .task { await library.loadTrash() }
         .refreshable { await library.loadTrash() }

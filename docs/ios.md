@@ -87,13 +87,14 @@ What each screen calls:
 ## Screens
 
 - **Sign in.** The mark, one sentence, *Continue with Google*.
-- **Files.** A `NavigationSplitView`: the folder tree in the sidebar on an iPad, a pushed list on an iPhone.
-  - A row is a folder or a document, with its kind, pages and state. A kept file's icon and kind come from its `media_type`, else from its name's extension, and the kind is the system's own name for the type.
+- **Files.** The system's Files app is the model. On an iPhone a `TabView` holds *Files*, *Trash* and *Account*, so the bar is the system's own and gets out of the way on a scroll down. On an iPad a `NavigationSplitView` holds the folder tree, the Trash and the account in its sidebar.
+  - A folder is a plain list: its name in the bar with the search field under it, and below the top folder the name is a menu with Rename and New Folder.
+  - A folder's row has the system's filled folder icon and the count of what is directly in it. A document's row has its `created_at` date, its kind, pages and state. The list ends with the count of its rows.
+  - A search field filters the whole library by name, from the library already read: no route of its own. A kept file's icon and kind come from its `media_type`, else from its name's extension, and the kind is the system's own name for the type.
   - Folders and documents are each in name order, numbers by value and case ignored, in the reader's language: the rule of the web's Files page (`compareNames` in `apps/web/app/lib/library.ts`).
   - While any document is `queued` or `running`, the library is read again every 2 s, as the web app's Files page does ([web.md](./web.md) § Files).
   - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner, and through shake to undo. The banner says what was done in the app's own words; the answer's `result` sentence is written for an agent, and is shown only when a part of a batch was refused.
   - The Trash is a list of its own with Put Back.
-  - An empty folder and an empty Trash keep the grouped background a filled list has.
   - The toolbar holds New Folder, Upload and the library's Agent.
 - **Upload.** `fileImporter` for PDFs and images, `PhotosPicker`, and VisionKit's document scanner, whose pages become one PDF. The file is filed into the folder that is open.
   - The size cap and the accepted types are `GET /api/me`'s `limits`, never the app's own numbers.

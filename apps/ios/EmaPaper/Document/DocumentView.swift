@@ -121,6 +121,8 @@ private struct OpenDocumentView: View {
         }
         .navigationTitle(model.document.name)
         .navigationBarTitleDisplayMode(.inline)
+        // The bottom bar is the switch between the views here.
+        .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar {
             if panes.count > 1 {
                 // In the bottom bar, where the title stays visible above it and nothing a

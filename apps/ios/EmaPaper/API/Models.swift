@@ -74,6 +74,7 @@ struct Library: Codable, Sendable, Equatable {
         let mediaType: String?
         let pageCount: Int?
         let sizeBytes: Int?
+        let createdAt: Date?
         /// On `GET /v1/library/documents/{id}` only: whether `…/original` answers.
         let original: Bool?
 
@@ -83,6 +84,7 @@ struct Library: Codable, Sendable, Equatable {
             case mediaType = "media_type"
             case pageCount = "page_count"
             case sizeBytes = "size_bytes"
+            case createdAt = "created_at"
         }
 
         var isParsing: Bool { status == "queued" || status == "running" }
