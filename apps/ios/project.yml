@@ -35,6 +35,8 @@ targets:
       properties:
         CFBundleDisplayName: Ema Paper
         CFBundleLocalizations: [en, zh-TW]
+        # The system's sign-in prompt names the app by this, not by the display name.
+        CFBundleName: Ema Paper
         CFBundleURLTypes:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oauth
             CFBundleURLSchemes: [$(EMA_OAUTH_REDIRECT_SCHEME)]
