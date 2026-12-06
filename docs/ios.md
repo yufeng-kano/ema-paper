@@ -135,7 +135,15 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the ETag held stays the one that text is based on.
 - A save sends `If-Match` with the ETag the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.
 
-**Original** is PDFKit for a PDF and a zoomable image view for an image, on the bytes of `…/original`, downloaded to a file.
+**Original** shows the bytes of `…/original`, or of `…/file` for a kept file, downloaded to a file. The view is picked by the file's type, the server's `Content-Type` first:
+
+- A PDF: PDFKit.
+- An image: a zoomable image view.
+- A video and an audio file: the system's player (`AVPlayerViewController`), with its own controls, full screen, AirPlay and Picture in Picture. It is never played by itself. Sound plays with the ring switch off.
+- A text file: its text, monospaced, selectable.
+- Anything else, and a video or audio file the system cannot play: a sheet that says so, with *Quick Look* and *Share* for the downloaded file.
+
+The player plays the downloaded file, so a seek never waits for the network. The file route answers `Range` requests ([media-viewer.md](./media-viewer.md)), and playing while the file is still arriving is not built.
 
 ## The agent view
 

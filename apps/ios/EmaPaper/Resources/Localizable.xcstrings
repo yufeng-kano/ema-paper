@@ -256,6 +256,23 @@
         }
       }
     },
+    "action.quick_look": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quick Look"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快速查看"
+          }
+        }
+      }
+    },
     "action.rename": {
       "extractionState": "manual",
       "localizations": {
@@ -303,6 +320,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存"
+          }
+        }
+      }
+    },
+    "action.share": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享"
           }
         }
       }
@@ -1940,6 +1974,40 @@
         }
       }
     },
+    "original.cannot_play": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file can’t be played"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個檔案無法播放"
+          }
+        }
+      }
+    },
+    "original.cannot_play.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The format isn’t supported here, or the file is damaged."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這裡不支援這種格式，或是檔案已經損壞。"
+          }
+        }
+      }
+    },
     "original.no_preview": {
       "extractionState": "manual",
       "localizations": {
@@ -1953,6 +2021,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個檔案無法在這裡預覽"
+          }
+        }
+      }
+    },
+    "original.no_preview.hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open it with Quick Look, or share it to another app."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以用「快速查看」打開，或分享到其他 app。"
           }
         }
       }

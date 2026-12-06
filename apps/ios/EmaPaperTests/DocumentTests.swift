@@ -419,4 +419,12 @@ extension ReaderPageTests {
         #expect(seen.map(\.0) == ["/v1/library/documents/34/figures/2/10,20,300,400"])
         #expect(seen.first?.1 == "Bearer the-token")
     }
+
+    @Test func originalKindFollowsTheFileType() {
+        let kinds = ["a.pdf": OriginalKind.pdf, "a.png": .image, "a.heic": .image, "a.m4v": .media, "a.mp4": .media,
+                     "a.mov": .media, "a.mp3": .media, "a.m4a": .media, "a.txt": .text, "a.csv": .text, "a.zip": .other, "a": .other]
+        for (name, kind) in kinds {
+            #expect(OriginalKind(file: URL(filePath: "/tmp/\(name)")) == kind, "\(name)")
+        }
+    }
 }
