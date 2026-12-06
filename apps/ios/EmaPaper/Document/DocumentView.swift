@@ -194,11 +194,13 @@ struct SafariView: UIViewControllerRepresentable {
 /// Plain markdown in a `TextEditor`, saved with `If-Match`.
 private struct NotesView: View {
     @Bindable var model: DocumentModel
+    @FocusState private var isEditing: Bool
 
     var body: some View {
         TextEditor(text: $model.notes)
             .font(.body.monospaced())
             .padding(.horizontal, 12)
+            .focused($isEditing)
             // Nothing is typed before the notes are read: a save needs the ETag they came with.
             .disabled(!model.notesAreLoaded)
             .overlay(alignment: .topLeading) {
@@ -227,6 +229,11 @@ private struct NotesView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("action.save") { Task { await model.saveNotes() } }
                         .disabled(!model.notesAreLoaded || !model.notesAreDirty || model.isSavingNotes)
+                }
+                // Puts the keyboard away: it covers the switch between the views.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("action.done") { isEditing = false }
                 }
             }
             .sheet(item: $model.conflict) { conflict in

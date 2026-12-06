@@ -194,6 +194,9 @@ struct FolderView: View {
                 ContentUnavailableView("files.empty", systemImage: "tray", description: Text("files.empty.hint"))
             }
         }
+        // An empty list draws no grouped background of its own.
+        .scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle(library.folder(folderID).map { Text($0.name) } ?? Text("files.title"))
         .refreshable {
             await library.load()
@@ -491,8 +494,9 @@ struct TrashView: View {
                 ContentUnavailableView("trash.empty", systemImage: "trash", description: Text("trash.empty.hint"))
             }
         }
-        // An empty list keeps the grouped background the other lists have.
-        .listStyle(.insetGrouped)
+        // An empty list draws no grouped background of its own.
+        .scrollContentBackground(.hidden)
+        .background(Color(.systemGroupedBackground))
         .navigationTitle("trash.title")
         .task { await library.loadTrash() }
         .refreshable { await library.loadTrash() }

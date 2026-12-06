@@ -93,6 +93,7 @@ What each screen calls:
   - While any document is `queued` or `running`, the library is read again every 2 s, as the web app's Files page does ([web.md](./web.md) § Files).
   - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner, and through shake to undo. The banner says what was done in the app's own words; the answer's `result` sentence is written for an agent, and is shown only when a part of a batch was refused.
   - The Trash is a list of its own with Put Back.
+  - An empty folder and an empty Trash keep the grouped background a filled list has.
   - The toolbar holds New Folder, Upload and the library's Agent.
 - **Upload.** `fileImporter` for PDFs and images, `PhotosPicker`, and VisionKit's document scanner, whose pages become one PDF. The file is filed into the folder that is open.
   - The size cap and the accepted types are `GET /api/me`'s `limits`, never the app's own numbers.
@@ -128,6 +129,7 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 **Notes** are plain markdown in a `TextEditor`.
 
 - Empty notes show a line saying what goes there.
+- A *Done* button above the keyboard puts it away: the keyboard covers the switch between the views.
 - The editor and Save are off until the notes have been read. A first read that failed offers *Try Again*.
 - The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the ETag held stays the one that text is based on.
 - A save sends `If-Match` with the ETag the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.
