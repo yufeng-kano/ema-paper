@@ -324,6 +324,7 @@ These control-plane routes take it in place of the cookie, and answer as they an
 - `GET /api/me`;
 - `GET /api/agents/{name}/models`, the models an agent may run, for the chat models a conversation may move to;
 - `POST /api/attachments` and `DELETE /api/attachments/{id}`;
+- `DELETE /api/account`, so an account can be deleted from inside the app, as the App Store requires of an app that signs accounts in;
 - every route under § Chat: the document's and the library's conversation lists, and `/api/conversations/{id}…`.
 
 Rules:
@@ -369,7 +370,7 @@ Rules:
 
 **`DELETE /api/account`**
 
-- Deletes every row and every file of the user, at once ([auth.md](./auth.md) § Deleting the account) → 204, the session cookie cleared as logout clears it.
+- Deletes every row and every file of the user, at once ([auth.md](./auth.md) § Deleting the account) → 204, the session cookie cleared as logout clears it. The iOS app's token is taken too (§ The app's bearer).
 - **409** `subscription_active` while a subscription still renews: cancel it in the portal first.
 - **409** `checkout_open` while a checkout the user opened can still be paid (younger than `KANO_PAY_CHECKOUT_LIFETIME_SECONDS`).
 - **503** `pay_unavailable` when Pay cannot be reached to say and the user has a subscription or a checkout on record.

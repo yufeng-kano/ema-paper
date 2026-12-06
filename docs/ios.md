@@ -18,7 +18,7 @@ What it leaves to the web app:
 - editing a document's text block by block, revisions and reverts;
 - agent settings, skills, subagents and memories;
 - API keys, billing, checkout and redeem codes;
-- *Delete Immediately*, *Empty Trash* and deleting the account;
+- *Delete Immediately* and *Empty Trash*;
 - uploading a file that is not a PDF or an image, since the data plane files parses only ([api.md](./api.md) § The library on the data plane);
 - the operator console.
 

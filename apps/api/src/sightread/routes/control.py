@@ -324,7 +324,7 @@ async def put_preferences(body: PreferencesPut, user: SessionUser, db: DbSession
 
 @router.delete("/account", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
-    request: Request, user: SessionUser, db: DbSession, settings: AppSettings
+    request: Request, user: AppUser, db: DbSession, settings: AppSettings
 ) -> Response:
     """Delete the signed-in account and everything of it, at once and for good
     (docs/auth.md § Deleting the account): refused while a subscription still renews or

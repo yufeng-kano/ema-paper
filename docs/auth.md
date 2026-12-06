@@ -163,7 +163,7 @@ The connector's library tools hand the agent `curl` commands, as `parse` does, a
 
 ## Deleting the account
 
-A user deletes their own account from the settings dialog's *Account* section ([web.md](./web.md) § Deleting the account): `DELETE /api/account` (session + CSRF). It answers **204** with the session cookie cleared, as logout clears it.
+A user deletes their own account from the settings dialog's *Account* section ([web.md](./web.md) § Deleting the account): `DELETE /api/account` (session + CSRF). The iOS app deletes it from its Account tab with its own access token in place of the session ([api.md](./api.md) § The app's bearer, [ios.md](./ios.md)). It answers **204** with the session cookie cleared, as logout clears it.
 
 Everything of the account is gone at once: its rows, its files, its sessions on every device (their next request answers 401) and its connectors' tokens. There is no grace period and no undo; the confirmation is the dialog's.
 
