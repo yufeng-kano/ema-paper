@@ -94,7 +94,7 @@ private struct ConversationView: View {
                 )
             }
         }
-        .safeAreaInset(edge: .bottom) { composer }
+        .safeAreaInset(edge: .bottom) { Composer(model: model, passage: passage, source: $source) }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !model.models.isEmpty {
@@ -178,8 +178,17 @@ private struct ConversationView: View {
             onOpen(.folder(id))
         }
     }
+}
 
-    private var composer: some View {
+/// The composer: the credits once they run low, the selection, the attachments, the draft,
+/// and Send or Stop. A view of its own, so typing redraws it and not the thread.
+private struct Composer: View {
+    @Bindable var model: AgentModel
+    let passage: String?
+    @Binding var source: FileSource?
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // The credits show once they are under what a message needs.
             if let me = app.me, me.creditsRemaining < me.chatMinCredits {
