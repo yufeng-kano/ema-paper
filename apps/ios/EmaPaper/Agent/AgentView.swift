@@ -49,7 +49,7 @@ struct AgentView: View {
 extension AgentView {
     @ViewBuilder private var conversation: some View {
         if let model {
-            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent)
+            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent, isSheet: isSheet)
         } else {
             ProgressView()
         }
@@ -62,9 +62,20 @@ private struct ConversationView: View {
     let selection: String?
     let onOpen: (FilesRoute) -> Void
     let onSent: () -> Void
+    let isSheet: Bool
     @Environment(AppModel.self) private var app
     @State private var source: FileSource?
     @State private var link: URL?
+
+    /// The model the next turn runs on, by the catalog's name for it where it gives one:
+    /// the conversation's, or the reader's pick. With neither the server chooses, and the
+    /// bar says so rather than guess which.
+    private var modelName: String {
+        guard let id = model.modelID else {
+            return model.models.isEmpty ? "" : String(localized: "agent.model.default")
+        }
+        return model.models.first { $0.id == id }?.name ?? id
+    }
 
     /// The selection as a message may carry it: a document's, and within the server's cap.
     private var passage: String? {
@@ -97,7 +108,9 @@ private struct ConversationView: View {
                 )
             }
         }
-        .safeAreaInset(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
+        .safeAreaBar(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
+        // The sheet's own bar names the model under its title; a column's bar is its host's.
+        .navigationSubtitle(isSheet ? modelName : "")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !model.models.isEmpty {
@@ -233,37 +246,49 @@ private struct Composer: View {
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                Menu("agent.attach", systemImage: "paperclip") {
-                    FileSourceButtons(source: $source)
-                }
-                .labelStyle(.iconOnly)
-                .disabled(app.me == nil)
-                TextField("agent.placeholder", text: $model.draft, axis: .vertical)
-                    .lineLimit(1...6)
-                    .textFieldStyle(.roundedBorder)
-                if model.liveTurnID != nil {
-                    Button("agent.stop", systemImage: "stop.circle.fill") {
-                        Task { await model.stop() }
+            // The system's glass, as the bars above it are: no chrome of the app's own.
+            GlassEffectContainer(spacing: 8) {
+                HStack(alignment: .bottom, spacing: 8) {
+                    Menu("agent.attach", systemImage: "paperclip") {
+                        FileSourceButtons(source: $source)
                     }
                     .labelStyle(.iconOnly)
-                    .font(.title2)
-                } else {
-                    Button("agent.send", systemImage: "arrow.up.circle.fill") {
-                        Task {
-                            if await model.send(selection: passage, locale: Bundle.main.preferredLocalizations.first ?? "en") {
-                                onSent()
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.large)
+                    .disabled(app.me == nil)
+                    TextField("agent.placeholder", text: $model.draft, axis: .vertical)
+                        .lineLimit(1...6)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 11)
+                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
+                    if model.liveTurnID != nil {
+                        Button("agent.stop", systemImage: "stop.fill") {
+                            Task { await model.stop() }
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.circle)
+                        .controlSize(.large)
+                    } else {
+                        Button("agent.send", systemImage: "arrow.up") {
+                            Task {
+                                if await model.send(selection: passage, locale: Bundle.main.preferredLocalizations.first ?? "en") {
+                                    onSent()
+                                }
                             }
                         }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.circle)
+                        .controlSize(.large)
+                        .disabled(!model.canSend)
                     }
-                    .labelStyle(.iconOnly)
-                    .font(.title2)
-                    .disabled(!model.canSend)
                 }
             }
         }
-        .padding(12)
-        .background(.bar)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }
 
@@ -325,10 +350,18 @@ private struct ThreadRow: View {
                 case .done: Image(systemName: "checkmark.circle").foregroundStyle(.secondary)
                 case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
                 }
-                Text(tool.name)
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                // What the tool does, in the reader's language; a tool the app does not
+                // know keeps the name the server gave it.
+                Group {
+                    if Self.knownTools.contains(tool.name) {
+                        // Joined, not interpolated: an interpolation would be read as a format.
+                        Text(LocalizedStringKey("agent.tool." + tool.name)).font(.footnote)
+                    } else {
+                        Text(verbatim: tool.name).font(.footnote.monospaced())
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
                 Spacer()
                 // A library tool's step, taken back with the record it came with.
                 if let step = tool.library {
@@ -356,6 +389,13 @@ private struct ThreadRow: View {
     private var documentID: Int? {
         if case .document(let id) = scope { id } else { nil }
     }
+
+    /// The tools of docs/chat.md § Tools, each with an `agent.tool.<name>` in the catalog.
+    private static let knownTools: Set<String> = [
+        "bash", "str_replace_based_edit_tool", "view_page", "view_figure", "skill", "subagent", "memory",
+        "web_search", "search_papers", "read_url", "download_file", "convert_file", "insert_image",
+        "list_files", "new_folder", "move", "rename", "copy", "trash", "put_back", "new_document",
+    ]
 
     /// The worker's error is written for its log: the thread says what to do instead.
     private func failure(_ error: String) -> LocalizedStringKey {
