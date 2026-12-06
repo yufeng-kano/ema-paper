@@ -59,6 +59,7 @@ The app is a public OAuth client of the API's own authorization server ([auth.md
 
 - **Refreshing.** A request answered **401** refreshes once and is sent again. Refreshes are serialized in one actor, because a refresh token is single use: two at once would spend it twice and sign the reader out.
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
+- A registration the server refuses (a deployment whose `OAUTH_APP_REDIRECT_URI` is not the app's) shows the app's own sentence, not the server's.
 - A token or a refresh answered `invalid_client` forgets the `client_id` too, so the next sign-in registers again.
 - **Signing out** waits for a refresh that is out, revokes the grant at `POST /oauth/revoke` with the newest refresh token, and deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
 - No token is logged, shown, or put in a URL.

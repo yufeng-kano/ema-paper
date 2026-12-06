@@ -109,6 +109,21 @@ import Testing
         #expect(paths.withLock { $0 } == ["/oauth/register"])
     }
 
+    /// A deployment that does not take the app's redirect URI: the reader is told so in the
+    /// app's own words, and the sign-in sheet never opens.
+    @Test @MainActor func aRefusedRegistrationSaysTheServerDoesNotTakeTheApp() async {
+        let (session, config) = StubURLProtocol.session { _, _ in
+            .json(#"{"error": "invalid_redirect_uri", "error_description": "redirect_uri must use https: emapaper-test://oauth/callback"}"#, status: 400)
+        }
+        let model = AppModel(config: config, session: session, secrets: MemorySecrets(), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await model.signIn { _ in
+            Issue.record("the sign-in sheet opened")
+            return URL(string: "emapaper-test://oauth/callback")!
+        }
+        #expect(!model.isSignedIn)
+        #expect(model.error == String(localized: "error.signin_unavailable"))
+    }
+
     @Test @MainActor func signingOutRevokesAndDeletesTheTokensButKeepsTheClient() async {
         let revoked = Locked<[String: String]>([:])
         let (session, config) = StubURLProtocol.session { request, body in

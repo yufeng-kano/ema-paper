@@ -931,6 +931,22 @@
         }
       }
     },
+    "error.signin_unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server does not accept sign-in from the app yet."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這台伺服器還不接受這個 app 登入。"
+          }
+        }
+      }
+    },
     "error.storage_full": {
       "extractionState": "manual",
       "localizations": {

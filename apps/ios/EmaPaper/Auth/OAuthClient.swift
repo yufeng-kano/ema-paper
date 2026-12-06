@@ -44,8 +44,14 @@ struct OAuthClient: Sendable {
         request.httpBody = try JSONEncoder().encode(
             Registration(client_name: "Ema Paper iOS", redirect_uris: [config.redirectURI])
         )
-        let registered: Registered = try await answer(to: request)
-        return registered.client_id
+        do {
+            let registered: Registered = try await answer(to: request)
+            return registered.client_id
+        } catch let error as OAuthError where error.error.hasPrefix("invalid_") {
+            // The deployment does not take this app's redirect URI: the server's text
+            // about it is for whoever runs the server, not for the reader.
+            throw OAuthError(error: error.error, description: String(localized: "error.signin_unavailable"))
+        }
     }
 
     func authorizeURL(clientID: String, pkce: PKCE) -> URL {
