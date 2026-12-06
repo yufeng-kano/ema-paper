@@ -17,7 +17,10 @@ async def test_healthz_needs_no_database(client: AsyncClient) -> None:
     assert response.json() == {"ok": True}
 
 
-async def test_dev_login_round_trip(client: AsyncClient) -> None:
+async def test_dev_login_round_trip(make_client) -> None:
+    # An https origin: the cookie keeps `Secure` everywhere but the dev login on plain http
+    # (docs/auth.md § 1).
+    client = make_client(app_url="https://localhost:8000")
     login = await client.post("/api/auth/dev-login", headers=CSRF_HEADERS)
     assert login.status_code == 200
     assert login.json()["user"]["email"] == "dev@localhost"
@@ -28,6 +31,9 @@ async def test_dev_login_round_trip(client: AsyncClient) -> None:
     assert "HttpOnly" in set_cookie
     assert "Secure" in set_cookie
     assert "SameSite=lax" in set_cookie
+
+    plain = await make_client().post("/api/auth/dev-login", headers=CSRF_HEADERS)
+    assert "Secure" not in plain.headers["set-cookie"]
 
     me = await client.get("/api/me")
     assert me.status_code == 200

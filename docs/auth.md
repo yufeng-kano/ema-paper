@@ -7,6 +7,7 @@ Six credential kinds, strictly separated. No password login anywhere.
 - `GET /api/auth/login` → Google (Authorization Code + PKCE). The callback creates or updates the `users` row and creates a server-side session row.
   - The `users` row is keyed by Google `sub`; email, name and avatar `picture` URL are refreshed on each sign-in.
   - The cookie is `HttpOnly; Secure; SameSite=Lax`. Its value is a random token stored **hashed** in `sessions`.
+  - `Secure` is dropped in one case only: the dev login exists (below) and `APP_URL` is plain `http://`. The transient signed cookie follows the same rule. A desktop browser keeps a `Secure` cookie from `http://localhost`, but the iOS sign-in sheet (WebKit) drops it, and the app could not be tried against a local stack ([ios.md](./ios.md) § Signing in). No production deployment can meet the condition: the dev login does not exist there.
 - **The locale rides along.** `?locale=` is parked in the transient signed cookie, and the callback returns the visitor to `WEB_URL/<locale>` — `/en` or `/zh-TW`, every locale having a prefix ([web.md](./web.md) § Search engines, *The locale in the URL*).
   - The web app's locale otherwise lives in its URL; Google is the one leg that drops it.
   - The locale is honoured only when it is one of the web app's locales, `en` or `zh-TW` (`WEB_LOCALES` in `apps/api/src/sightread/config.py`, mirroring `PAGE_LOCALES` in `apps/web/shared/seo.ts`). That is an allowlist, not a path fragment, so a crafted `?locale=` cannot become an open redirect.
@@ -18,6 +19,7 @@ Six credential kinds, strictly separated. No password login anywhere.
 - **Local dev only:** `AUTH_DEV_MODE=true` **and** `APP_ENV=local` enables a `POST /api/auth/dev-login` that signs in as `dev@localhost` (returns `{user: {id, email}}`).
   - The route must hard-refuse to exist when `APP_ENV != local`.
   - It is CSRF-guarded like every mutation, which lets the web app probe for it without creating a session: no header → 403; absent → 404.
+  - `POST /api/auth/dev-login/form` is the same sign-in for a page that cannot send a header: the button `/oauth/authorize` shows in place of Google (§ 4, *Without Google*). It exists under the same two conditions. Its form carries a one-time token kept in the transient signed cookie, as the consent form does, and it answers **303** to the parked `/oauth/authorize` request and nowhere else.
 - **Owners join at sign-in** ([admin.md](./admin.md) § Groups). When the callback's ID token says `email_verified: true` and the address — trimmed, in any letter case — is one of `OWNER_EMAILS`, the account joins the operator console's built-in owner group, with its audit row.
   - The join happens in the transaction that creates the session: one commit for the user, the session and the membership.
   - A join already made changes nothing, and two sign-ins at once never fail.
@@ -111,7 +113,7 @@ Implementation notes:
 - **Consent CSRF**: the consent form carries a one-time token stored in the short-lived signed cookie; a cross-site form post cannot produce it.
   - That same cookie parks the authorize request while the user signs in with Google.
   - Only a path under `/oauth/authorize` is resumed.
-- **Without Google**: with no Google client configured, `/oauth/authorize` answers 401 with a page instead of redirecting to a Google client that does not exist. Where the dev login exists (`AUTH_DEV_MODE=true` and `APP_ENV=local`), the page tells the operator to sign in through the web app's dev login first; anywhere else it says sign-in is unavailable.
+- **Without Google**: with no Google client configured, `/oauth/authorize` answers 401 with a page instead of redirecting to a Google client that does not exist. Where the dev login exists (`AUTH_DEV_MODE=true` and `APP_ENV=local`), the page holds a *Continue as dev@localhost* button (§ 1) that signs in and returns to the request, so a connector or the iOS app can be tried with no web app in between; anywhere else it says sign-in is unavailable.
 - **`resource` (RFC 8707)** is accepted and ignored: this AS protects exactly one resource, `APP_URL + /mcp`.
 
 ## 5. Upload tickets — single-use, job-scoped (the MCP `parse` tool)
