@@ -1,0 +1,87 @@
+/* The reader page (docs/ios.md § The document view). Text size follows Dynamic Type through
+   the system's body font, and the colours follow the system's appearance. */
+:root {
+  color-scheme: light dark;
+  --secondary: color-mix(in srgb, CanvasText 60%, transparent);
+  --rule: color-mix(in srgb, CanvasText 16%, transparent);
+  --sunken: color-mix(in srgb, CanvasText 6%, transparent);
+}
+
+html {
+  font: -apple-system-body;
+  -webkit-text-size-adjust: none;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  color: CanvasText;
+  line-height: 1.55;
+  overflow-wrap: break-word;
+}
+
+body.document #content {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem 1.125rem 4rem;
+}
+
+#content > :first-child { margin-top: 0; }
+#content > :last-child { margin-bottom: 0; }
+
+h1, h2, h3, h4, h5, h6 { line-height: 1.25; margin: 1.6em 0 0.5em; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.12rem; }
+h4, h5, h6 { font-size: 1rem; }
+p, ul, ol, blockquote, pre, .table { margin: 0 0 0.9em; }
+ul, ol { padding-left: 1.4em; }
+a { color: LinkText; }
+
+blockquote {
+  padding-left: 0.9em;
+  border-left: 3px solid var(--rule);
+  color: var(--secondary);
+}
+
+code, pre {
+  font-family: ui-monospace, Menlo, monospace;
+  font-size: 0.9em;
+}
+code { background: var(--sunken); border-radius: 4px; padding: 0.1em 0.3em; }
+pre { background: var(--sunken); border-radius: 8px; padding: 0.75em; overflow-x: auto; }
+pre code { background: none; padding: 0; }
+
+.table { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 0.92em; }
+th, td { border: 1px solid var(--rule); padding: 0.35em 0.6em; text-align: left; vertical-align: top; }
+th { background: var(--sunken); }
+
+img { display: block; max-width: 100%; height: auto; margin: 0.4em auto; border-radius: 6px; }
+/* A picture that did not load (a crop the parse does not hold) shows as its placeholder. */
+img.missing {
+  min-height: 3rem;
+  padding: 1rem;
+  box-sizing: border-box;
+  border: 1px dashed var(--rule);
+  color: var(--secondary);
+  font-size: 0.85em;
+  text-align: center;
+}
+
+hr { border: 0; border-top: 1px solid var(--rule); margin: 1.5em 0; }
+
+.page-marker {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  margin: 1.8em 0 1em;
+  color: var(--secondary);
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.page-marker::before, .page-marker::after { content: ""; flex: 1; border-top: 1px solid var(--rule); }
+
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: 0.2em 0; }

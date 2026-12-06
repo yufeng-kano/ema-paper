@@ -1,10 +1,198 @@
+import SafariServices
 import SwiftUI
 
+/// A document: a switch between *Document*, *Notes* and *Original*, and the Agent as a sheet
+/// on an iPhone and an inspector column on an iPad (docs/ios.md § Screens).
 struct DocumentView: View {
     let library: LibraryModel
     let documentID: Int
+    @Environment(AppModel.self) private var app
+
+    @State private var model: DocumentModel?
 
     var body: some View {
-        EmptyView()
+        Group {
+            if let model {
+                OpenDocumentView(model: model, library: library)
+            } else if library.library?.documents.contains(where: { $0.id == documentID }) == false {
+                ContentUnavailableView("document.gone", systemImage: "doc.questionmark")
+            } else {
+                ProgressView()
+            }
+        }
+        // Made once, when the row is known: the library's poll re-evaluates this view.
+        .task(id: library.library == nil) {
+            if model == nil, let document = library.library?.documents.first(where: { $0.id == documentID }) {
+                model = DocumentModel(document: document, api: app.api, caches: app.caches, userID: library.userID)
+            }
+        }
+    }
+}
+
+enum DocumentPane: String, CaseIterable, Identifiable {
+    case document, notes, original
+    var id: Self { self }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .document: "document.pane.document"
+        case .notes: "document.pane.notes"
+        case .original: "document.pane.original"
+        }
+    }
+}
+
+private struct OpenDocumentView: View {
+    let model: DocumentModel
+    let library: LibraryModel
+    @Environment(AppModel.self) private var app
+    /// The view last shown, kept across documents and launches; empty before the first.
+    @AppStorage("document.pane") private var lastPane = ""
+    @State private var pane: DocumentPane?
+    @State private var showsAgent = false
+    @State private var link: LinkTarget?
+
+    struct LinkTarget: Identifiable {
+        let url: URL
+        var id: URL { url }
+    }
+
+    /// The panes this document has: text and notes for a parse that succeeded and a
+    /// markdown document, the original where the server keeps one, the bytes for a file.
+    private var panes: [DocumentPane] {
+        var panes: [DocumentPane] = model.document.hasText ? [.document, .notes] : []
+        if model.document.kind == "file" || model.document.original ?? (model.document.kind != "markdown") {
+            panes.append(.original)
+        }
+        return panes
+    }
+
+    /// The pane shown: the one picked, else the one last shown, else `default_view` of
+    /// `GET /api/me` the first time (docs/ios.md § Screens, *Document*).
+    private var current: DocumentPane? {
+        let preferred = pane ?? DocumentPane(rawValue: lastPane) ?? (app.me?.defaultView == "original" ? .original : .document)
+        return panes.contains(preferred) ? preferred : panes.first
+    }
+
+    var body: some View {
+        Group {
+            switch current {
+            case .document:
+                if let markdown = model.markdown {
+                    ReaderView(
+                        markdown: markdown, mode: .document,
+                        onSelection: { model.selection = $0.isEmpty ? nil : $0 },
+                        onLink: { url in
+                            // Web links only: no other scheme is Safari's to open.
+                            if url.scheme == "https" || url.scheme == "http" {
+                                link = LinkTarget(url: url)
+                            }
+                        }
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+                } else {
+                    ProgressView()
+                }
+            case .notes:
+                NotesView(model: model)
+            case .original:
+                OriginalView(model: model)
+            case nil:
+                // A parse that has no text yet, or failed.
+                switch model.document.status {
+                case "failed": ContentUnavailableView("document.failed", systemImage: "exclamationmark.triangle", description: Text("document.failed.hint"))
+                default: ContentUnavailableView("document.converting", systemImage: "hourglass", description: Text("document.converting.hint"))
+                }
+            }
+        }
+        .navigationTitle(model.document.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if panes.count > 1 {
+                ToolbarItem(placement: .principal) {
+                    Picker("document.pane", selection: Binding(get: { current ?? .document }, set: { pane = $0; lastPane = $0.rawValue })) {
+                        ForEach(panes) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                }
+            }
+            if model.document.hasText {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("agent.title", systemImage: "sparkles") { showsAgent.toggle() }
+                }
+            }
+        }
+        .inspector(isPresented: $showsAgent) {
+            AgentView(
+                scope: .document(id: model.documentID),
+                selection: model.selection,
+                onEdit: { Task { await model.load() } },
+                onClose: { showsAgent = false }
+            )
+            .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+        }
+        .sheet(item: $link) { target in
+            SafariView(url: target.url).ignoresSafeArea()
+        }
+        .alert("error.title", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+            Button("action.ok", role: .cancel) {}
+        } message: {
+            Text(model.error ?? "")
+        }
+        .task { await model.load() }
+        // The row's state as the library's poll reads it: a parse that finishes opens.
+        .onChange(of: library.library?.documents.first { $0.id == model.documentID }?.status) {
+            Task { await model.load() }
+        }
+    }
+}
+
+/// A link opens here, never in the document's view.
+struct SafariView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
+/// Plain markdown in a `TextEditor`, saved with `If-Match`.
+private struct NotesView: View {
+    @Bindable var model: DocumentModel
+
+    var body: some View {
+        TextEditor(text: $model.notes)
+            .font(.body.monospaced())
+            .padding(.horizontal, 12)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("action.save") { Task { await model.saveNotes() } }
+                        .disabled(!model.notesAreDirty || model.isSavingNotes)
+                }
+            }
+            .sheet(item: $model.conflict) { conflict in
+                NavigationStack {
+                    List {
+                        Section("notes.conflict.theirs") {
+                            Text(conflict.theirs).font(.callout.monospaced())
+                            Button("notes.conflict.use_theirs") {
+                                Task { await model.resolve(conflict, keepingMine: false) }
+                            }
+                        }
+                        Section("notes.conflict.mine") {
+                            Text(conflict.mine).font(.callout.monospaced())
+                            Button("notes.conflict.keep_mine") {
+                                Task { await model.resolve(conflict, keepingMine: true) }
+                            }
+                        }
+                    }
+                    .navigationTitle("notes.conflict.title")
+                    .navigationBarTitleDisplayMode(.inline)
+                }
+                .interactiveDismissDisabled()
+            }
     }
 }

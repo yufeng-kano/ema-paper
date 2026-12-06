@@ -1,0 +1,151 @@
+import Foundation
+import Observation
+import UniformTypeIdentifiers
+
+/// One open document: its text, its notes and its original (docs/ios.md § Screens,
+/// *Document*).
+@MainActor
+@Observable
+final class DocumentModel {
+    /// A notes save the server refused because the notes changed since they were read: both
+    /// copies, for the reader to choose. Nothing was overwritten.
+    struct NotesConflict: Identifiable {
+        let id = UUID()
+        let mine: String
+        let theirs: String
+        let theirETag: String
+    }
+
+    let documentID: Int
+    private let api: APIClient
+    private let caches: AccountCaches
+    private let userID: Int?
+
+    /// The row as `GET /v1/library/documents/{id}` gives it, with `original`.
+    private(set) var document: Library.Document
+    /// `doc.md`, already pointing its pictures at the app's scheme; nil until read.
+    private(set) var markdown: String?
+    private(set) var originalFile: URL?
+    private(set) var isLoadingOriginal = false
+    var notes = ""
+    /// The notes as last read or saved, and the ETag they came with.
+    private(set) var savedNotes = ""
+    private var notesETag: String?
+    private(set) var isSavingNotes = false
+    var conflict: NotesConflict?
+    /// The passage selected in the document view, which a message to the agent carries.
+    var selection: String?
+    var error: String?
+
+    init(document: Library.Document, api: APIClient, caches: AccountCaches, userID: Int?) {
+        self.document = document
+        documentID = document.id
+        self.api = api
+        self.caches = caches
+        self.userID = userID
+        // The text as last read, shown while the fresh copy loads.
+        if let userID, let cached = caches.read(Self.cacheName(document.id), userID: userID) {
+            markdown = ReaderURL.rewrite(String(decoding: cached, as: UTF8.self), documentID: document.id)
+        }
+    }
+
+    private static func cacheName(_ id: Int) -> String { "doc-\(id).md" }
+
+    var notesAreDirty: Bool { notes != savedNotes }
+    private var base: String { "/v1/library/documents/\(documentID)" }
+
+    func load() async {
+        do {
+            document = try await api.get(base)
+            guard document.hasText else {
+                return
+            }
+            let (text, _) = try await api.data(for: api.request("GET", "\(base)/doc.md"))
+            markdown = ReaderURL.rewrite(String(decoding: text, as: UTF8.self), documentID: documentID)
+            if let userID {
+                caches.write(text, Self.cacheName(documentID), userID: userID)
+            }
+            // Notes the reader is editing are not replaced under them.
+            if !notesAreDirty {
+                try await readNotes()
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func readNotes() async throws {
+        let (data, response) = try await api.data(for: api.request("GET", "\(base)/notes.md"))
+        notes = String(decoding: data, as: UTF8.self)
+        savedNotes = notes
+        notesETag = response.value(forHTTPHeaderField: "ETag")
+    }
+
+    /// Saves the notes with `If-Match`, the ETag they were read with. A 409
+    /// `revision_conflict` reads them again and offers both copies.
+    func saveNotes() async {
+        guard let notesETag, !isSavingNotes else {
+            return
+        }
+        isSavingNotes = true
+        defer { isSavingNotes = false }
+        let sending = notes
+        var request = api.request("PUT", "\(base)/notes.md")
+        request.setValue(notesETag, forHTTPHeaderField: "If-Match")
+        request.setValue("text/markdown; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(sending.utf8)
+        do {
+            let (_, response) = try await api.data(for: request)
+            self.notesETag = response.value(forHTTPHeaderField: "ETag")
+            savedNotes = sending
+        } catch let refusal as APIError where refusal.status == 409 && refusal.type == "revision_conflict" {
+            do {
+                let (data, response) = try await api.data(for: api.request("GET", "\(base)/notes.md"))
+                conflict = NotesConflict(
+                    mine: sending,
+                    theirs: String(decoding: data, as: UTF8.self),
+                    theirETag: response.value(forHTTPHeaderField: "ETag") ?? ""
+                )
+            } catch {
+                self.error = error.localizedDescription
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// The reader's choice between the two copies: theirs replaces the editor's text, mine
+    /// is saved again over the copy the reader has now seen.
+    func resolve(_ conflict: NotesConflict, keepingMine: Bool) async {
+        self.conflict = nil
+        notesETag = conflict.theirETag
+        savedNotes = conflict.theirs
+        if keepingMine {
+            notes = conflict.mine
+            await saveNotes()
+        } else {
+            notes = conflict.theirs
+        }
+    }
+
+    /// Downloads the original to a file: `…/original` for a parse, `…/file` for a kept file.
+    func loadOriginal() async {
+        guard originalFile == nil, !isLoadingOriginal else {
+            return
+        }
+        isLoadingOriginal = true
+        defer { isLoadingOriginal = false }
+        do {
+            let (file, response) = try await api.download(document.kind == "file" ? "\(base)/file" : "\(base)/original")
+            // The viewer picks by the extension, which the server's media type names.
+            let mediaType = response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init) ?? ""
+            let fileExtension = UTType(mimeType: mediaType)?.preferredFilenameExtension ?? (document.name as NSString).pathExtension
+            let kept = caches.originalFile(documentID: documentID, fileExtension: fileExtension)
+            try? FileManager.default.removeItem(at: kept)
+            try FileManager.default.moveItem(at: file, to: kept)
+            originalFile = kept
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}

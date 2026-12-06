@@ -8,6 +8,7 @@ enum AgentScope: Hashable {
 struct AgentView: View {
     let scope: AgentScope
     let selection: String?
+    var onEdit: () -> Void = {}
     let onClose: () -> Void
 
     var body: some View {
