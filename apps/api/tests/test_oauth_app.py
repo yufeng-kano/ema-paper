@@ -82,6 +82,9 @@ async def test_the_app_consent_page_names_the_agent(make_client) -> None:
         ).text
     assert "talk to the agent" in pages[APP_REDIRECT_URI]
     assert "talk to the agent" not in pages["https://claude.ai/api/mcp/auth_callback"]
+    # Only the app may delete the account, and only its page says so.
+    assert "delete your account" in pages[APP_REDIRECT_URI]
+    assert "delete your account" not in pages["https://claude.ai/api/mcp/auth_callback"]
 
 
 async def test_the_app_token_opens_its_control_plane_routes_and_no_others(make_client) -> None:

@@ -101,7 +101,7 @@ Implementation notes:
   - `chat` is the reader's own account as the app shows it: `GET /api/me`, the chat models, and the conversations with their attachments ([api.md](./api.md) § The app's bearer). It reaches no API key, no agent setting, no billing route and no console.
   - `chat` is checked: those routes take an access token only when its grant holds it. A connector's token and an API key are answered **401** there.
   - A connector cannot ask for `chat`: the scope follows the redirect URI, never the request's `scope`.
-  - The app's consent page says: *It will be able to do what you do in Ema Paper: submit documents, read and organize your Files, save text and notes, and talk to the agent about them. It cannot delete anything for good, or reach your API keys, settings or billing.*
+  - The app's consent page says: *It will be able to do what you do in Ema Paper: submit documents, read and organize your Files, save text and notes, and talk to the agent about them. It can delete your account when you ask it to. It cannot delete a file for good, or reach your API keys, settings or billing.*
   - **What the scheme does not prove.** Another app on the phone can claim the same URI scheme, and registration is open. PKCE keeps a code another app intercepts useless, since only the app that started the flow holds the verifier. An app that runs the whole flow itself still needs the reader to sign in with Google and approve the consent page, which names the client and what it reaches.
 - **Error shapes.** `/oauth/register` and `/oauth/token` answer in RFC form (`{"error": "...", "error_description": "..."}`), because OAuth clients parse that.
   - The app's own error envelope stays on `/v1` and `/api`.
