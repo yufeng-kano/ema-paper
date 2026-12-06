@@ -204,7 +204,9 @@ final class AgentModel {
 
     func receive(_ event: SSEEvent) {
         if let id = event.id.flatMap(Int.init) {
-            lastEventID = max(lastEventID, id)
+            // An event already held is not applied twice, whatever a reconnect replays.
+            guard id > lastEventID else { return }
+            lastEventID = id
         }
         guard let data = try? JSONDecoder().decode(JSONValue.self, from: Data(event.data.utf8)),
               let turnID = data["turn_id"]?.string else { return }

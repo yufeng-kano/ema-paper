@@ -137,6 +137,47 @@ import UIKit
         #expect(library.error == nil)
     }
 
+    /// The Agent as the document and the folder present it: a sheet at an iPhone's size and
+    /// a column at an iPad's. The host stands in for them, since a test cannot press their
+    /// bar button.
+    @Test @MainActor func agentPresentation() async throws {
+        struct Host: View {
+            @State var shows = true
+            var body: some View {
+                NavigationSplitView {
+                    Text(verbatim: "side")
+                } detail: {
+                    List { Text(verbatim: "host") }
+                        .navigationTitle(Text(verbatim: "Host"))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { Button("agent.title", systemImage: "sparkles") { shows.toggle() } }
+                        .modifier(AgentPresentation(isPresented: $shows) { isSheet in
+                            AgentView(scope: .document(id: 34), selection: nil, onClose: { shows = false }, isSheet: isSheet)
+                        })
+                }
+            }
+        }
+        let app = Self.app()
+        await app.loadMe()
+        for (name, size) in [("agent-presented", CGSize(width: 393, height: 852)), ("agent-presented-ipad", CGSize(width: 1024, height: 768))] {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: size)
+            let host = UIHostingController(rootView: Host().environment(app).environment(\.scenePhase, .active))
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .seconds(2))
+            guard let folder = ProcessInfo.processInfo.environment["EMA_SNAPSHOT_DIR"] else { continue }
+            // A sheet is another view controller's view, drawn over the host's.
+            let shown: UIView = host.presentedViewController?.view ?? window
+            let image = UIGraphicsImageRenderer(bounds: shown.bounds).image { _ in
+                shown.drawHierarchy(in: shown.bounds, afterScreenUpdates: true)
+            }
+            try #require(image.pngData()).write(to: URL(filePath: folder).appending(path: "\(name).png"))
+        }
+    }
+
     @Test @MainActor func agent() async throws {
         let app = Self.app()
         await app.loadMe()

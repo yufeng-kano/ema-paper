@@ -12,24 +12,27 @@ struct AgentView: View {
     /// A link of the agent's to a folder or a document of the library.
     var onOpen: (FilesRoute) -> Void = { _ in }
     let onClose: () -> Void
+    var isSheet = true
     @Environment(AppModel.self) private var app
     @State private var model: AgentModel?
 
     var body: some View {
-        NavigationStack {
-            Group {
-                if let model {
-                    ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen)
-                } else {
-                    ProgressView()
+        Group {
+            if isSheet {
+                NavigationStack {
+                    conversation
+                        .navigationTitle("agent.title")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("action.close", systemImage: "xmark", action: onClose)
+                            }
+                        }
                 }
-            }
-            .navigationTitle("agent.title")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("action.close", systemImage: "xmark", action: onClose)
-                }
+            } else {
+                // A column has no bar of its own: its controls join its host's, which
+                // keeps its title and closes the column with the button that opened it.
+                conversation
             }
         }
         .task(id: scope) {
@@ -37,6 +40,16 @@ struct AgentView: View {
             made.onChange = onChange
             model = made
             await made.load()
+        }
+    }
+}
+
+extension AgentView {
+    @ViewBuilder private var conversation: some View {
+        if let model {
+            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen)
+        } else {
+            ProgressView()
         }
     }
 }
@@ -362,6 +375,30 @@ private struct AttachedImage: View {
         }
         .task {
             image = await model.attachedImage(messageID: messageID, index: index).flatMap(UIImage.init(data:))
+        }
+    }
+}
+
+/// Where the Agent shows beside a view: a sheet at a compact width, a column at a regular
+/// one (docs/ios.md § Screens). It is built only while it shows.
+///
+/// The column is laid out here rather than by `inspector`: inside a split view's detail
+/// an inspector leaves the detail's bar empty.
+struct AgentPresentation<Agent: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    @ViewBuilder let agent: (_ isSheet: Bool) -> Agent
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    func body(content: Content) -> some View {
+        HStack(spacing: 0) {
+            content
+            if isPresented, sizeClass != .compact {
+                Divider()
+                agent(false).frame(width: 400)
+            }
+        }
+        .sheet(isPresented: Binding(get: { isPresented && sizeClass == .compact }, set: { isPresented = $0 })) {
+            agent(true)
         }
     }
 }

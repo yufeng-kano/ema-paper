@@ -92,7 +92,9 @@ What each screen calls:
   - The toolbar holds New Folder, Upload and the library's Agent.
 - **Upload.** `fileImporter` for PDFs and images, `PhotosPicker`, and VisionKit's document scanner, whose pages become one PDF. The file is filed into the folder that is open.
   - The size cap and the accepted types are `GET /api/me`'s `limits`, never the app's own numbers.
-- **Document.** A switch between *Document*, *Notes* and *Original*, and the Agent as a sheet on an iPhone and an inspector column on an iPad.
+- **Document.** A switch between *Document*, *Notes* and *Original*, and the Agent as a sheet on an iPhone and a column beside the document on an iPad.
+  - The Agent is built only while it shows. In the column its controls join the host's bar, which keeps its own title, and the button that opened it closes it.
+  - The column is the app's own layout, not `inspector`: inside the split view's detail an inspector leaves the detail's bar empty.
   - It opens on `default_view` of `GET /api/me` the first time, and on the view last shown after that.
 - **Agent.** The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model menu and the thread list.
   - A document's conversations and the library's are the same view over the two lists.
@@ -120,7 +122,7 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 
 ## The agent view
 
-- A turn's events are the conversation's SSE stream ([chat.md](./chat.md) § The event stream), read from the last event id the view holds. A dropped stream reconnects with `after=` that id, backing off to 30 s.
+- A turn's events are the conversation's SSE stream ([chat.md](./chat.md) § The event stream), read from the last event id the view holds. A dropped stream reconnects with `after=` that id, backing off to 30 s. An event whose id is not above the one held is ignored, so a replay is never drawn twice.
 - The stream is open only while the view shows and a turn is unfinished; otherwise the conversation is read once.
 - A message goes with the document view's selection when the reader has one, as the web's does ([chat.md](./chat.md) § What a user message carries), and with `locale` set from the app's language.
   - The selection is the selected text as the page gives it, not its markdown. One longer than `selection_max_chars` is not sent.

@@ -177,7 +177,7 @@ struct FolderView: View {
         .refreshable { await library.load() }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("agent.title", systemImage: "sparkles") { showsAgent = true }
+                Button("agent.title", systemImage: "sparkles") { showsAgent.toggle() }
                 Menu("files.add", systemImage: "plus") {
                     Button("files.new_folder", systemImage: "folder.badge.plus") { newFolderName = "" }
                     Section("files.upload") {
@@ -234,19 +234,15 @@ struct FolderView: View {
                 run(item.tool, ["paths": .array([.string(item.path)]), "to": .string(destination)])
             }
         }
-        .inspector(isPresented: $showsAgent) {
-            // Built only while it shows: a hidden inspector still puts its toolbar in this
-            // view's bar and reads the conversations.
-            if showsAgent {
-                AgentView(
-                    scope: .library(folderID: folderID), selection: nil,
-                    onChange: { Task { await library.load() } },
-                    onOpen: { showsAgent = false; open($0) },
-                    onClose: { showsAgent = false }
-                )
-                .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
-            }
-        }
+        .modifier(AgentPresentation(isPresented: $showsAgent) { isSheet in
+            AgentView(
+                scope: .library(folderID: folderID), selection: nil,
+                onChange: { Task { await library.load() } },
+                onOpen: { showsAgent = false; open($0) },
+                onClose: { showsAgent = false },
+                isSheet: isSheet
+            )
+        })
     }
 
     /// The types the server parses, as the system names them: `limits` without markdown.

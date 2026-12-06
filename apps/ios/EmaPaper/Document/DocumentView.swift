@@ -2,7 +2,7 @@ import SafariServices
 import SwiftUI
 
 /// A document: a switch between *Document*, *Notes* and *Original*, and the Agent as a sheet
-/// on an iPhone and an inspector column on an iPad (docs/ios.md § Screens).
+/// on an iPhone and a column on an iPad (docs/ios.md § Screens).
 struct DocumentView: View {
     let library: LibraryModel
     let documentID: Int
@@ -123,18 +123,15 @@ private struct OpenDocumentView: View {
                 }
             }
         }
-        .inspector(isPresented: $showsAgent) {
-            // Built only while it shows, as the library's is (FolderView).
-            if showsAgent {
-                AgentView(
-                    scope: .document(id: model.documentID),
-                    selection: model.selection,
-                    onChange: { Task { await model.load() } },
-                    onClose: { showsAgent = false }
-                )
-                .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
-            }
-        }
+        .modifier(AgentPresentation(isPresented: $showsAgent) { isSheet in
+            AgentView(
+                scope: .document(id: model.documentID),
+                selection: model.selection,
+                onChange: { Task { await model.load() } },
+                onClose: { showsAgent = false },
+                isSheet: isSheet
+            )
+        })
         .sheet(item: $link) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
