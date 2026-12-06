@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Every request the app makes to the API (docs/ios.md § The API client).
 actor APIClient {
@@ -71,20 +72,36 @@ actor APIClient {
         return (data, response)
     }
 
-    /// The answer's bytes as they arrive, whatever its status, for a caller that reads a
-    /// large body in pieces.
-    func bytes(for request: URLRequest) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
-        try await authorized(request) { [session] in try await session.bytes(for: $0) }
+    /// The answer's body in the pieces the session receives it in, whatever its status, for
+    /// a caller that reads a large body without holding it or walking it byte by byte.
+    /// Dropping the stream, or cancelling the task that reads it, cancels the request.
+    func chunks(for request: URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, HTTPURLResponse) {
+        try await authorized(request) { [session] request in
+            let (chunks, feed) = AsyncThrowingStream.makeStream(of: Data.self, throwing: Error.self)
+            let task = session.dataTask(with: request)
+            let delegate = ChunkDelegate(feed: feed)
+            task.delegate = delegate
+            feed.onTermination = { _ in task.cancel() }
+            let response = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { answered in
+                    delegate.answered.withLock { $0 = answered }
+                    task.resume()
+                }
+            } onCancel: {
+                task.cancel()
+            }
+            return (chunks, response)
+        }
     }
 
     /// The answer's body as a file in the temporary directory, which the caller moves or
     /// deletes. `progress` hears the part written so far, when the answer says its length.
     func download(_ path: String, progress: @Sendable (Double) -> Void = { _ in }) async throws -> (URL, HTTPURLResponse) {
-        let (bytes, response) = try await bytes(for: request("GET", path))
+        let (chunks, response) = try await chunks(for: request("GET", path))
         guard (200..<300).contains(response.statusCode) else {
             var body = Data()
-            for try await byte in bytes {
-                body.append(byte)
+            for try await chunk in chunks {
+                body.append(chunk)
             }
             throw APIError(status: response.statusCode, body: body)
         }
@@ -93,20 +110,16 @@ actor APIClient {
         do {
             let handle = try FileHandle(forWritingTo: kept)
             defer { try? handle.close() }
-            var buffer = Data()
             var written: Int64 = 0
-            for try await byte in bytes {
-                buffer.append(byte)
-                if buffer.count >= 1 << 16 {
-                    try handle.write(contentsOf: buffer)
-                    written += Int64(buffer.count)
-                    buffer.removeAll(keepingCapacity: true)
-                    if response.expectedContentLength > 0 {
-                        progress(Double(written) / Double(response.expectedContentLength))
-                    }
+            for try await chunk in chunks {
+                try handle.write(contentsOf: chunk)
+                written += Int64(chunk.count)
+                if response.expectedContentLength > 0 {
+                    progress(Double(written) / Double(response.expectedContentLength))
                 }
             }
-            try handle.write(contentsOf: buffer)
+            // A cancelled read ends the stream without an error.
+            try Task.checkCancellation()
         } catch {
             try? FileManager.default.removeItem(at: kept)
             throw error
@@ -175,5 +188,30 @@ actor APIClient {
             throw URLError(.badServerResponse)
         }
         return (body, response)
+    }
+}
+
+/// Hands one data task's answer and then its body, piece by piece, to `APIClient.chunks`.
+private final class ChunkDelegate: NSObject, URLSessionDataDelegate, Sendable {
+    let answered = OSAllocatedUnfairLock<CheckedContinuation<URLResponse, Error>?>(initialState: nil)
+    private let feed: AsyncThrowingStream<Data, Error>.Continuation
+
+    init(feed: AsyncThrowingStream<Data, Error>.Continuation) {
+        self.feed = feed
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse) async -> URLSession.ResponseDisposition {
+        answered.withLock { $0.take() }?.resume(returning: response)
+        return .allow
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        feed.yield(data)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        // A request that failed before any answer.
+        answered.withLock { $0.take() }?.resume(throwing: error ?? URLError(.badServerResponse))
+        feed.finish(throwing: error)
     }
 }

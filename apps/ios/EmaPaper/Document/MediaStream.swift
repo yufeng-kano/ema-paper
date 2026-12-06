@@ -62,7 +62,7 @@ final class MediaStream: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
         let id = ObjectIdentifier(loadingRequest)
         let task = Task { [api, tasks] in
             do {
-                let (bytes, response) = try await api.bytes(for: request)
+                let (chunks, response) = try await api.chunks(for: request)
                 guard let information = Self.information(from: response) else {
                     throw URLError(.badServerResponse)
                 }
@@ -71,16 +71,13 @@ final class MediaStream: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sen
                     asked.contentLength = information.length
                     asked.isByteRangeAccessSupported = true
                 }
-                var buffer = Data()
-                for try await byte in bytes {
-                    buffer.append(byte)
-                    if buffer.count >= 1 << 16 {
-                        wanted.respond(with: buffer)
-                        buffer.removeAll(keepingCapacity: true)
-                    }
+                for try await chunk in chunks {
+                    wanted.respond(with: chunk)
                 }
-                wanted.respond(with: buffer)
-                loadingRequest.finishLoading()
+                // A read the player gave up on ends the stream without an error.
+                if !Task.isCancelled {
+                    loadingRequest.finishLoading()
+                }
             } catch {
                 // A read the player gave up on has nobody to tell.
                 if !Task.isCancelled {

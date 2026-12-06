@@ -453,10 +453,28 @@ extension ReaderPageTests {
         let api = APIClient(config: config, session: session, tokens: TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))))
         var request = api.request("GET", "/v1/library/documents/7/file")
         request.setValue(MediaStream.rangeHeader(offset: 0, length: 2, toEnd: false), forHTTPHeaderField: "Range")
-        let ranged = try await api.bytes(for: request).1
+        let (chunks, ranged) = try await api.chunks(for: request)
         #expect(MediaStream.information(from: ranged) == MediaStream.Information(contentType: "public.mpeg-4", length: 5000))
+        var body = Data()
+        for try await chunk in chunks {
+            body.append(chunk)
+        }
+        #expect(body == Data([0, 1]))
         // A server that ignores `Range` answers 200: nothing to stream from.
-        let whole = try await api.bytes(for: api.request("GET", "/v1/library/documents/7/file")).1
+        let whole = try await api.chunks(for: api.request("GET", "/v1/library/documents/7/file")).1
         #expect(MediaStream.information(from: whole) == nil)
+    }
+
+    @Test func downloadWritesTheBodyToAFileAndRefusesAnError() async throws {
+        let (session, config) = StubURLProtocol.session { request, _ in
+            request.url?.path() == "/gone"
+                ? .json(#"{"error":{"type":"not_found","message":"gone"}}"#, status: 404)
+                : StubURLProtocol.Answer(headers: ["Content-Type": "text/plain", "Content-Length": "3"], body: Data("abc".utf8))
+        }
+        let api = APIClient(config: config, session: session, tokens: TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))))
+        let (file, _) = try await api.download("/kept")
+        #expect(try Data(contentsOf: file) == Data("abc".utf8))
+        try FileManager.default.removeItem(at: file)
+        await #expect(throws: APIError.self) { try await api.download("/gone") }
     }
 }
