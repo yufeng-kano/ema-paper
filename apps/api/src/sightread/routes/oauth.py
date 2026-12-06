@@ -37,7 +37,7 @@ from ..auth.oauth_as import (
     revoke_client_grants,
     valid_redirect_uri,
 )
-from ..auth.oidc import POST_LOGIN_KEY
+from ..auth.oidc import DEV_LOGIN_FORM_KEY, POST_LOGIN_KEY
 from ..auth.sessions import SESSION_COOKIE, resolve_session
 from ..config import Settings
 from ..db.models import OAuthClient, User
@@ -311,13 +311,24 @@ def _sign_in_page(request: Request, settings: Settings) -> RedirectResponse | HT
             f"?{request.url.query}" if request.url.query else ""
         )
         return RedirectResponse("/api/auth/login", status_code=302)
-    hint = (
-        "<p>This deployment has no Google sign-in configured. Sign in through the web app "
-        f"at <code>{html.escape(settings.web_url)}</code> (dev login), then reload this page.</p>"
-        if settings.dev_login_enabled
-        else "<p>Sign-in is unavailable on this deployment.</p>"
+    if not settings.dev_login_enabled:
+        return _page("Sign in required", "<p>Sign-in is unavailable on this deployment.</p>", 401)
+    # The dev login as a button, for a sign-in sheet with no web app beside it
+    # (docs/auth.md § 4, Without Google). The request is parked as it is for Google.
+    form_token = secrets.token_urlsafe(16)
+    request.session[DEV_LOGIN_FORM_KEY] = form_token
+    request.session[POST_LOGIN_KEY] = request.url.path + (
+        f"?{request.url.query}" if request.url.query else ""
     )
-    return _page("Sign in required", hint, 401)
+    return _page(
+        "Sign in required",
+        "<p>This deployment has no Google sign-in configured.</p>"
+        "<form method='post' action='/api/auth/dev-login/form'>"
+        f"<input type='hidden' name='token' value='{form_token}'>"
+        "<div class='actions'><button class='approve' type='submit'>"
+        "Continue as dev@localhost</button></div></form>",
+        401,
+    )
 
 
 @router.get("/oauth/authorize")

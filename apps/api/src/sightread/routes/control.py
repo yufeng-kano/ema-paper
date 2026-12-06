@@ -8,15 +8,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 from datetime import timedelta
 from pathlib import Path
+from typing import Annotated
 
 from authlib.integrations.starlette_client import OAuthError
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import APIRouter, Form, Query, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy import update as sa_update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..admin.groups import join_owner_group, permissions_of
 from ..agents import AGENTS, CHAT, CHECK, PARSE, AgentDefinition, get_agent
@@ -29,6 +32,7 @@ from ..agents.summary import TITLE_MAX_CHARS
 from ..auth.api_keys import create_api_key
 from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..auth.oidc import (
+    DEV_LOGIN_FORM_KEY,
     DEV_USER_EMAIL,
     DEV_USER_SUB,
     POST_LOGIN_KEY,
@@ -38,6 +42,7 @@ from ..auth.oidc import (
 from ..auth.sessions import SESSION_COOKIE, SESSION_TTL, create_session, delete_session
 from ..billing import ledger, pay
 from ..billing.plans import ENDED_STATUSES
+from ..config import Settings
 from ..db.models import (
     DOCUMENT_VIEWS,
     EFFORT_DEFAULT,
@@ -87,18 +92,15 @@ router = APIRouter(prefix="/api", tags=["control"])
 dev_router = APIRouter(prefix="/api", tags=["control"])
 
 
-def set_session_cookie(response: Response, token: str) -> None:
-    """Cookie flags are fixed by docs/auth.md: HttpOnly, Secure, SameSite=Lax.
-
-    Secure is set unconditionally; browsers treat `http://localhost` as a secure context,
-    so local development still receives the cookie.
-    """
+def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+    """Cookie flags are fixed by docs/auth.md § 1: HttpOnly, Secure, SameSite=Lax. Secure
+    is dropped only for the dev login on a plain-http origin (`Settings.cookie_secure`)."""
     response.set_cookie(
         SESSION_COOKIE,
         token,
         max_age=int(SESSION_TTL.total_seconds()),
         httponly=True,
-        secure=True,
+        secure=settings.cookie_secure,
         samesite="lax",
         path="/",
     )
@@ -157,7 +159,7 @@ async def callback(request: Request, db: DbSession, settings: AppSettings):
         else settings.web_url_for_locale(str(locale))
     )
     response = RedirectResponse(destination, status_code=status.HTTP_302_FOUND)
-    set_session_cookie(response, session_token)
+    set_session_cookie(response, session_token, settings)
     return response
 
 
@@ -172,11 +174,9 @@ async def logout(request: Request, db: DbSession) -> Response:
     return response
 
 
-@dev_router.post("/auth/dev-login", dependencies=[CsrfGuard])
-async def dev_login(request: Request, db: DbSession, settings: AppSettings):
-    """Local-only shortcut so the stack is demoable without Google credentials. Its
-    address counts as verified, so `OWNER_EMAILS=dev@localhost` makes it an owner
-    (docs/auth.md § 1)."""
+async def _dev_session(request: Request, db: AsyncSession, settings: Settings) -> tuple[User, str]:
+    """Sign the dev user in: both dev-login routes' one body. Its address counts as
+    verified, so `OWNER_EMAILS=dev@localhost` makes it an owner (docs/auth.md § 1)."""
     user = await upsert_user(db, DEV_USER_SUB, DEV_USER_EMAIL, "Local Developer")
     session_token = await create_session(db, user)
     await join_owner_group(
@@ -187,8 +187,37 @@ async def dev_login(request: Request, db: DbSession, settings: AppSettings):
         ip=request.client.host if request.client else None,
     )
     await db.commit()
+    return user, session_token
+
+
+@dev_router.post("/auth/dev-login", dependencies=[CsrfGuard])
+async def dev_login(request: Request, db: DbSession, settings: AppSettings):
+    """Local-only shortcut so the stack is demoable without Google credentials."""
+    user, session_token = await _dev_session(request, db, settings)
     response = JSONResponse({"user": {"id": user.id, "email": user.email}})
-    set_session_cookie(response, session_token)
+    set_session_cookie(response, session_token, settings)
+    return response
+
+
+@dev_router.post("/auth/dev-login/form")
+async def dev_login_form(
+    request: Request,
+    db: DbSession,
+    settings: AppSettings,
+    token: Annotated[str, Form()] = "",
+):
+    """The dev login for `/oauth/authorize`'s sign-in page, which can send no header: its
+    one-time token pairs with the transient signed cookie against CSRF, as the consent
+    form's does, and it returns to the parked authorize request alone (docs/auth.md § 1)."""
+    expected = request.session.pop(DEV_LOGIN_FORM_KEY, None)
+    parked = request.session.pop(POST_LOGIN_KEY, "")
+    if not expected or not secrets.compare_digest(expected, token):
+        raise ApiError(403, "auth", "Expired form: start the sign-in again")
+    if not parked.startswith("/oauth/authorize"):
+        raise ApiError(400, "invalid_request", "No sign-in to return to")
+    _, session_token = await _dev_session(request, db, settings)
+    response = RedirectResponse(parked, status_code=status.HTTP_303_SEE_OTHER)
+    set_session_cookie(response, session_token, settings)
     return response
 
 

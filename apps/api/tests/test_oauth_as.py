@@ -264,10 +264,10 @@ async def test_authorize_without_a_session_asks_for_sign_in(make_client) -> None
         "code_challenge_method": "S256",
     }
 
-    # No Google credentials configured: the page has to say how to sign in instead.
+    # No Google credentials configured: the page offers the dev login instead.
     unconfigured = await local.get("/oauth/authorize", params=params)
     assert unconfigured.status_code == 401
-    assert "dev login" in unconfigured.text
+    assert "Continue as dev@localhost" in unconfigured.text
 
     google = make_client(google_client_id="id", google_client_secret="secret")
     client_id = (await register_client(google)).json()["client_id"]

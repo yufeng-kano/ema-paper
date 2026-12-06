@@ -567,6 +567,13 @@ class Settings(BaseSettings):
         )
 
     @property
+    def cookie_secure(self) -> bool:
+        """Whether the session and the transient cookies carry `Secure`: always, save where
+        the dev login exists and `APP_URL` is plain http, which the iOS sign-in sheet needs
+        on a local stack (docs/auth.md § 1)."""
+        return not (self.dev_login_enabled and self.app_url.startswith("http://"))
+
+    @property
     def dev_login_enabled(self) -> bool:
         """`POST /api/auth/dev-login` exists only under both conditions (docs/auth.md)."""
         return self.app_env == "local" and self.auth_dev_mode

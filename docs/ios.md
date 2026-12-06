@@ -58,6 +58,7 @@ The app is a public OAuth client of the API's own authorization server ([auth.md
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
 - **Signing out** revokes the grant at `POST /oauth/revoke`, then deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
 - No token is logged, shown, or put in a URL.
+- **Against a local stack** (`APP_ENV=local`, `AUTH_DEV_MODE=true`, plain `http://`), the sign-in sheet shows the dev login's button in place of Google ([auth.md](./auth.md) § 1).
 
 ## The API client
 

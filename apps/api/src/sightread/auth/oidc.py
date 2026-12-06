@@ -21,6 +21,8 @@ DEV_USER_SUB = "dev-local"
 # Key in the transient signed cookie holding the request to resume after sign-in. Set by
 # `/oauth/authorize` when a connector flow needs a web session first (docs/auth.md § 4).
 POST_LOGIN_KEY = "post_login_path"
+# The one-time token of the dev login's form on `/oauth/authorize`'s sign-in page.
+DEV_LOGIN_FORM_KEY = "dev_login_form"
 
 # The locale the visitor was reading the sign-in page in, parked across the Google round
 # trip so the callback can return them to the same one. Google is the only leg that loses

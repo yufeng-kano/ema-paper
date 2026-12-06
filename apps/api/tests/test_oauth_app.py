@@ -3,6 +3,8 @@ app; docs/api.md § The app's bearer)."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from httpx import AsyncClient
 
@@ -182,3 +184,47 @@ async def test_revoking_ends_the_client_tokens_for_that_user_only(make_client) -
     )
     assert refreshed.json()["error"] == "invalid_grant"
     assert (await client.get("/api/me", headers=bearer(tablet["access_token"]))).status_code == 200
+
+
+async def test_the_sign_in_page_offers_the_dev_login_and_returns_to_the_request(
+    make_client,
+) -> None:
+    client = make_client(oauth_app_redirect_uri=APP_REDIRECT_URI)
+    client_id = (await register_client(client, APP_REDIRECT_URI)).json()["client_id"]
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": APP_REDIRECT_URI,
+        "code_challenge": "c" * 43,
+        "code_challenge_method": "S256",
+    }
+    page = await client.get("/oauth/authorize", params=params)
+    assert page.status_code == 401
+    token = re.search(r"name='token' value='([^']+)'", page.text).group(1)
+
+    # A form another site posts holds no token of this browser's.
+    forged = await client.post("/api/auth/dev-login/form", data={"token": "guess"})
+    assert forged.status_code == 403
+
+    page = await client.get("/oauth/authorize", params=params)
+    token = re.search(r"name='token' value='([^']+)'", page.text).group(1)
+    signed_in = await client.post("/api/auth/dev-login/form", data={"token": token})
+    assert signed_in.status_code == 303
+    assert signed_in.headers["location"].startswith("/oauth/authorize?")
+    consent = await client.get(signed_in.headers["location"])
+    assert consent.status_code == 200
+    assert "dev@localhost" in consent.text
+
+
+async def test_the_dev_login_form_does_not_exist_in_production(make_client) -> None:
+    client = make_client(app_env="production", secret_key="x" * 32, auth_dev_mode=True)
+    assert (await client.post("/api/auth/dev-login/form", data={"token": "t"})).status_code == 404
+
+
+def test_cookies_lose_secure_only_for_the_dev_login_on_plain_http() -> None:
+    assert not base_settings(app_url="http://localhost:8000").cookie_secure
+    assert base_settings(app_url="https://localhost:8000").cookie_secure
+    assert base_settings(app_url="http://localhost:8000", auth_dev_mode=False).cookie_secure
+    assert base_settings(
+        app_url="http://localhost:8000", app_env="production", secret_key="x" * 32
+    ).cookie_secure
