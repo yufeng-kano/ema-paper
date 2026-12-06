@@ -295,7 +295,7 @@ struct FolderView: View {
             undoManager?.registerUndo(withTarget: library) { library in
                 Task { await library.undo(offer.step) }
             }
-            undoManager?.setActionName(offer.result)
+            undoManager?.setActionName(String(localized: offer.title))
         }
     }
 }
@@ -431,7 +431,7 @@ private struct UndoBanner: View {
 
     var body: some View {
         HStack {
-            Text(offer.result)
+            Text(offer.title)
                 .font(.footnote)
                 .lineLimit(2)
             Spacer()

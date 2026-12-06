@@ -114,7 +114,7 @@ import Testing
 
         await model.organize("move", ["paths": .array([.string("DL/iBOT.pdf")]), "to": .string("DL/DINO")])
         let offer = try #require(model.undoOffer)
-        #expect(offer.result == "Moved DL/iBOT.pdf (document 34) to DL/DINO/iBOT (2).pdf.")
+        #expect(offer.tool == "move")
         await model.undo(offer.step)
         #expect(model.undoOffer == nil)
         #expect(model.error == nil)

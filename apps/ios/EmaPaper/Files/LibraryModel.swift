@@ -18,8 +18,23 @@ final class LibraryModel {
     /// An organizing answer's undo record, offered once.
     struct UndoOffer: Identifiable {
         let id = UUID()
-        let result: String
+        /// The operation done: `new_folder`, `move`, `rename`, `copy`, `trash` or `put_back`.
+        let tool: String
         let step: JSONValue
+
+        /// What was done, in the reader's language. The server's own sentence is written
+        /// for an agent, in English and with row ids.
+        var title: LocalizedStringResource {
+            switch tool {
+            case "new_folder": "files.done.new_folder"
+            case "move": "files.done.move"
+            case "rename": "files.done.rename"
+            case "copy": "files.done.copy"
+            case "trash": "files.done.trash"
+            case "put_back": "files.done.put_back"
+            default: "files.done"
+            }
+        }
     }
 
     private let api: APIClient
@@ -88,7 +103,7 @@ final class LibraryModel {
     func organize(_ tool: String, _ body: [String: JSONValue]) async {
         do {
             let answer: Organized = try await api.send("POST", "/v1/library/\(tool)", json: body)
-            undoOffer = answer.undo.flatMap { $0.isNull ? nil : UndoOffer(result: answer.result, step: $0) }
+            undoOffer = answer.undo.flatMap { $0.isNull ? nil : UndoOffer(tool: tool, step: $0) }
             if answer.failed > 0 {
                 // A batch does what it can; the sentences say what was refused.
                 error = answer.result

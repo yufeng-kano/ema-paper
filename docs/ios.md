@@ -91,7 +91,7 @@ What each screen calls:
   - A row is a folder or a document, with its kind, pages and state. A kept file's icon and kind come from its `media_type`, else from its name's extension, and the kind is the system's own name for the type.
   - Folders and documents are each in name order, numbers by value and case ignored, in the reader's language: the rule of the web's Files page (`compareNames` in `apps/web/app/lib/library.ts`).
   - While any document is `queued` or `running`, the library is read again every 2 s, as the web app's Files page does ([web.md](./web.md) § Files).
-  - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner, and through shake to undo.
+  - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner, and through shake to undo. The banner says what was done in the app's own words; the answer's `result` sentence is written for an agent, and is shown only when a part of a batch was refused.
   - The Trash is a list of its own with Put Back.
   - The toolbar holds New Folder, Upload and the library's Agent.
 - **Upload.** `fileImporter` for PDFs and images, `PhotosPicker`, and VisionKit's document scanner, whose pages become one PDF. The file is filed into the folder that is open.
