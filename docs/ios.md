@@ -52,12 +52,13 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 The app is a public OAuth client of the API's own authorization server ([auth.md](./auth.md) § 4).
 
 1. On its first sign-in it registers itself: `POST /oauth/register` with its one redirect URI. The `client_id` is kept in the Keychain.
-2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession`, with a PKCE S256 challenge and a random `state`. The reader signs in with Google there and approves the consent page.
+2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession` (SwiftUI's `webAuthenticationSession`), with a PKCE S256 challenge and a random `state`. The reader signs in with Google there and approves the consent page.
 3. The session returns to the app's redirect URI. The app checks `state` and redeems the code at `POST /oauth/token` with the verifier.
 4. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else.
 
 - **Refreshing.** A request answered **401** refreshes once and is sent again. Refreshes are serialized in one actor, because a refresh token is single use: two at once would spend it twice and sign the reader out.
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
+- A token or a refresh answered `invalid_client` forgets the `client_id` too, so the next sign-in registers again.
 - **Signing out** revokes the grant at `POST /oauth/revoke`, then deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
 - No token is logged, shown, or put in a URL.
 
@@ -102,11 +103,13 @@ What each screen calls:
 
 A document's `doc.md` is markdown with page markers, figure placeholders and math ([parsing.md](./parsing.md) § Coordinate contract).
 
-- It is drawn in a `WKWebView` from a page bundled with the app, by `markdown-it` and KaTeX (both MIT; `THIRD_PARTY_NOTICES` lists them). The reason is math: SwiftUI's text draws none.
-- The page loads nothing from the network. Its content security policy allows the bundle and the app's own URL scheme, and no script but the bundled ones.
-- The markdown is passed in as a string and rendered with raw HTML switched off, so a document cannot run script in the view.
+- It is drawn in a `WKWebView` from a page bundled with the app, by `markdown-it` and KaTeX. The reason is math: SwiftUI's text draws none.
+- The two libraries are pinned release files under `EmaPaper/Resources/Reader`, unchanged: `markdown-it` 15.0.3 and KaTeX 0.19.1. Both are MIT; KaTeX's fonts are under the SIL Open Font License 1.1, and `entities`, which markdown-it's build carries, is BSD-2-Clause. `THIRD_PARTY_NOTICES` lists them with their licence texts.
+- The page loads nothing from the network. Its own files are answered from the bundle through the app's URL scheme, `emapaper-doc://reader/…`. Its content security policy allows scripts, styles and fonts from there alone, pictures from the app's scheme alone, and inline styles, which KaTeX sets on what it typesets.
+- The markdown is passed in as a string and rendered with raw HTML switched off, so a document cannot run script in the view. The page's own rules read what a transcription writes besides markdown: `$…$` and `$$…$$` math, the page markers, and `<sup>`, `<sub>` and `<br>`.
 - A `sightread://pN/…` placeholder and an inserted image are rewritten to the app's own scheme, `emapaper-doc://`. A `WKURLSchemeHandler` answers them from `…/figures/…` and `…/images/{name}` with the reader's token, so the token never enters the page.
-- A link opens in `SFSafariViewController`, never in the document's view.
+- The handler answers those two shapes and the page's own files, and nothing else: the page reaches no other route with the token.
+- A web link opens in `SFSafariViewController`, never in the document's view. In an answer, a link to `/files?folder=<id>` or `/files?document=<id>` opens that folder or document in the app.
 - Text size follows Dynamic Type, and the colours follow the system's light and dark appearance.
 
 **Notes** are plain markdown in a `TextEditor`.
@@ -120,6 +123,11 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - A turn's events are the conversation's SSE stream ([chat.md](./chat.md) § The event stream), read from the last event id the view holds. A dropped stream reconnects with `after=` that id, backing off to 30 s.
 - The stream is open only while the view shows and a turn is unfinished; otherwise the conversation is read once.
 - A message goes with the document view's selection when the reader has one, as the web's does ([chat.md](./chat.md) § What a user message carries), and with `locale` set from the app's language.
+  - The selection is the selected text as the page gives it, not its markdown. One longer than `selection_max_chars` is not sent.
+  - A library conversation's message carries the folder that is open as `library.folder_id`, with no selected items.
+- A conversation is made only to send its first message. A model picked before that is set on it with `PUT /api/conversations/{id}` between the two.
+- A turn in flight is drawn from its events, and a finished one from the record: when the stream ends, the conversation is read again.
+- The app does not offer the composer's commands (`/compact`, `/rename`, skills), editing a sent message, or its versions. Those are the web app's.
 - An attachment is an image or a file from the same three pickers as an upload, sent through `POST /api/attachments`.
 - A library tool's `undo` record is offered on its tool line, as on the web.
 - Assistant markdown is drawn by the document view's renderer.
@@ -154,5 +162,6 @@ apps/ios/
 
 - Swift Testing, run with `xcodebuild test` on a simulator.
 - No test reaches a network: `URLSession` runs on a stub `URLProtocol` ([testing.md](./testing.md) § Cost safety — users' upstream keys are real money, which holds for the app too).
-- Covered: PKCE and the authorize URL, the `state` check, the refresh actor under two 401s at once, the error shape, the SSE line reader over split chunks, the placeholder rewrite, the library payload, and the undo record's round trip.
+- Covered: PKCE and the authorize URL, the `state` check, the refresh actor under two 401s at once, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
+- Each signed-in screen is also laid out in the test host's window on fixture answers, at an iPhone's and an iPad's size. With `TEST_RUNNER_EMA_SNAPSHOT_DIR` set, each is written there as a PNG.
 - The app is never pointed at a paid deployment to test it.

@@ -235,13 +235,17 @@ struct FolderView: View {
             }
         }
         .inspector(isPresented: $showsAgent) {
-            AgentView(
-                scope: .library(folderID: folderID), selection: nil,
-                onChange: { Task { await library.load() } },
-                onOpen: { showsAgent = false; open($0) },
-                onClose: { showsAgent = false }
-            )
+            // Built only while it shows: a hidden inspector still puts its toolbar in this
+            // view's bar and reads the conversations.
+            if showsAgent {
+                AgentView(
+                    scope: .library(folderID: folderID), selection: nil,
+                    onChange: { Task { await library.load() } },
+                    onOpen: { showsAgent = false; open($0) },
+                    onClose: { showsAgent = false }
+                )
                 .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+            }
         }
     }
 

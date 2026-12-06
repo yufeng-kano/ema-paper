@@ -124,13 +124,16 @@ private struct OpenDocumentView: View {
             }
         }
         .inspector(isPresented: $showsAgent) {
-            AgentView(
-                scope: .document(id: model.documentID),
-                selection: model.selection,
-                onChange: { Task { await model.load() } },
-                onClose: { showsAgent = false }
-            )
-            .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+            // Built only while it shows, as the library's is (FolderView).
+            if showsAgent {
+                AgentView(
+                    scope: .document(id: model.documentID),
+                    selection: model.selection,
+                    onChange: { Task { await model.load() } },
+                    onClose: { showsAgent = false }
+                )
+                .inspectorColumnWidth(min: 320, ideal: 400, max: 520)
+            }
         }
         .sheet(item: $link) { target in
             SafariView(url: target.url).ignoresSafeArea()
