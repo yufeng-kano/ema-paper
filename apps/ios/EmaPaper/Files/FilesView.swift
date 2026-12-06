@@ -5,9 +5,10 @@ import UniformTypeIdentifiers
 enum FilesRoute: Hashable {
     case folder(Int)
     case document(Int)
+    case trash
 }
 
-/// The Files library: tabs for Files, the Trash and the account on an iPhone, the folder
+/// The Files library: tabs for Files, the Agent and the account on an iPhone, the folder
 /// tree in the sidebar on an iPad (docs/ios.md § Screens, *Files*).
 struct FilesView: View {
     let library: LibraryModel
@@ -20,6 +21,7 @@ struct FilesView: View {
 
     enum SidebarItem: Hashable {
         case folder(Int?)
+        case agent
         case trash
         case account
     }
@@ -36,8 +38,8 @@ struct FilesView: View {
                         }
                         .modifier(LibraryNotices(library: library))
                     }
-                    Tab("trash.title", systemImage: "trash") {
-                        NavigationStack { TrashView(library: library) }.modifier(LibraryNotices(library: library))
+                    Tab("agent.title", systemImage: "sparkles") {
+                        AgentListView(library: library).modifier(LibraryNotices(library: library))
                     }
                     Tab("account.title", systemImage: "person.crop.circle") {
                         NavigationStack { AccountView() }.modifier(LibraryNotices(library: library))
@@ -52,22 +54,28 @@ struct FilesView: View {
                             Label(node.folder.name, systemImage: "folder").tag(SidebarItem.folder(node.folder.id))
                         }
                         Section {
+                            Label("agent.title", systemImage: "sparkles").tag(SidebarItem.agent)
                             Label("trash.title", systemImage: "trash").tag(SidebarItem.trash)
                             Label("account.title", systemImage: "person.crop.circle").tag(SidebarItem.account)
                         }
                     }
                     .navigationTitle("app.name")
                 } detail: {
-                    NavigationStack(path: $path) {
-                        Group {
-                            switch sidebar {
-                            case .trash: TrashView(library: library)
-                            case .account: AccountView()
-                            case .folder(let id): FolderView(library: library, folderID: id, open: { path.append($0) })
-                            case nil: FolderView(library: library, folderID: nil, open: { path.append($0) })
+                    if sidebar == .agent {
+                        // The conversations have a stack of their own.
+                        AgentListView(library: library)
+                    } else {
+                        NavigationStack(path: $path) {
+                            Group {
+                                switch sidebar {
+                                case .trash: TrashView(library: library)
+                                case .account: AccountView()
+                                case .folder(let id): FolderView(library: library, folderID: id, open: { path.append($0) })
+                                case .agent, nil: FolderView(library: library, folderID: nil, open: { path.append($0) })
+                                }
                             }
+                            .navigationDestination(for: FilesRoute.self, destination: destination)
                         }
-                        .navigationDestination(for: FilesRoute.self, destination: destination)
                     }
                 }
                 .onChange(of: sidebar) { path = [] }
@@ -106,6 +114,7 @@ struct FilesView: View {
         switch route {
         case .folder(let id): FolderView(library: library, folderID: id, open: { path.append($0) })
         case .document(let id): DocumentView(library: library, documentID: id, open: { path.append($0) })
+        case .trash: TrashView(library: library)
         }
     }
 }
@@ -164,6 +173,7 @@ struct FolderView: View {
     let open: (FilesRoute) -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var source: FileSource?
     @State private var showsNewFolder = false
     @State private var renaming: Renaming?
@@ -230,20 +240,34 @@ struct FolderView: View {
                 Text("files.items \(folders.count + documents.count)")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 24)
+                    .padding(.vertical, 24)
                     .listRowSeparator(.hidden)
+            } else if library.library != nil {
+                // A row, not an overlay: the top folder's Trash row stays under it.
+                Group {
+                    if query.isEmpty {
+                        ContentUnavailableView("files.empty", systemImage: "tray", description: Text("files.empty.hint"))
+                    } else {
+                        ContentUnavailableView.search(text: query)
+                    }
+                }
+                .frame(minHeight: 360)
+                .listRowSeparator(.hidden)
+            }
+            // The Trash, under the top folder as Files has Recently Deleted under Browse:
+            // not one of its rows, so not counted with them and not in a search.
+            if folderID == nil, query.isEmpty, library.library != nil {
+                Section {
+                    NavigationLink(value: FilesRoute.trash) {
+                        Label("trash.title", systemImage: "trash")
+                    }
+                }
             }
         }
         .listStyle(.plain)
         .overlay {
             if library.library == nil {
                 ProgressView()
-            } else if folders.isEmpty && documents.isEmpty {
-                if query.isEmpty {
-                    ContentUnavailableView("files.empty", systemImage: "tray", description: Text("files.empty.hint"))
-                } else {
-                    ContentUnavailableView.search(text: query)
-                }
             }
         }
         // Always under the bar, as Files has it.
@@ -259,7 +283,10 @@ struct FolderView: View {
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("agent.title", systemImage: "sparkles") { showsAgent.toggle() }
+                // The top folder's Agent is the tab beside it on an iPhone.
+                if folderID != nil || sizeClass != .compact {
+                    Button("agent.title", systemImage: "sparkles") { showsAgent.toggle() }
+                }
                 Menu("files.add", systemImage: "plus") {
                     Button("files.new_folder", systemImage: "folder.badge.plus") { typedName = ""; showsNewFolder = true }
                     Section("files.upload") {
@@ -518,6 +545,7 @@ private struct UndoBanner: View {
 /// The Trash: each item trashed on its own, with Put Back.
 struct TrashView: View {
     let library: LibraryModel
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         List(library.trash) { item in
@@ -554,6 +582,16 @@ struct TrashView: View {
         .overlay {
             if library.trash.isEmpty {
                 ContentUnavailableView("trash.empty", systemImage: "trash", description: Text("trash.empty.hint"))
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            // How long an item is kept is the server's to say; 0 is for ever.
+            if !library.trash.isEmpty, let days = app.me?.limits.trashRetentionDays, days > 0 {
+                Text("trash.retention \(days)")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding()
             }
         }
         .listStyle(.plain)

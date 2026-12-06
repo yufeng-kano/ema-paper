@@ -15,8 +15,13 @@ struct AgentView: View {
     var onSent: () -> Void = {}
     let onClose: () -> Void
     var isSheet = true
+    /// The conversation it opens on. One named or new is a screen pushed in the Agent tab:
+    /// its bar is the stack's, and the list it came from is the thread list.
+    var opening = AgentOpening.latest
     @Environment(AppModel.self) private var app
     @State private var model: AgentModel?
+
+    private var isPushed: Bool { opening != .latest }
 
     var body: some View {
         Group {
@@ -31,6 +36,12 @@ struct AgentView: View {
                             }
                         }
                 }
+            } else if isPushed {
+                conversation
+                    .navigationTitle(model?.detail?.conversation.title.flatMap { $0.isEmpty ? nil : Text($0) } ?? Text("agent.new"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    // The composer has the bottom of the screen, as in Messages.
+                    .toolbarVisibility(.hidden, for: .tabBar)
             } else {
                 // A column has no bar of its own: its controls join its host's, which
                 // keeps its title and closes the column with the button that opened it.
@@ -41,7 +52,7 @@ struct AgentView: View {
             let made = AgentModel(scope: scope, api: app.api)
             made.onChange = onChange
             model = made
-            await made.load()
+            await made.load(opening: opening)
         }
     }
 }
@@ -49,7 +60,7 @@ struct AgentView: View {
 extension AgentView {
     @ViewBuilder private var conversation: some View {
         if let model {
-            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent, isSheet: isSheet)
+            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent, showsModelName: isSheet || isPushed, showsThreads: !isPushed)
         } else {
             ProgressView()
         }
@@ -62,7 +73,9 @@ private struct ConversationView: View {
     let selection: String?
     let onOpen: (FilesRoute) -> Void
     let onSent: () -> Void
-    let isSheet: Bool
+    /// Under the bar's title, where the bar is the conversation's own.
+    let showsModelName: Bool
+    let showsThreads: Bool
     @Environment(AppModel.self) private var app
     @State private var source: FileSource?
     @State private var link: URL?
@@ -109,8 +122,9 @@ private struct ConversationView: View {
             }
         }
         .safeAreaBar(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
-        // The sheet's own bar names the model under its title; a column's bar is its host's.
-        .navigationSubtitle(isSheet ? modelName : "")
+        // A bar of the conversation's own names the model under its title; a column's bar
+        // is its host's.
+        .navigationSubtitle(showsModelName ? modelName : "")
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !model.models.isEmpty {
@@ -124,17 +138,19 @@ private struct ConversationView: View {
                     // A move is refused while the conversation answers.
                     .disabled(model.liveTurnID != nil)
                 }
-                Menu("agent.threads", systemImage: "list.bullet") {
-                    Button("agent.new", systemImage: "square.and.pencil") { model.startNew() }
-                    Section {
-                        ForEach(model.conversations) { conversation in
-                            Button {
-                                Task { await model.open(conversation.id) }
-                            } label: {
-                                if conversation.id == model.detail?.conversation.id {
-                                    Label(title(conversation), systemImage: "checkmark")
-                                } else {
-                                    Text(title(conversation))
+                if showsThreads {
+                    Menu("agent.threads", systemImage: "list.bullet") {
+                        Button("agent.new", systemImage: "square.and.pencil") { model.startNew() }
+                        Section {
+                            ForEach(model.conversations) { conversation in
+                                Button {
+                                    Task { await model.open(conversation.id) }
+                                } label: {
+                                    if conversation.id == model.detail?.conversation.id {
+                                        Label(title(conversation), systemImage: "checkmark")
+                                    } else {
+                                        Text(title(conversation))
+                                    }
                                 }
                             }
                         }

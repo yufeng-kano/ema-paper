@@ -7,6 +7,14 @@ enum AgentScope: Hashable {
     case library(folderID: Int?)
 }
 
+/// The conversation an Agent view opens on.
+enum AgentOpening: Hashable {
+    /// The one continued last, as the sheet and the column do.
+    case latest
+    case conversation(Int)
+    case new
+}
+
 /// The conversations of one scope and the one that is open (docs/ios.md § The agent view).
 /// A document's and the library's are the same model over the two lists.
 @MainActor
@@ -67,15 +75,22 @@ final class AgentModel {
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
-    /// The lists, and the conversation continued last when none is open.
-    func load() async {
+    /// The lists, and the conversation `opening` names when none is open.
+    func load(opening: AgentOpening = .latest) async {
         isLoading = true
         defer { isLoading = false }
         do {
             let list: ConversationList = try await api.get(listPath)
             conversations = list.conversations
-            if detail == nil, let latest = conversations.first {
-                await open(latest.id)
+            if detail == nil {
+                switch opening {
+                case .latest:
+                    if let latest = conversations.first {
+                        await open(latest.id)
+                    }
+                case .conversation(let id): await open(id)
+                case .new: break
+                }
             }
         } catch {
             self.error = error.localizedDescription

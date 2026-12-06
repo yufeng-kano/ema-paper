@@ -14,6 +14,7 @@
 		14B71D90FDAE72D401179FE3 /* ReaderPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11518AA366D2E356FBDD80A /* ReaderPage.swift */; };
 		1D5F0FE92C12D5E7EEB663E1 /* AppConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3C6512D022E88A510EBF8AF /* AppConfig.swift */; };
 		1F7C97FDBEBF87F3B7DEF343 /* DocumentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DBC41B61F653AF6E8BC3429E /* DocumentModel.swift */; };
+		26FD1DBFF88D62D24094C19C /* AgentListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C4F78F5979A051168229844 /* AgentListView.swift */; };
 		3D05197396D6C728A0D0BFAD /* AgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CE714E96CB0FF9C17A98DC6 /* AgentTests.swift */; };
 		3E2F1F66F4E7F7A605157593 /* AuthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E73F41F0AC911BEC8BF42CB4 /* AuthTests.swift */; };
 		40E1E0087B552C576445A079 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = C88D13E8FFDC352C7632B596 /* InfoPlist.xcstrings */; };
@@ -62,6 +63,7 @@
 /* Begin PBXFileReference section */
 		030470CF79B4588B5801D120 /* AgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentView.swift; sourceTree = "<group>"; };
 		18388FDBF6ADEF916521142D /* OAuthClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OAuthClient.swift; sourceTree = "<group>"; };
+		1C4F78F5979A051168229844 /* AgentListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentListView.swift; sourceTree = "<group>"; };
 		224B2B322477DC4698602749 /* EmaPaperTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = EmaPaperTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		28FDD39947901BA99A171E29 /* APITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APITests.swift; sourceTree = "<group>"; };
 		29FDAB1F5C0057BE8B1E4E7F /* AccountCaches.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountCaches.swift; sourceTree = "<group>"; };
@@ -176,6 +178,7 @@
 		8056342AC1DDF8FAFEF566F6 /* Agent */ = {
 			isa = PBXGroup;
 			children = (
+				1C4F78F5979A051168229844 /* AgentListView.swift */,
 				F5BE6401D47AE9E98909B7FA /* AgentModel.swift */,
 				030470CF79B4588B5801D120 /* AgentView.swift */,
 				647DFE51900B7755C547389F /* ChatThread.swift */,
@@ -355,6 +358,7 @@
 				058560289E55B68F133BB028 /* APIError.swift in Sources */,
 				482532291718E2A118D8BC61 /* AccountCaches.swift in Sources */,
 				8508B0A335843609EF276492 /* AccountView.swift in Sources */,
+				26FD1DBFF88D62D24094C19C /* AgentListView.swift in Sources */,
 				65D69504D7723555546A6D8D /* AgentModel.swift in Sources */,
 				81619ADF126F420F4C1639E5 /* AgentView.swift in Sources */,
 				1D5F0FE92C12D5E7EEB663E1 /* AppConfig.swift in Sources */,

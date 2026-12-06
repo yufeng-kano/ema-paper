@@ -2184,13 +2184,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Trash is empty"
+            "value": "No Recently Deleted Items"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "垃圾桶是空的"
+            "value": "沒有最近刪除的項目"
           }
         }
       }
@@ -2201,13 +2201,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Items stay here until they are\nemptied on the web."
+            "value": "Items you move to the Trash appear here,\nwhere you can put them back."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "項目會留在這裡，\n永久刪除請到網頁版。"
+            "value": "移到垃圾桶的項目會出現在這裡，\n可以放回原處。"
           }
         }
       }
@@ -2229,19 +2229,48 @@
         }
       }
     },
+    "trash.retention %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Items are deleted for good %lld day after they are moved here. Delete one sooner on the web."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Items are deleted for good %lld days after they are moved here. Delete one sooner on the web."
+                }
+              }
+            }
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "項目移到這裡 %lld 天後會永久刪除。要提早刪除請到網頁版。"
+          }
+        }
+      }
+    },
     "trash.title": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Trash"
+            "value": "Recently Deleted"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "垃圾桶"
+            "value": "最近刪除"
           }
         }
       }

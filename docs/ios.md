@@ -87,15 +87,16 @@ What each screen calls:
 ## Screens
 
 - **Sign in.** The mark, one sentence, *Continue with Google*.
-- **Files.** The system's Files app is the model. On an iPhone a `TabView` holds *Files*, *Trash* and *Account*, so the bar is the system's own and gets out of the way on a scroll down. On an iPad a `NavigationSplitView` holds the folder tree, the Trash and the account in its sidebar.
+- **Files.** The system's Files app is the model. On an iPhone a `TabView` holds *Files*, *Agent* and *Account*, so the bar is the system's own and gets out of the way on a scroll down. On an iPad a `NavigationSplitView` holds the folder tree, the Agent, the Trash and the account in its sidebar.
   - A folder is a plain list: its name in the bar with the search field under it, and below the top folder the name is a menu with Rename and New Folder.
   - A folder's row has the system's filled folder icon and the count of what is directly in it. A document's row has its `created_at` date, its kind, pages and state. The list ends with the count of its rows.
   - A search field filters the whole library by name, from the library already read: no route of its own. A kept file's icon and kind come from its `media_type`, else from its name's extension, and the kind is the system's own name for the type.
   - Folders and documents are each in name order, numbers by value and case ignored, in the reader's language: the rule of the web's Files page (`byName` in `apps/web/app/lib/library.ts`), applied in the app as the web applies it in the browser, and to search results too. The Trash lists the newest first, as the web's does. Every tab's title is in the bar.
+  - The accent is the system's blue: controls, the selected tab, links and the reader's own messages. The brand's navy is in the app icon and the sign-in screen's mark, and nowhere else.
   - While any document is `queued` or `running`, the library is read again every 2 s, as the web app's Files page does ([web.md](./web.md) § Files).
   - Swipe and context menus hold Rename, Move, Copy and Move to Trash. Every organizing answer's `undo` is offered once, in a banner above the tab bar, and through shake to undo. The banner says what was done in the app's own words; the answer's `result` sentence is written for an agent, and is shown only when a part of a batch was refused.
-  - The Trash is a list of its own with Put Back.
-  - The toolbar holds New Folder, Upload and the library's Agent.
+  - The Trash is a row under the top folder's list, *Recently Deleted*, as Files has it under Browse. It is not counted with the rows, and a search hides it. It opens a list of its own with Put Back, which says under its rows how long an item is kept: `limits.trash_retention_days` of `GET /api/me`, and nothing when that is 0 or not read.
+  - The toolbar holds New Folder and Upload, and inside a folder the Agent, which carries that folder as its scope. The top folder has no Agent button on an iPhone: the tab is beside it.
 - **Upload.** `fileImporter` for PDFs and images, `PhotosPicker`, and VisionKit's document scanner, whose pages become one PDF. The file is filed into the folder that is open.
   - The size cap and the accepted types are `GET /api/me`'s `limits`, never the app's own numbers.
   - `GET /api/me` is read each time the app comes to the front. While it has never answered it is tried again, with a wait that doubles up to 30 s, and on a pull to refresh; Files shows its error meanwhile, since upload and attachments wait for it.
@@ -104,7 +105,8 @@ What each screen calls:
   - The Agent is built only while it shows. In the column its controls join the host's bar, which keeps its own title, and the button that opened it closes it.
   - The column is the app's own layout, not `inspector`: inside the split view's detail an inspector leaves the detail's bar empty.
   - It opens on `default_view` of `GET /api/me` the first time, and on the view last shown after that.
-- **Agent.** The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model menu and the thread list.
+- **Agent.** On an iPhone the tab lists the library's conversations, the newest first, each by its title and when it last changed; a button in the bar starts a new one, and a row opens its conversation, over which the tab bar is hidden. A link of the agent's to a folder or a document opens it there. Inside a folder or a document the Agent button opens the same conversation view as a sheet, with that folder or document as its scope.
+  - The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model menu and, in the sheet and the column, the thread list.
   - A tool call's line says what the tool does, from the String Catalog (`agent.tool.<name>` for the tools of [chat.md](./chat.md) § Tools). A tool the app does not know shows the name the server gave it.
   - The model menu lists `GET /api/agents/chat/models` in its order, each by its `name`, else its `id`, with the current one ticked. The sheet's bar names the current model under its title: the conversation's, or the reader's pick for one not started. With neither it says *Default model*, since only the server knows which that is.
   - The composer and the bars are the system's glass controls.
@@ -123,7 +125,7 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - A `sightread://pN/…` placeholder and an inserted image are rewritten to the app's own scheme, `emapaper-doc://`. A `WKURLSchemeHandler` answers them from `…/figures/…` and `…/images/{name}` with the reader's token, so the token never enters the page.
 - The handler answers those two shapes and the page's own files, and nothing else: the page reaches no other route with the token.
 - A web link opens in `SFSafariViewController`, never in the document's view. In an answer, a link to `/files?folder=<id>` or `/files?document=<id>` opens that folder or document in the app.
-- Text size follows Dynamic Type, and the colours follow the system's light and dark appearance. A link is the app's accent colour, which the app passes to the page.
+- Text size follows Dynamic Type, and the colours follow the system's light and dark appearance. A link is the system's blue, which the app passes to the page.
 - The page tells the app when it has drawn the text, and a progress indicator shows until then: a long document takes the page a moment.
 - When the system ends the page's process, the page is loaded again and draws what it was showing.
 
