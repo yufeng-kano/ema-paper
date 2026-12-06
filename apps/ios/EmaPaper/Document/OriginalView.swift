@@ -103,7 +103,9 @@ struct OriginalView: View {
         .quickLookPreview($preview)
         .task {
             if isKeptMedia {
-                let stream = model.mediaStream()
+                // Made once: the player keeps the first asset, and an asset without its
+                // stream has nobody to answer its reads.
+                let stream = self.stream ?? model.mediaStream()
                 self.stream = stream
                 streams = (try? await stream.asset.load(.isPlayable)) ?? false
                 // Read in ranges or not at all: a server that ignores `Range`, and a file
