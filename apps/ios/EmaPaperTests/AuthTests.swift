@@ -1,0 +1,218 @@
+import Foundation
+import Testing
+@testable import EmaPaper
+
+@Suite struct PKCETests {
+    @Test func challengeIsTheS256OfTheVerifier() {
+        // RFC 7636 appendix B.
+        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", state: "s")
+        #expect(pkce.challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+    }
+
+    @Test func aFreshPairIsURLSafeAndLongEnough() {
+        let pkce = PKCE()
+        #expect(pkce.verifier.count >= 43)
+        #expect(pkce.verifier.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") })
+        #expect(pkce.state != PKCE().state)
+    }
+
+    @Test func authorizeURLCarriesTheChallengeAndTheState() throws {
+        let (session, config) = StubURLProtocol.session { _, _ in .json("{}") }
+        let pkce = PKCE(verifier: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk", state: "state-1")
+        let url = OAuthClient(config: config, session: session).authorizeURL(clientID: "client-1", pkce: pkce)
+        let items = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+        #expect(url.path() == "/oauth/authorize")
+        #expect(url.host() == config.apiURL.host())
+        #expect(query == [
+            "response_type": "code",
+            "client_id": "client-1",
+            "redirect_uri": "emapaper-test://oauth/callback",
+            "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+            "code_challenge_method": "S256",
+            "state": "state-1",
+        ])
+        // The verifier never leaves the app in a URL.
+        #expect(!url.absoluteString.contains(pkce.verifier))
+    }
+}
+
+@Suite struct CallbackTests {
+    @Test func takesTheCodeWhenTheStateIsItsOwn() throws {
+        let url = URL(string: "emapaper-test://oauth/callback?code=abc&state=mine")!
+        #expect(try OAuthClient.code(fromCallback: url, state: "mine") == "abc")
+    }
+
+    @Test(arguments: [
+        "emapaper-test://oauth/callback?code=abc&state=theirs",
+        "emapaper-test://oauth/callback?code=abc",
+        "emapaper-test://oauth/callback?state=mine",
+        "emapaper-test://oauth/callback?error=access_denied&state=mine",
+        "emapaper-test://oauth/callback?error=access_denied&code=abc&state=mine",
+    ])
+    func refusesAnyOtherCallback(callback: String) {
+        #expect(throws: OAuthCallbackError.self) {
+            try OAuthClient.code(fromCallback: URL(string: callback)!, state: "mine")
+        }
+    }
+}
+
+@Suite struct SignInTests {
+    @Test @MainActor func registersOnceRedeemsWithTheVerifierAndKeepsTheTokens() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (session, config) = StubURLProtocol.session { request, body in
+            requests.withLock { $0.append((request.url!.path(), body)) }
+            switch request.url!.path() {
+            case "/oauth/register": return .json(#"{"client_id": "client-1"}"#, status: 201)
+            case "/oauth/token": return .json(#"{"access_token": "a1", "refresh_token": "r1", "token_type": "Bearer", "expires_in": 3600, "scope": "parse library organize chat"}"#)
+            default: return .json("{}", status: 404)
+            }
+        }
+        let secrets = MemorySecrets()
+        let model = AppModel(config: config, session: session, secrets: secrets, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        #expect(!model.isSignedIn)
+
+        let challenge = Locked("")
+        await model.signIn { url in
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+            challenge.withLock { $0 = query.first { $0.name == "code_challenge" }!.value! }
+            let state = query.first { $0.name == "state" }!.value!
+            return URL(string: "emapaper-test://oauth/callback?code=the-code&state=\(state)")!
+        }
+
+        #expect(model.isSignedIn)
+        #expect(model.error == nil)
+        let seen = requests.withLock { $0 }
+        #expect(seen.map(\.0) == ["/oauth/register", "/oauth/token"])
+        let registration = try JSONDecoder().decode(JSONValue.self, from: seen[0].1)
+        #expect(registration["redirect_uris"] == .array([.string("emapaper-test://oauth/callback")]))
+        let form = formFields(seen[1].1)
+        #expect(form["grant_type"] == "authorization_code")
+        #expect(form["code"] == "the-code")
+        #expect(form["client_id"] == "client-1")
+        #expect(form["redirect_uri"] == "emapaper-test://oauth/callback")
+        #expect(PKCE(verifier: form["code_verifier"]!, state: "").challenge == challenge.withLock { $0 })
+        #expect(secrets.read(TokenStore.clientKey) == Data("client-1".utf8))
+        #expect(try JSONDecoder().decode(Tokens.self, from: secrets.read(TokenStore.tokensKey)!) == Tokens(accessToken: "a1", refreshToken: "r1"))
+    }
+
+    @Test @MainActor func aCallbackWithAnotherStateRedeemsNothing() async {
+        let paths = Locked<[String]>([])
+        let (session, config) = StubURLProtocol.session { request, _ in
+            paths.withLock { $0.append(request.url!.path()) }
+            return .json(#"{"client_id": "client-1"}"#, status: 201)
+        }
+        let model = AppModel(config: config, session: session, secrets: MemorySecrets(), defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        await model.signIn { _ in URL(string: "emapaper-test://oauth/callback?code=the-code&state=forged")! }
+        #expect(!model.isSignedIn)
+        #expect(model.error != nil)
+        #expect(paths.withLock { $0 } == ["/oauth/register"])
+    }
+
+    @Test @MainActor func signingOutRevokesAndDeletesTheTokensButKeepsTheClient() async {
+        let revoked = Locked<[String: String]>([:])
+        let (session, config) = StubURLProtocol.session { request, body in
+            if request.url!.path() == "/oauth/revoke" {
+                revoked.withLock { $0 = formFields(body) }
+            }
+            // Whatever the server answers, the tokens go.
+            return .json("{}", status: 500)
+        }
+        let secrets = MemorySecrets(clientID: "client-1", tokens: Tokens(accessToken: "a1", refreshToken: "r1"))
+        let model = AppModel(config: config, session: session, secrets: secrets, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        #expect(model.isSignedIn)
+        await model.signOut()
+        #expect(!model.isSignedIn)
+        #expect(revoked.withLock { $0 } == ["token": "r1", "client_id": "client-1"])
+        #expect(secrets.read(TokenStore.tokensKey) == nil)
+        #expect(secrets.read(TokenStore.clientKey) == Data("client-1".utf8))
+    }
+}
+
+@Suite struct RefreshTests {
+    /// A server that knows one live access token and rotates it on each refresh.
+    private static func rotatingServer(refreshes: Locked<[String]>) -> StubURLProtocol.Handler {
+        { request, body in
+            if request.url!.path() == "/oauth/token" {
+                let form = formFields(body)
+                let count = refreshes.withLock { seen in
+                    seen.append(form["refresh_token"] ?? "")
+                    return seen.count
+                }
+                // A refresh token is single use: only the first one presented is honoured.
+                guard form["grant_type"] == "refresh_token", form["refresh_token"] == "r1", count == 1 else {
+                    return .json(#"{"error": "invalid_grant", "error_description": "used"}"#, status: 400)
+                }
+                return .json(#"{"access_token": "a2", "refresh_token": "r2", "token_type": "Bearer", "expires_in": 3600, "scope": "chat"}"#)
+            }
+            guard request.value(forHTTPHeaderField: "Authorization") == "Bearer a2" else {
+                return .json(#"{"error": {"type": "auth", "message": "expired"}}"#, status: 401)
+            }
+            return .json(#"{"conversations": []}"#)
+        }
+    }
+
+    @Test func two401sAtOnceRefreshOnce() async throws {
+        let refreshes = Locked<[String]>([])
+        let (session, config) = StubURLProtocol.session(Self.rotatingServer(refreshes: refreshes))
+        let secrets = MemorySecrets(clientID: "client-1", tokens: Tokens(accessToken: "a1", refreshToken: "r1"))
+        let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: secrets)
+        let api = APIClient(config: config, session: session, tokens: tokens)
+
+        async let first: ConversationList = api.get("/api/library/conversations")
+        async let second: ConversationList = api.get("/api/library/documents/1/conversations")
+        async let third: ConversationList = api.get("/api/library/documents/2/conversations")
+        _ = try await (first, second, third)
+
+        #expect(refreshes.withLock { $0 } == ["r1"])
+        #expect(await tokens.accessToken == "a2")
+        #expect(try JSONDecoder().decode(Tokens.self, from: secrets.read(TokenStore.tokensKey)!) == Tokens(accessToken: "a2", refreshToken: "r2"))
+    }
+
+    @Test func aRequestThatUsedAReplacedTokenTakesTheNewOneWithoutRefreshing() async throws {
+        let refreshes = Locked<[String]>([])
+        let (session, config) = StubURLProtocol.session(Self.rotatingServer(refreshes: refreshes))
+        let tokens = TokenStore(
+            oauth: OAuthClient(config: config, session: session),
+            secrets: MemorySecrets(clientID: "client-1", tokens: Tokens(accessToken: "a1", refreshToken: "r1"))
+        )
+        #expect(try await tokens.refreshedToken(replacing: "a1") == "a2")
+        #expect(try await tokens.refreshedToken(replacing: "a1") == "a2")
+        #expect(refreshes.withLock { $0 } == ["r1"])
+    }
+
+    @Test func aRefusedRefreshSignsOut() async throws {
+        let (session, config) = StubURLProtocol.session { request, _ in
+            request.url!.path() == "/oauth/token"
+                ? .json(#"{"error": "invalid_grant", "error_description": "expired"}"#, status: 400)
+                : .json(#"{"error": {"type": "auth", "message": "expired"}}"#, status: 401)
+        }
+        let secrets = MemorySecrets(clientID: "client-1", tokens: Tokens(accessToken: "a1", refreshToken: "r1"))
+        let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: secrets)
+        let api = APIClient(config: config, session: session, tokens: tokens)
+
+        await #expect(throws: SignedOutError.self) {
+            let _: ConversationList = try await api.get("/api/library/conversations")
+        }
+        #expect(await tokens.accessToken == nil)
+        #expect(secrets.read(TokenStore.tokensKey) == nil)
+        #expect(secrets.read(TokenStore.clientKey) != nil)
+        var signedOut = tokens.signedOut.makeAsyncIterator()
+        await signedOut.next()
+    }
+
+    @Test func everyRequestCarriesTheBearerAndTheHeader() async throws {
+        let headers = Locked<[String: String]>([:])
+        let (session, config) = StubURLProtocol.session { request, _ in
+            headers.withLock { $0 = request.allHTTPHeaderFields ?? [:] }
+            return .json(#"{"conversations": []}"#)
+        }
+        let tokens = TokenStore(
+            oauth: OAuthClient(config: config, session: session),
+            secrets: MemorySecrets(clientID: "client-1", tokens: Tokens(accessToken: "a1", refreshToken: "r1"))
+        )
+        let _: ConversationList = try await APIClient(config: config, session: session, tokens: tokens).get("/api/library/conversations")
+        #expect(headers.withLock { $0["Authorization"] } == "Bearer a1")
+        #expect(headers.withLock { $0["X-Requested-With"] } == "EmaPaper-iOS")
+    }
+}

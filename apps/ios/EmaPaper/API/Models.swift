@@ -1,0 +1,211 @@
+import Foundation
+
+// The payloads the app reads, named as the API names them (docs/api.md). Each type decodes
+// only the fields a screen uses.
+
+// MARK: Account
+
+struct Me: Decodable, Sendable {
+    struct User: Decodable, Sendable {
+        let id: Int
+        let email: String
+        let name: String?
+    }
+
+    struct Limits: Decodable, Sendable {
+        let uploadMaxBytes: Int
+        let acceptedMediaTypes: [String]
+        let markdownMediaTypes: [String]
+        let attachmentMaxBytes: Int
+        let attachmentsPerMessage: Int
+        let attachmentExtensions: [String]
+        let selectionMaxChars: Int
+
+        enum CodingKeys: String, CodingKey {
+            case uploadMaxBytes = "upload_max_bytes"
+            case acceptedMediaTypes = "accepted_media_types"
+            case markdownMediaTypes = "markdown_media_types"
+            case attachmentMaxBytes = "attachment_max_bytes"
+            case attachmentsPerMessage = "attachments_per_message"
+            case attachmentExtensions = "attachment_extensions"
+            case selectionMaxChars = "selection_max_chars"
+        }
+    }
+
+    let user: User
+    let plan: String
+    let creditsRemaining: Double
+    let chatMinCredits: Double
+    let defaultView: String
+    let limits: Limits
+
+    enum CodingKeys: String, CodingKey {
+        case user, plan, limits
+        case creditsRemaining = "credits_remaining"
+        case chatMinCredits = "chat_min_credits"
+        case defaultView = "default_view"
+    }
+}
+
+// MARK: The library
+
+struct Library: Codable, Sendable, Equatable {
+    struct Folder: Codable, Sendable, Equatable, Identifiable {
+        let id: Int
+        let parentID: Int?
+        let name: String
+        let path: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, path
+            case parentID = "parent_id"
+        }
+    }
+
+    struct Document: Codable, Sendable, Equatable, Identifiable {
+        let id: Int
+        let folderID: Int?
+        let name: String
+        let path: String
+        /// `pdf` or `image` for a parse, `markdown`, or `file`.
+        let kind: String
+        /// The parse's: `queued`, `running`, `succeeded` or `failed`; nil for the other kinds.
+        let status: String?
+        let mediaType: String?
+        let pageCount: Int?
+        let sizeBytes: Int?
+        /// On `GET /v1/library/documents/{id}` only: whether `…/original` answers.
+        let original: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case id, name, path, kind, status, original
+            case folderID = "folder_id"
+            case mediaType = "media_type"
+            case pageCount = "page_count"
+            case sizeBytes = "size_bytes"
+        }
+
+        var isParsing: Bool { status == "queued" || status == "running" }
+        /// Whether `doc.md` answers: a parse that succeeded, or a markdown document.
+        var hasText: Bool { kind == "markdown" || status == "succeeded" }
+    }
+
+    var folders: [Folder]
+    var documents: [Document]
+}
+
+struct Trash: Decodable, Sendable {
+    struct Item: Decodable, Sendable, Identifiable {
+        let id: Int
+        let kind: String
+        let name: String
+        /// Where Put Back returns the item, then its name: what `put_back` takes.
+        let path: String
+        let trashedAt: Date
+
+        enum CodingKeys: String, CodingKey {
+            case id, kind, name, path
+            case trashedAt = "trashed_at"
+        }
+    }
+
+    let trash: [Item]
+}
+
+/// An organizing route's answer (docs/api.md § The library on the data plane).
+struct Organized: Decodable, Sendable {
+    let result: String
+    let done: Int
+    let failed: Int
+    /// The undo record, sent back unchanged to `POST /v1/library/undo`.
+    let undo: JSONValue?
+}
+
+/// `POST /v1/parse` with `folder`: the queued job's answer, or a cache hit's full result.
+struct Filed: Decodable, Sendable {
+    let documentID: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case documentID = "document_id"
+    }
+}
+
+// MARK: Chat
+
+struct Conversation: Decodable, Sendable, Identifiable, Equatable {
+    let id: Int
+    let title: String?
+    let model: String?
+    let updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, model
+        case updatedAt = "updated_at"
+    }
+}
+
+struct ConversationList: Decodable, Sendable {
+    let conversations: [Conversation]
+}
+
+struct ConversationDetail: Decodable, Sendable {
+    struct Message: Decodable, Sendable, Identifiable {
+        let id: Int
+        let role: String
+        let content: [JSONValue]
+        let turnID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, role, content
+            case turnID = "turn_id"
+        }
+    }
+
+    struct Turn: Decodable, Sendable, Identifiable {
+        let id: String
+        let kind: String
+        let status: String
+        let error: String?
+        /// Nil while the turn is unfinished, whatever its status says (docs/chat.md).
+        let finishedAt: Date?
+
+        enum CodingKeys: String, CodingKey {
+            case id, kind, status, error
+            case finishedAt = "finished_at"
+        }
+    }
+
+    let conversation: Conversation
+    let messages: [Message]
+    let turns: [Turn]
+}
+
+struct ChatModels: Decodable, Sendable {
+    struct Model: Decodable, Sendable, Identifiable, Hashable {
+        let id: String
+        let name: String?
+    }
+
+    let data: [Model]
+}
+
+/// `POST /api/attachments`' answer.
+struct Attachment: Decodable, Sendable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let kind: String
+}
+
+/// `POST /api/conversations/{id}/messages`' body.
+struct OutgoingMessage: Encodable, Sendable {
+    struct LibraryPlace: Encodable, Sendable {
+        let folder_id: Int?
+        let items: [JSONValue]
+    }
+
+    let text: String
+    let selection: String?
+    let attachments: [String]
+    let library: LibraryPlace?
+    let locale: String
+}
