@@ -36,7 +36,7 @@ struct AccountView: View {
             }
         }
         .navigationTitle("account.title")
-        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarTitleDisplayMode(.large)
         .refreshable { await model.loadMe() }
     }
 }

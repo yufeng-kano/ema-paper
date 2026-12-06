@@ -59,7 +59,7 @@ struct AgentListView: View {
                 }
             }
             .navigationTitle("agent.title")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("agent.new", systemImage: "square.and.pencil") { path.append(.thread(.new)) }
