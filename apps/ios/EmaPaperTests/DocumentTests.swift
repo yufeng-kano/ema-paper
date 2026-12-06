@@ -167,10 +167,12 @@ extension NotesTests {
     @Test @MainActor func nothingIsSavedBeforeTheNotesAreReadAndAFailedReadIsTriedAgain() async {
         let reads = Locked(0)
         let puts = Locked(0)
+        let textFails = Locked(true)
         let model = Self.model { request, _ in
             switch (request.httpMethod, request.url!.path()) {
             case ("GET", "/v1/library/documents/34"): return .json(Self.row)
-            case ("GET", "/v1/library/documents/34/doc.md"): return Self.text("# iBOT", etag: #""d1""#)
+            case ("GET", "/v1/library/documents/34/doc.md"):
+                return textFails.withLock { $0 } ? .json(#"{"error": {"type": "internal", "message": "Try again"}}"#, status: 500) : Self.text("# iBOT", etag: #""d1""#)
             case ("GET", "/v1/library/documents/34/notes.md"):
                 return reads.withLock { $0 += 1; return $0 } == 1
                     ? .json(#"{"error": {"type": "internal", "message": "Try again"}}"#, status: 500)
@@ -180,6 +182,11 @@ extension NotesTests {
                 return .json("{}", status: 500)
             }
         }
+        // The text's own read failed, so the notes were never asked for: still a failure to show.
+        await model.load()
+        #expect(!model.notesAreLoaded && model.notesFailedToLoad && reads.withLock { $0 } == 0)
+        textFails.withLock { $0 = false }
+        model.error = nil
         await model.load()
         #expect(!model.notesAreLoaded && model.notesFailedToLoad && model.error != nil)
         await model.saveNotes()

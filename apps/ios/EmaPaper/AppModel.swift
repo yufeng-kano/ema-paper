@@ -90,6 +90,8 @@ final class AppModel {
             library?.userID = answer.user.id
             error = nil
         } catch is SignedOutError {
+        } catch is CancellationError {
+        } catch let error as URLError where error.code == .cancelled {
         } catch {
             self.error = error.localizedDescription
         }
@@ -101,7 +103,11 @@ final class AppModel {
         await loadMe()
         var wait = firstWait
         while me == nil, isSignedIn, !Task.isCancelled {
-            try? await Task.sleep(for: wait)
+            do {
+                try await Task.sleep(for: wait)
+            } catch {
+                return  // the app left the front
+            }
             wait = min(wait * 2, .seconds(30))
             await loadMe()
         }

@@ -70,6 +70,8 @@ final class DocumentModel {
                 caches.write(text, Self.cacheName(documentID), userID: userID)
             }
         } catch {
+            // The notes were not reached: Notes offers the read again rather than waiting.
+            notesFailedToLoad = !notesAreLoaded
             self.error = error.localizedDescription
             return
         }
