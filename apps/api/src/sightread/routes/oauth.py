@@ -139,7 +139,44 @@ outline-offset:1px}
 .approve:hover{background:var(--accent-hover)}
 .deny{background:var(--fill);color:var(--text)}
 .deny:hover{background:var(--fill-strong)}
+/* The two sign-in buttons: Apple's black on light and white on dark, Google's white with
+   its grey border, the same size (docs/auth.md § 4, Signing in first). */
+.signin{display:flex;flex-direction:column;gap:10px;margin-top:24px}
+.signin a{display:flex;align-items:center;justify-content:center;gap:8px;height:44px;
+border-radius:999px;font:500 15px/1 inherit;font-family:inherit;text-decoration:none}
+.signin svg{width:18px;height:18px}
+.apple{background:#000;color:#fff}
+.google{background:#fff;color:#1f1f1f;border:1px solid #dadce0}
+@media(prefers-color-scheme:dark){.apple{background:#fff;color:#000}
+.google{background:#131314;color:#e3e3e3;border-color:#8e918f}}
 """
+
+# Apple's mark and Google's "G", drawn inline: the page loads nothing from outside.
+APPLE_MARK = (
+    "<svg viewBox='0 0 24 24' aria-hidden='true'><path fill='currentColor' d='M12.152 6.896c"
+    "-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 "
+    "1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 "
+    "2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415"
+    "-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623"
+    "-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245"
+    "-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715"
+    "-.688 3.559-1.701'/></svg>"
+)
+GOOGLE_MARK = (
+    "<svg viewBox='0 0 18 18' aria-hidden='true'>"
+    "<path fill='#4285F4' d='M17.64 9.2045c0-.6381-.0573-1.2518-.1636-1.8409H9v3.4814h4.8436"
+    "c-.2086 1.125-.8427 2.0782-1.7959 2.7164v2.2581h2.9087c1.7018-1.5668 2.6836-3.874 "
+    "2.6836-6.615z'/>"
+    "<path fill='#34A853' d='M9 18c2.43 0 4.4673-.806 5.9564-2.1805l-2.9087-2.2581c-.8059.54"
+    "-1.8368.859-3.0477.859-2.344 0-4.3282-1.5831-5.036-3.7104H.9574v2.3318C2.4382 15.9832 "
+    "5.4818 18 9 18z'/>"
+    "<path fill='#FBBC05' d='M3.964 10.71c-.18-.54-.2822-1.1168-.2822-1.71s.1023-1.17.2823"
+    "-1.71V4.9582H.9573A8.9965 8.9965 0 0 0 0 9c0 1.4523.3477 2.8268.9573 4.0418L3.964 "
+    "10.71z'/>"
+    "<path fill='#EA4335' d='M9 3.5795c1.3214 0 2.5077.4541 3.4405 1.346l2.5813-2.5814C"
+    "13.4632.8918 11.426 0 9 0 5.4818 0 2.4382 2.0168.9573 4.9582L3.964 7.29C4.6718 5.1627 "
+    "6.6559 3.5795 9 3.5795z'/></svg>"
+)
 
 
 def _page(title: str, body: str, status_code: int = 200) -> HTMLResponse:
@@ -305,30 +342,46 @@ async def _session_user(request: Request, db: DbSession) -> User | None:
 
 
 def _sign_in_page(request: Request, settings: Settings) -> RedirectResponse | HTMLResponse:
-    """Send the browser to Google, remembering the authorize request to come back to."""
-    if settings.google_oidc_configured:
-        request.session[POST_LOGIN_KEY] = request.url.path + (
-            f"?{request.url.query}" if request.url.query else ""
-        )
-        return RedirectResponse("/api/auth/login", status_code=302)
-    if not settings.dev_login_enabled:
+    """Send the browser to Google, or offer Apple beside it, remembering the authorize
+    request to come back to (docs/auth.md § 4, Signing in first)."""
+    if not (
+        settings.apple_signin_configured
+        or settings.google_oidc_configured
+        or settings.dev_login_enabled
+    ):
         return _page("Sign in required", "<p>Sign-in is unavailable on this deployment.</p>", 401)
-    # The dev login as a button, for a sign-in sheet with no web app beside it
-    # (docs/auth.md § 4, Without Google). The request is parked as it is for Google.
-    form_token = secrets.token_urlsafe(16)
-    request.session[DEV_LOGIN_FORM_KEY] = form_token
     request.session[POST_LOGIN_KEY] = request.url.path + (
         f"?{request.url.query}" if request.url.query else ""
     )
-    return _page(
-        "Sign in required",
-        "<p>This deployment has no Google sign-in configured.</p>"
-        "<form method='post' action='/api/auth/dev-login/form'>"
-        f"<input type='hidden' name='token' value='{form_token}'>"
-        "<div class='actions'><button class='approve' type='submit'>"
-        "Continue as dev@localhost</button></div></form>",
-        401,
-    )
+    if settings.google_oidc_configured and not settings.apple_signin_configured:
+        return RedirectResponse("/api/auth/login", status_code=302)
+
+    buttons = ""
+    if settings.apple_signin_configured:
+        buttons += (
+            f"<a class='apple' href='/api/auth/apple/login'>{APPLE_MARK}Sign in with Apple</a>"
+        )
+    if settings.google_oidc_configured:
+        buttons += f"<a class='google' href='/api/auth/login'>{GOOGLE_MARK}Sign in with Google</a>"
+    dev_form = ""
+    if settings.dev_login_enabled:
+        # The dev login as a button, for a sign-in sheet with no web app beside it
+        # (docs/auth.md § 4, Without Google).
+        form_token = secrets.token_urlsafe(16)
+        request.session[DEV_LOGIN_FORM_KEY] = form_token
+        dev_form = (
+            "<form method='post' action='/api/auth/dev-login/form'>"
+            f"<input type='hidden' name='token' value='{form_token}'>"
+            "<div class='actions'><button class='approve' type='submit'>"
+            "Continue as dev@localhost</button></div></form>"
+        )
+    if not buttons:
+        return _page(
+            "Sign in required",
+            f"<p>This deployment has no Google sign-in configured.</p>{dev_form}",
+            401,
+        )
+    return _page("Sign in to Ema Paper", f"<div class='signin'>{buttons}</div>{dev_form}", 401)
 
 
 @router.get("/oauth/authorize")
@@ -381,8 +434,8 @@ async def authorize(
     reach = (
         "<p class='note'>It will be able to do what you do in Ema Paper: submit documents, "
         "read and organize your Files, save text and notes, and talk to the agent about "
-        "them. It cannot delete anything for good, or reach your API keys, settings or "
-        "billing.</p>"
+        "them. It can delete your account when you ask it to. It cannot delete a file for "
+        "good, or reach your API keys, settings or billing.</p>"
         "<p class='terms'>Every page it parses and every answer of the agent uses credits "
         "from your plan, the same as on the web.</p>"
         if is_app

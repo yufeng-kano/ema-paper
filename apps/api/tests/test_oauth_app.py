@@ -82,6 +82,9 @@ async def test_the_app_consent_page_names_the_agent(make_client) -> None:
         ).text
     assert "talk to the agent" in pages[APP_REDIRECT_URI]
     assert "talk to the agent" not in pages["https://claude.ai/api/mcp/auth_callback"]
+    # Only the app may delete the account, and only its page says so.
+    assert "delete your account" in pages[APP_REDIRECT_URI]
+    assert "delete your account" not in pages["https://claude.ai/api/mcp/auth_callback"]
 
 
 async def test_the_app_token_opens_its_control_plane_routes_and_no_others(make_client) -> None:
@@ -107,11 +110,32 @@ async def test_the_app_token_opens_its_control_plane_routes_and_no_others(make_c
         ("GET", "/api/agents"),
         ("GET", "/api/billing"),
         ("GET", "/api/sandbox"),
-        ("DELETE", "/api/account"),
         ("GET", "/api/library"),
     ):
         refused = await client.request(method, path, headers=headers)
         assert refused.status_code == 401, (method, path)
+
+
+async def test_the_app_token_deletes_the_account(make_client) -> None:
+    client = make_client(oauth_app_redirect_uri=APP_REDIRECT_URI)
+    assert (await client.post("/api/auth/dev-login", headers=CSRF_HEADERS)).status_code == 200
+    tokens = await app_tokens(client)
+    client.cookies.clear()
+    headers = bearer(tokens["access_token"])
+
+    # A mutation without the header is refused before the token is read.
+    assert (await client.delete("/api/account", headers=headers)).status_code == 403
+    deleted = await client.delete("/api/account", headers={**headers, **CSRF_HEADERS})
+    assert deleted.status_code == 204
+    # The grant went with the account.
+    assert (await client.get("/api/me", headers=headers)).status_code == 401
+    refreshed = await token_request(
+        client,
+        grant_type="refresh_token",
+        refresh_token=tokens["refresh_token"],
+        client_id=tokens["client_id"],
+    )
+    assert refreshed.status_code == 400
 
 
 async def test_a_connector_token_and_an_api_key_do_not_open_the_app_routes(make_client) -> None:

@@ -18,7 +18,7 @@ What it leaves to the web app:
 - editing a document's text block by block, revisions and reverts;
 - agent settings, skills, subagents and memories;
 - API keys, billing, checkout and redeem codes;
-- *Delete Immediately*, *Empty Trash* and deleting the account;
+- *Delete Immediately* and *Empty Trash*;
 - uploading a file that is not a PDF or an image, since the data plane files parses only ([api.md](./api.md) § The library on the data plane);
 - the operator console.
 
@@ -50,7 +50,7 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 The app is a public OAuth client of the API's own authorization server ([auth.md](./auth.md) § 4).
 
 1. On its first sign-in it registers itself: `POST /oauth/register` with its one redirect URI. The `client_id` is kept in the Keychain.
-2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession`, with a PKCE S256 challenge and a random `state`. The reader signs in with Google there and approves the consent page.
+2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession`, with a PKCE S256 challenge and a random `state`. The reader signs in with Apple or Google there and approves the consent page. Apple's own sign-in runs inside that sheet ([auth.md](./auth.md) § Sign in with Apple): the app holds no Apple code.
 3. The session returns to the app's redirect URI. The app checks `state` and redeems the code at `POST /oauth/token` with the verifier.
 4. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else.
 

@@ -166,6 +166,7 @@ export default {
     backToFiles: '回到檔案',
     lede: '繼續使用你的帳戶。',
     google: '使用 Google 繼續',
+    apple: '透過 Apple 繼續',
     devSignIn: '開發模式登入',
     devSignInNote: '僅限本機開發環境。',
     copyright: '© {year} {name}',

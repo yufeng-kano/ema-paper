@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 SECRETS: dict[str, str] = {
     "SECRET_KEY": "secret_key",
     "GOOGLE_CLIENT_SECRET": "google_client_secret",
+    "APPLE_PRIVATE_KEY": "apple_private_key",
     "KANO_PROXY_API_KEY": "kano_proxy_api_key",
     "KANO_PAY_API_KEY": "kano_pay_api_key",
     "KANO_PAY_WEBHOOK_SECRET": "kano_pay_webhook_secret",

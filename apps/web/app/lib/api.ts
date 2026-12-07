@@ -498,10 +498,12 @@ export interface CatalogResponse {
 }
 
 /** What the public policy pages print (docs/api.md, `GET /api/site`): the deployment's
- *  support address and operator name, each null when `.env` leaves it empty. */
+ *  support address and operator name, each null when `.env` leaves it empty, and whether
+ *  the sign-in page offers Apple. */
 export interface SiteInfo {
   support_email: string | null
   operator_name: string | null
+  apple_sign_in: boolean
 }
 
 /** What a 402 says (docs/billing.md § Refusals): the credits the action needs, the balance,
@@ -1001,6 +1003,12 @@ export function deleteAccount(): Promise<void> {
  *  `WEB_URL/<locale>` (docs/auth.md § 1). A navigation, never a `fetch`. */
 export function loginUrl(locale: string): string {
   return `/api/auth/login?locale=${encodeURIComponent(locale)}`
+}
+
+/** Where *Continue with Apple* leads, as `loginUrl` does for Google (docs/auth.md § Sign in
+ *  with Apple). */
+export function appleLoginUrl(locale: string): string {
+  return `/api/auth/apple/login?locale=${encodeURIComponent(locale)}`
 }
 
 export function devLogin(): Promise<{ user: { id: number; email: string } }> {

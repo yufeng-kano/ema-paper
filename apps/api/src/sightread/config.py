@@ -68,6 +68,13 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # Sign in with Apple (docs/auth.md § Sign in with Apple): the team, the Services ID,
+    # the key's id and its .p8 PEM (line breaks may be written as \n). All four or none.
+    apple_team_id: str = ""
+    apple_client_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: str = ""
+
     auth_dev_mode: bool = False
     # The iOS app's OAuth redirect URI (docs/auth.md § 4, The iOS app): a private-use URI
     # scheme of the app's. Empty = the app cannot sign in, and its tokens are refused.
@@ -410,6 +417,21 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_apple(self) -> Settings:
+        apple = (
+            self.apple_team_id,
+            self.apple_client_id,
+            self.apple_key_id,
+            self.apple_private_key,
+        )
+        if any(apple) and not all(apple):
+            raise ValueError(
+                "Sign in with Apple needs all four of APPLE_TEAM_ID, APPLE_CLIENT_ID, "
+                "APPLE_KEY_ID and APPLE_PRIVATE_KEY, or none of them"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_secrets(self) -> Settings:
         if not self.secret_key:
             if self.app_env != "local":
@@ -594,6 +616,10 @@ class Settings(BaseSettings):
     @property
     def google_oidc_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def apple_signin_configured(self) -> bool:
+        return bool(self.apple_private_key)
 
     @property
     def kano_proxy_configured(self) -> bool:

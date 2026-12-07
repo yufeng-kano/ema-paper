@@ -2,10 +2,11 @@
 
 Six credential kinds, strictly separated. No password login anywhere.
 
-## 1. Web sessions — Google OIDC only
+## 1. Web sessions — Google or Apple
 
 - `GET /api/auth/login` → Google (Authorization Code + PKCE). The callback creates or updates the `users` row and creates a server-side session row.
-  - The `users` row is keyed by Google `sub`; email, name and avatar `picture` URL are refreshed on each sign-in.
+  - A Google account is found by its Google `sub` (`users.google_sub`); email, name and avatar `picture` URL are refreshed on each sign-in.
+- `GET /api/auth/apple/login` → Apple, the same session at the end (§ Sign in with Apple). It is what the App Store asks of an app that offers Google sign-in (guideline 4.8), and the web app offers it too, so an account made on the phone can sign in on the web.
   - The cookie is `HttpOnly; Secure; SameSite=Lax`. Its value is a random token stored **hashed** in `sessions`.
   - `Secure` is dropped in one case only: the dev login exists (below) and `APP_URL` is plain `http://`. The transient signed cookie follows the same rule. A desktop browser keeps a `Secure` cookie from `http://localhost`, but the iOS sign-in sheet (WebKit) drops it, and the app could not be tried against a local stack ([ios.md](./ios.md) § Signing in). No production deployment can meet the condition: the dev login does not exist there.
 - **The locale rides along.** `?locale=` is parked in the transient signed cookie, and the callback returns the visitor to `WEB_URL/<locale>` — `/en` or `/zh-TW`, every locale having a prefix ([web.md](./web.md) § Search engines, *The locale in the URL*).
@@ -33,6 +34,22 @@ Six credential kinds, strictly separated. No password login anywhere.
   - Signing in again creates a new session and starts the window over. The old session keeps working everywhere else until its own expiry, unless the web app signs it out first, which its *Sign in again* does.
   - Google is not asked to prompt again, so the window bounds what an old cookie can do, not what a stolen Google account can.
 - `GET /api/me` carries `console`: true while the console is on and the account holds any of its permissions, with no window. That is all the account menu needs to offer it.
+
+### Sign in with Apple
+
+Apple's web flow ([Sign in with Apple REST API](https://developer.apple.com/documentation/signinwithapplerestapi)), run by the server as Google's is. The iOS app reaches it through the sign-in page of `/oauth/authorize` (§ 4), in the same sign-in sheet, so the app holds no Apple code of its own.
+
+- **Configured** when `APPLE_TEAM_ID`, `APPLE_CLIENT_ID` (the Services ID), `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (the `.p8` key's PEM, its line breaks written as `\n` where `.env` cannot hold them) are all set. Otherwise `GET /api/auth/apple/login` answers **503** and no page offers Apple.
+- **The request.** `response_type=code`, `response_mode=form_post`, `scope=name email`, a `state` and a `nonce`, both kept in the transient signed cookie. No PKCE: Apple's authorize endpoint documents none. The redirect URI is `APP_URL/api/auth/apple/callback`, registered on the Services ID.
+- **Apple answers with a cross-site POST**, which carries no `SameSite=Lax` cookie, so the transient cookie that holds the state cannot be read there. `POST /api/auth/apple/callback` reads no cookie and writes none: it answers a page whose form, submitted by a line of script (a *Continue* button without script), posts the same `code` and `state`, or Apple's `error`, to `POST /api/auth/apple/finish`. That request is same-site, so the cookie rides along, and the code never lands in a URL, a history entry or an access log. The name Apple posts on the first sign-in only is not carried over: an Apple account's `name` stays empty.
+- **`/api/auth/apple/finish`** checks the state, redeems the code at Apple's token endpoint with a client secret (an ES256 JWT signed with the key: `iss` the team, `sub` the Services ID, `aud` `https://appleid.apple.com`, five minutes long, made for each request), and verifies the ID token against Apple's published keys: issuer, audience, expiry and the nonce.
+- **Which account.** The ID token's `sub` finds the account by `users.apple_sub`. A first Apple sign-in whose address Apple marks verified, that is not a private relay address (`is_private_email`), and that matches exactly one account with no Apple `sub` yet (trimmed, any letter case) whose address its own provider verified (`users.email_verified`), joins that account. Any other first sign-in makes a new account.
+  - Google's first sign-in does the same the other way: a verified Google address joins the one Apple account with no Google `sub` and the same verified address.
+  - The reason for both checks: an address the provider never verified could be anyone's, and joining on it would hand its account to whoever signs in next with that address.
+  - The address and `email_verified` are refreshed on each sign-in, by whichever provider signs in. An account made before this column existed counts as unverified until its next sign-in.
+- **The refresh token is kept, encrypted.** Apple asks that the account's tokens be revoked when it is deleted, and revocation needs one of them ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)). It is stored in `users.apple_refresh_token`, AES-256-GCM under a key derived from `SECRET_KEY` (HKDF-SHA256, its own `info`), replaced on each sign-in. Changing `SECRET_KEY` leaves the stored tokens unreadable: a deletion then deletes the account and logs that Apple was not told.
+- The rest is § 1's: the session, its cookie, the locale, the owner join (an Apple address counts as verified when the ID token says so) and the parked `/oauth/authorize` request.
+- An Apple sign-in error (the reader pressed *Cancel*: `user_cancelled_authorize`) returns to the web app, or to the parked request's sign-in page, with nothing changed.
 
 ## 2. Project API keys (data plane)
 
@@ -101,8 +118,8 @@ Implementation notes:
   - `chat` is the reader's own account as the app shows it: `GET /api/me`, the chat models, and the conversations with their attachments ([api.md](./api.md) § The app's bearer). It reaches no API key, no agent setting, no billing route and no console.
   - `chat` is checked: those routes take an access token only when its grant holds it. A connector's token and an API key are answered **401** there.
   - A connector cannot ask for `chat`: the scope follows the redirect URI, never the request's `scope`.
-  - The app's consent page says: *It will be able to do what you do in Ema Paper: submit documents, read and organize your Files, save text and notes, and talk to the agent about them. It cannot delete anything for good, or reach your API keys, settings or billing.*
-  - **What the scheme does not prove.** Another app on the phone can claim the same URI scheme, and registration is open. PKCE keeps a code another app intercepts useless, since only the app that started the flow holds the verifier. An app that runs the whole flow itself still needs the reader to sign in with Google and approve the consent page, which names the client and what it reaches.
+  - The app's consent page says: *It will be able to do what you do in Ema Paper: submit documents, read and organize your Files, save text and notes, and talk to the agent about them. It can delete your account when you ask it to. It cannot delete a file for good, or reach your API keys, settings or billing.*
+  - **What the scheme does not prove.** Another app on the phone can claim the same URI scheme, and registration is open. PKCE keeps a code another app intercepts useless, since only the app that started the flow holds the verifier. An app that runs the whole flow itself still needs the reader to sign in with Google or Apple and approve the consent page, which names the client and what it reaches.
 - **Error shapes.** `/oauth/register` and `/oauth/token` answer in RFC form (`{"error": "...", "error_description": "..."}`), because OAuth clients parse that.
   - The app's own error envelope stays on `/v1` and `/api`.
   - `/oauth/authorize` answers a browser, so it renders HTML or redirects.
@@ -113,7 +130,8 @@ Implementation notes:
 - **Consent CSRF**: the consent form carries a one-time token stored in the short-lived signed cookie; a cross-site form post cannot produce it.
   - That same cookie parks the authorize request while the user signs in with Google.
   - Only a path under `/oauth/authorize` is resumed.
-- **Without Google**: with no Google client configured, `/oauth/authorize` answers 401 with a page instead of redirecting to a Google client that does not exist. Where the dev login exists (`AUTH_DEV_MODE=true` and `APP_ENV=local`), the page holds a *Continue as dev@localhost* button (§ 1) that signs in and returns to the request, so a connector or the iOS app can be tried with no web app in between; anywhere else it says sign-in is unavailable.
+- **Signing in first.** Without a session, `/oauth/authorize` parks the request and sends the browser to Google, as before, while Apple is not configured. With Apple configured it answers a page with the buttons instead, *Sign in with Apple* and *Sign in with Google* (when Google is configured), each the start of its flow (§ 1), and the dev login's button below them where it exists. The page is English, as every page the OAuth server renders is.
+- **Without Google**: with neither Google nor Apple configured, `/oauth/authorize` answers 401 with a page instead of redirecting to a Google client that does not exist. Where the dev login exists (`AUTH_DEV_MODE=true` and `APP_ENV=local`), the page holds a *Continue as dev@localhost* button (§ 1) that signs in and returns to the request, so a connector or the iOS app can be tried with no web app in between; anywhere else it says sign-in is unavailable.
 - **`resource` (RFC 8707)** is accepted and ignored: this AS protects exactly one resource, `APP_URL + /mcp`.
 
 ## 5. Upload tickets — single-use, job-scoped (the MCP `parse` tool)
@@ -163,7 +181,7 @@ The connector's library tools hand the agent `curl` commands, as `parse` does, a
 
 ## Deleting the account
 
-A user deletes their own account from the settings dialog's *Account* section ([web.md](./web.md) § Deleting the account): `DELETE /api/account` (session + CSRF). It answers **204** with the session cookie cleared, as logout clears it.
+A user deletes their own account from the settings dialog's *Account* section ([web.md](./web.md) § Deleting the account): `DELETE /api/account` (session + CSRF). The iOS app deletes it from its Account tab with its own access token in place of the session ([api.md](./api.md) § The app's bearer, [ios.md](./ios.md)). It answers **204** with the session cookie cleared, as logout clears it.
 
 Everything of the account is gone at once: its rows, its files, its sessions on every device (their next request answers 401) and its connectors' tokens. There is no grace period and no undo; the confirmation is the dialog's.
 
@@ -199,7 +217,8 @@ One request does all of it, in this order:
 10. **The files go**: the user's tree `{WORKSPACES_DIR}/{user_id}`, the git directory `.repos/{user_id}`, the originals `.repos/{user_id}.sources`, the images `.repos/{user_id}.images`, the lock files, the crop directories of every collected job (`FIGURES_DIR`) and the upload-directory files of those jobs and of the chat attachments; then the marker.
     - Every removal goes through `safe_io`'s descriptors and follows no link ([workspace.md](./workspace.md) § Revisions).
     - A failure — a crop directory that will not go included — is logged, not answered, and keeps the marker: the rows are gone, and the sweep finishes the files.
-11. **The user's Pay refresh stamp is dropped** from the API's memory ([billing.md](./billing.md) § Kano Pay, *Refresh*), and the answer is 204 with the cookie cleared.
+11. **Apple is told**, for an account that holds an Apple refresh token (§ Sign in with Apple): `POST https://appleid.apple.com/auth/revoke` with it (`token_type_hint=refresh_token`), best effort and after the commit. A failure, a token that cannot be decrypted included, is logged without the token, and the deletion still answers 204. The token was read from the row before step 9.
+12. **The user's Pay refresh stamp is dropped** from the API's memory ([billing.md](./billing.md) § Kano Pay, *Refresh*), and the answer is 204 with the cookie cleared.
 
 - **The sweep finishes an interrupted deletion.** Every sweep ([jobs.md](./jobs.md) § Retention) lists `.repos/*.deleted`.
   - For a marker whose user row is gone, it removes what step 10 removes, the crops and uploads of the job ids the marker names included, and then the marker.
