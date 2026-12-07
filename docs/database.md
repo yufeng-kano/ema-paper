@@ -10,6 +10,8 @@ users            id PK, google_sub UNIQUE NULL, apple_sub UNIQUE NULL,
                                                   -- the account (docs/auth.md § 1)
                  apple_refresh_token TEXT NULL,   -- AES-256-GCM, for revocation at deletion
                                                   -- (docs/auth.md § Sign in with Apple)
+                 email_verified BOOL NOT NULL DEFAULT false,
+                                                  -- the last sign-in's provider verified email
                  email, name,
                  picture NULL,                    -- Google avatar URL, refreshed each sign-in
                  default_view VARCHAR(16) NOT NULL DEFAULT 'markdown',

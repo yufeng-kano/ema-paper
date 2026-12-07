@@ -345,7 +345,7 @@ Rules:
 | `DELETE /api/account` | **delete the account** |
 | `GET/POST /api/keys`, `DELETE /api/keys/{id}` | API keys; `POST` returns the created key (with plaintext) exactly once, unwrapped; `GET` wraps as `{keys: []}` |
 | `GET /api/site` (public) | `{support_email, operator_name, apple_sign_in}`: the deployment's support address, the operator's name, and whether Sign in with Apple is configured |
-| `GET /api/auth/apple/login`, `POST`/`GET /api/auth/apple/callback` | Sign in with Apple ([auth.md](./auth.md) § Sign in with Apple) |
+| `GET /api/auth/apple/login`, `POST /api/auth/apple/callback`, `POST /api/auth/apple/finish` | Sign in with Apple ([auth.md](./auth.md) § Sign in with Apple) |
 
 **`GET /api/me`**
 

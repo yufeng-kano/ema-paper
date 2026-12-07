@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..db.models import User
-from .apple import APPLE_METADATA_URL
+from .apple import APPLE_METADATA_URL, account_to_join
 
 GOOGLE_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
 DEV_USER_EMAIL = "dev@localhost"
@@ -63,18 +63,23 @@ async def upsert_user(
     email: str,
     name: str | None,
     picture: str | None = None,
+    verified: bool = False,
 ) -> User:
-    """A Google account is found by its Google `sub`; email, name and picture are refreshed
-    on each sign-in."""
+    """A Google account is found by its Google `sub`; a first Google sign-in with a verified
+    address joins the one Apple account it matches (docs/auth.md § Sign in with Apple, *Which
+    account*). Email, name and picture are refreshed on each sign-in."""
     user = (
         await db.execute(select(User).where(User.google_sub == google_sub))
     ).scalar_one_or_none()
+    if user is None and verified:
+        user = await account_to_join(db, User.google_sub, email)
+        if user is not None:
+            user.google_sub = google_sub
     if user is None:
-        user = User(google_sub=google_sub, email=email, name=name, picture=picture)
+        user = User(google_sub=google_sub)
         db.add(user)
-        await db.flush()
-        return user
     user.email = email
+    user.email_verified = verified
     user.name = name
     user.picture = picture
     await db.flush()

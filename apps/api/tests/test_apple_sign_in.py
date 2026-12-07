@@ -74,8 +74,8 @@ async def sign_in(client: AsyncClient, claims: dict, refresh_token: str = "apple
 
     oauth_app.authorize_access_token = exchange
     oauth_app.parse_id_token = id_token
-    return await client.get(
-        "/api/auth/apple/callback", params={"code": "c", "state": sent["state"][0]}
+    return await client.post(
+        "/api/auth/apple/finish", data={"code": "c", "state": sent["state"][0]}
     )
 
 
@@ -123,7 +123,7 @@ async def test_the_login_asks_for_a_posted_answer_with_a_nonce_and_no_pkce(
     assert "code_challenge" not in sent
 
 
-async def test_the_posted_answer_moves_on_to_the_get_without_touching_the_cookie(
+async def test_the_posted_answer_is_posted_on_without_touching_the_cookie(
     make_client,
 ) -> None:
     client = apple_client(make_client)
@@ -133,11 +133,14 @@ async def test_the_posted_answer_moves_on_to_the_get_without_touching_the_cookie
     )
     assert posted.status_code == 200
     assert "set-cookie" not in posted.headers
-    assert (
-        "content='0;url=/api/auth/apple/callback?code=c%26d&amp;state=s%27%3Cx%3E'" in posted.text
-    )
+    assert "action='/api/auth/apple/finish'" in posted.text
+    assert "name='code' value='c&amp;d'" in posted.text
+    assert "name='state' value='s&#x27;&lt;x&gt;'" in posted.text
+    # The name Apple posts once is not carried over.
+    assert "firstName" not in posted.text
     cancelled = await client.post("/api/auth/apple/callback", data={"error": "cancelled"})
-    assert "url=/api/auth/apple/callback?error=cancelled" in cancelled.text
+    assert "name='error' value='cancelled'" in cancelled.text
+    assert "name='code'" not in cancelled.text
 
 
 async def test_a_first_sign_in_makes_an_account_and_keeps_the_token_encrypted(
@@ -163,7 +166,7 @@ async def test_a_first_sign_in_makes_an_account_and_keeps_the_token_encrypted(
 async def test_a_verified_address_joins_the_google_account_it_matches(make_client) -> None:
     client = apple_client(make_client)
     async with client.app.state.sessionmaker() as db:
-        db.add(User(google_sub="google-1", email=" Reader@Example.com"))
+        db.add(User(google_sub="google-1", email=" Reader@Example.com", email_verified=True))
         await db.commit()
 
     await sign_in(client, {"sub": "apple-1", "email": "reader@example.com", "email_verified": True})
@@ -178,16 +181,22 @@ async def test_a_verified_address_joins_the_google_account_it_matches(make_clien
 
 
 @pytest.mark.parametrize(
-    "claims",
+    ("google_verified", "claims"),
     [
-        {"email_verified": "false"},
-        {"email_verified": "true", "is_private_email": "true"},
+        (True, {"email_verified": "false"}),
+        (True, {"email_verified": "true", "is_private_email": "true"}),
+        # An address Google never verified could be anyone's.
+        (False, {"email_verified": "true"}),
     ],
 )
-async def test_an_unverified_or_relay_address_makes_a_new_account(make_client, claims) -> None:
+async def test_an_unverified_or_relay_address_makes_a_new_account(
+    make_client, google_verified, claims
+) -> None:
     client = apple_client(make_client)
     async with client.app.state.sessionmaker() as db:
-        db.add(User(google_sub="google-1", email="reader@example.com"))
+        db.add(
+            User(google_sub="google-1", email="reader@example.com", email_verified=google_verified)
+        )
         await db.commit()
 
     await sign_in(client, {"sub": "apple-1", "email": "reader@example.com", **claims})
@@ -196,12 +205,28 @@ async def test_an_unverified_or_relay_address_makes_a_new_account(make_client, c
     assert (new.google_sub, new.apple_sub) == (None, "apple-1")
 
 
+async def test_a_first_google_sign_in_joins_the_apple_account_it_matches(
+    make_client, monkeypatch
+) -> None:
+    client = apple_client(make_client, google_client_id="id", google_client_secret="secret")
+    await sign_in(client, {"sub": "apple-1", "email": "r@example.com", "email_verified": "true"})
+    client.cookies.clear()
+
+    async def exchange(request):
+        return {"userinfo": {"sub": "google-1", "email": "R@example.com", "email_verified": True}}
+
+    monkeypatch.setattr(client.app.state.oauth.google, "authorize_access_token", exchange)
+    assert (await client.get("/api/auth/callback")).status_code == 302
+    [user] = await users(client)
+    assert (user.google_sub, user.apple_sub) == ("google-1", "apple-1")
+
+
 async def test_cancelling_changes_nothing_and_a_callback_without_a_login_is_refused(
     make_client,
 ) -> None:
     client = apple_client(make_client)
     await client.get("/api/auth/apple/login")
-    cancelled = await client.get("/api/auth/apple/callback", params={"error": "cancelled"})
+    cancelled = await client.post("/api/auth/apple/finish", data={"error": "cancelled"})
     assert cancelled.status_code == 302
     assert (
         "set-cookie" not in cancelled.headers
@@ -210,7 +235,7 @@ async def test_cancelling_changes_nothing_and_a_callback_without_a_login_is_refu
     assert await users(client) == []
 
     fresh = apple_client(make_client)
-    refused = await fresh.get("/api/auth/apple/callback", params={"code": "c", "state": "s"})
+    refused = await fresh.post("/api/auth/apple/finish", data={"code": "c", "state": "s"})
     assert refused.status_code == 400
 
 
@@ -240,6 +265,14 @@ async def test_the_authorize_page_offers_both_and_returns_to_the_request(make_cl
 
     signed_in = await sign_in(client, {"sub": "apple-1", "email": "r@example.com"})
     assert signed_in.headers["location"].startswith("/oauth/authorize?")
+
+    # Without Google, on a local stack, the dev login stays beside Apple.
+    local = apple_client(make_client)
+    client_id = (await register_client(local)).json()["client_id"]
+    page = await local.get("/oauth/authorize", params={**params, "client_id": client_id})
+    assert "href='/api/auth/apple/login'" in page.text
+    assert "href='/api/auth/login'" not in page.text
+    assert "Continue as dev@localhost" in page.text
 
 
 async def test_deleting_the_account_revokes_its_apple_token(make_client, monkeypatch) -> None:

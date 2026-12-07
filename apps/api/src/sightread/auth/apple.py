@@ -18,6 +18,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from joserfc import jwt
+from joserfc.errors import JoseError
 from joserfc.jwk import ECKey
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,33 +83,40 @@ async def upsert_apple_user(
     address; otherwise a new account. The address and the refresh token are refreshed."""
     sub = claims["sub"]
     email = claims["email"]
+    verified = claims_bool(claims, "email_verified")
     user = (await db.execute(select(User).where(User.apple_sub == sub))).scalar_one_or_none()
-    if (
-        user is None
-        and claims_bool(claims, "email_verified")
-        and not claims_bool(claims, "is_private_email")
-    ):
-        matches = list(
-            (
-                await db.execute(
-                    select(User)
-                    .where(User.apple_sub.is_(None))
-                    .where(func.lower(func.trim(User.email)) == email.strip().lower())
-                    .limit(2)
-                )
-            ).scalars()
-        )
-        if len(matches) == 1:
-            user = matches[0]
+    if user is None and verified and not claims_bool(claims, "is_private_email"):
+        user = await account_to_join(db, User.apple_sub, email)
+        if user is not None:
             user.apple_sub = sub
     if user is None:
         user = User(apple_sub=sub, email=email)
         db.add(user)
     user.email = email
+    user.email_verified = verified
     if refresh_token:
         user.apple_refresh_token = encrypt_refresh_token(settings, refresh_token)
     await db.flush()
     return user
+
+
+async def account_to_join(db: AsyncSession, provider_sub, email: str) -> User | None:
+    """The one account a first sign-in with a verified address joins (docs/auth.md § Sign
+    in with Apple, *Which account*): no `sub` of this provider yet, the same address
+    (trimmed, any letter case), verified by the provider that set it. None when there is
+    no such account or more than one."""
+    matches = list(
+        (
+            await db.execute(
+                select(User)
+                .where(provider_sub.is_(None))
+                .where(User.email_verified.is_(True))
+                .where(func.lower(func.trim(User.email)) == email.strip().lower())
+                .limit(2)
+            )
+        ).scalars()
+    )
+    return matches[0] if len(matches) == 1 else None
 
 
 def claims_bool(claims: dict, name: str) -> bool:
@@ -136,6 +144,7 @@ async def revoke(settings: Settings, user_id: int, stored: str) -> None:
             logger.warning(
                 "account %d: Apple refused the revocation (%d)", user_id, response.status_code
             )
-    # The account is deleted either way. A key that will not load is a ValueError.
-    except (httpx.HTTPError, InvalidTag, ValueError) as exc:
+    # The account is deleted either way. A key that will not load is a ValueError or a
+    # JoseError.
+    except (httpx.HTTPError, InvalidTag, ValueError, JoseError) as exc:
         logger.warning("account %d: Apple was not told: %s", user_id, type(exc).__name__)

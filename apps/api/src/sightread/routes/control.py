@@ -13,7 +13,6 @@ import secrets
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlencode
 
 from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, Form, Query, Request, Response, status
@@ -139,12 +138,11 @@ async def callback(request: Request, db: DbSession, settings: AppSettings):
     if not claims.get("sub") or not claims.get("email"):
         raise ApiError(400, "auth", "Google sign-in returned no usable identity")
 
+    verified = claims.get("email_verified") is True
     user = await upsert_user(
-        db, claims["sub"], claims["email"], claims.get("name"), claims.get("picture")
+        db, claims["sub"], claims["email"], claims.get("name"), claims.get("picture"), verified
     )
-    return await _finish_sign_in(
-        request, db, settings, user, verified=claims.get("email_verified") is True
-    )
+    return await _finish_sign_in(request, db, settings, user, verified=verified)
 
 
 async def _finish_sign_in(
@@ -200,24 +198,35 @@ async def apple_callback_post(
     error: Annotated[str, Form()] = "",
 ) -> HTMLResponse:
     """Apple's cross-site POST carries no Lax cookie, so the state cannot be checked here.
-    A page that moves itself to the GET, a navigation from this origin that the cookie
-    rides along with, hands the answer on (docs/auth.md § Sign in with Apple)."""
-    query = urlencode({"error": error} if error else {"code": code, "state": state})
-    target = html.escape(f"/api/auth/apple/callback?{query}", quote=True)
+    A page posts the answer on to `/api/auth/apple/finish`, a same-site request that the
+    cookie rides along with, so the code never lands in a URL or a log (docs/auth.md § Sign
+    in with Apple)."""
+    fields = {"error": error} if error else {"code": code, "state": state}
+    inputs = "".join(
+        f"<input type='hidden' name='{name}' value='{html.escape(value, quote=True)}'>"
+        for name, value in fields.items()
+    )
     return HTMLResponse(
         "<!doctype html><html><head><meta charset='utf-8'>"
-        f"<meta http-equiv='refresh' content='0;url={target}'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<meta name='referrer' content='no-referrer'><title>Signing in</title></head>"
-        f"<body><p><a href='{target}'>Continue</a></p></body></html>",
+        f"<body><form method='post' action='/api/auth/apple/finish'>{inputs}"
+        "<noscript><button type='submit'>Continue</button></noscript></form>"
+        "<script>document.forms[0].submit()</script></body></html>",
         headers={"Cache-Control": "no-store"},
     )
 
 
-@router.get("/auth/apple/callback")
-async def apple_callback(request: Request, db: DbSession, settings: AppSettings):
+@router.post("/auth/apple/finish")
+async def apple_finish(
+    request: Request,
+    db: DbSession,
+    settings: AppSettings,
+    error: Annotated[str, Form()] = "",
+):
     if not settings.apple_signin_configured:
         raise ApiError(503, "internal", "Sign in with Apple is not configured on this deployment")
-    if request.query_params.get("error"):
+    if error:
         # The reader pressed Cancel: back where they started, nothing changed.
         request.session.pop(APPLE_NONCE_KEY, None)
         return RedirectResponse(_after_sign_in(request, settings), status_code=302)

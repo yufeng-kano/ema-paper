@@ -344,45 +344,44 @@ async def _session_user(request: Request, db: DbSession) -> User | None:
 def _sign_in_page(request: Request, settings: Settings) -> RedirectResponse | HTMLResponse:
     """Send the browser to Google, or offer Apple beside it, remembering the authorize
     request to come back to (docs/auth.md § 4, Signing in first)."""
-    if settings.apple_signin_configured:
-        request.session[POST_LOGIN_KEY] = request.url.path + (
-            f"?{request.url.query}" if request.url.query else ""
-        )
-        google = (
-            f"<a class='google' href='/api/auth/login'>{GOOGLE_MARK}Sign in with Google</a>"
-            if settings.google_oidc_configured
-            else ""
-        )
-        return _page(
-            "Sign in to Ema Paper",
-            "<div class='signin'>"
-            f"<a class='apple' href='/api/auth/apple/login'>{APPLE_MARK}Sign in with Apple</a>"
-            f"{google}</div>",
-            401,
-        )
-    if settings.google_oidc_configured:
-        request.session[POST_LOGIN_KEY] = request.url.path + (
-            f"?{request.url.query}" if request.url.query else ""
-        )
-        return RedirectResponse("/api/auth/login", status_code=302)
-    if not settings.dev_login_enabled:
+    if not (
+        settings.apple_signin_configured
+        or settings.google_oidc_configured
+        or settings.dev_login_enabled
+    ):
         return _page("Sign in required", "<p>Sign-in is unavailable on this deployment.</p>", 401)
-    # The dev login as a button, for a sign-in sheet with no web app beside it
-    # (docs/auth.md § 4, Without Google). The request is parked as it is for Google.
-    form_token = secrets.token_urlsafe(16)
-    request.session[DEV_LOGIN_FORM_KEY] = form_token
     request.session[POST_LOGIN_KEY] = request.url.path + (
         f"?{request.url.query}" if request.url.query else ""
     )
-    return _page(
-        "Sign in required",
-        "<p>This deployment has no Google sign-in configured.</p>"
-        "<form method='post' action='/api/auth/dev-login/form'>"
-        f"<input type='hidden' name='token' value='{form_token}'>"
-        "<div class='actions'><button class='approve' type='submit'>"
-        "Continue as dev@localhost</button></div></form>",
-        401,
-    )
+    if settings.google_oidc_configured and not settings.apple_signin_configured:
+        return RedirectResponse("/api/auth/login", status_code=302)
+
+    buttons = ""
+    if settings.apple_signin_configured:
+        buttons += (
+            f"<a class='apple' href='/api/auth/apple/login'>{APPLE_MARK}Sign in with Apple</a>"
+        )
+    if settings.google_oidc_configured:
+        buttons += f"<a class='google' href='/api/auth/login'>{GOOGLE_MARK}Sign in with Google</a>"
+    dev_form = ""
+    if settings.dev_login_enabled:
+        # The dev login as a button, for a sign-in sheet with no web app beside it
+        # (docs/auth.md § 4, Without Google).
+        form_token = secrets.token_urlsafe(16)
+        request.session[DEV_LOGIN_FORM_KEY] = form_token
+        dev_form = (
+            "<form method='post' action='/api/auth/dev-login/form'>"
+            f"<input type='hidden' name='token' value='{form_token}'>"
+            "<div class='actions'><button class='approve' type='submit'>"
+            "Continue as dev@localhost</button></div></form>"
+        )
+    if not buttons:
+        return _page(
+            "Sign in required",
+            f"<p>This deployment has no Google sign-in configured.</p>{dev_form}",
+            401,
+        )
+    return _page("Sign in to Ema Paper", f"<div class='signin'>{buttons}</div>{dev_form}", 401)
 
 
 @router.get("/oauth/authorize")

@@ -77,6 +77,11 @@ class User(Base):
     # Apple's refresh token, AES-256-GCM, kept to revoke at deletion (docs/auth.md § Sign in
     # with Apple).
     apple_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Whether the provider that signed in last verified `email`: only a verified address is
+    # joined by the other provider's first sign-in (docs/auth.md § Sign in with Apple).
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Google avatar URL, refreshed on each sign-in (docs/auth.md § 1).
