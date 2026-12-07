@@ -1,6 +1,6 @@
 """The iOS app's native sign-in (docs/auth.md § 4, Native sign-in).
 
-The app signs in with Apple's system sheet or the Google Sign-In SDK and hands over the
+The app signs in with Apple's system sheet or Google's own sign-in page and hands over the
 provider's ID token. It is verified here against the provider's published keys, never
 trusted on its word: signature, issuer, audience, expiry and the nonce the app made.
 """
