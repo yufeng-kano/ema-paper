@@ -67,7 +67,7 @@ The app is a public OAuth client of the API's own authorization server ([auth.md
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
 - A registration the server refuses (a deployment whose `OAUTH_APP_REDIRECT_URI` is not the app's) shows the app's own sentence, not the server's.
 - A token or a refresh answered `invalid_client` forgets the `client_id` too, so the next sign-in registers again.
-- A native sign-in answered `unauthorized_client` (a client registered for another redirect URI) forgets the `client_id` the same way. That answer and `invalid_request` (a provider the deployment does not take) show the app's own sentence, as a refused registration does.
+- A native sign-in's trade answered `invalid_client` or `unauthorized_client` (a client registered for another redirect URI) forgets the `client_id`, registers again and trades once more with the same ID token: the reader is not sent back to the provider. That answer and `invalid_request` (a provider the deployment does not take) show the app's own sentence, as a refused registration does.
 - **Signing out** waits for a refresh that is out, revokes the grant at `POST /oauth/revoke` with the newest refresh token, and deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
 - No token is logged, shown, or put in a URL.
 - **Against a local stack** (`APP_ENV=local`, `AUTH_DEV_MODE=true`, plain `http://`), the web sign-in's sheet shows the dev login's button in place of Google ([auth.md](./auth.md) § 1).

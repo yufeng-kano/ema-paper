@@ -463,6 +463,25 @@ extension SignInTests {
         #expect(secrets.read(TokenStore.tokensKey) == nil)
     }
 
+    @Test @MainActor func aClientTheServerForgotRegistersAgainAndTradesOnce() async {
+        let paths = Locked<[String]>([])
+        let (model, secrets) = Self.model(apple: true) { request, body in
+            let path = request.url!.path()
+            let registrations = paths.withLock { $0.append(path); return $0.filter { $0 == "/oauth/register" }.count }
+            if path == "/oauth/register" {
+                return .json(#"{"client_id": "client-\#(registrations)"}"#, status: 201)
+            }
+            return formFields(body)["client_id"] == "client-1"
+                ? .json(#"{"error": "invalid_client", "error_description": "Unknown client_id"}"#, status: 401)
+                : .json(Self.issued)
+        }
+        await model.signInWithApple(identityToken: "t", authorizationCode: "c", nonce: Nonce())
+        #expect(model.isSignedIn)
+        #expect(model.error == nil)
+        #expect(paths.withLock { $0 } == ["/oauth/register", "/oauth/token", "/oauth/register", "/oauth/token"])
+        #expect(secrets.read(TokenStore.clientKey) == Data("client-2".utf8))
+    }
+
     @Test @MainActor func aTradeAnsweredInvalidClientRegistersAgainNextTime() async {
         let (model, secrets) = Self.model(apple: true) { request, _ in
             request.url!.path() == "/oauth/register"

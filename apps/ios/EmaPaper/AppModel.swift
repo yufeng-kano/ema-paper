@@ -90,7 +90,7 @@ final class AppModel {
                 return nil  // the reader cancelled on Google's page
             }
             let idToken = try await google.idToken(fromCallback: callback, pkce: pkce)
-            return try await self.oauth.exchange(idToken: idToken, provider: "google", nonce: nonce.raw, authorizationCode: nil, clientID: clientID)
+            return try await self.trade(idToken: idToken, provider: "google", nonce: nonce, authorizationCode: nil, clientID: clientID)
         }
     }
 
@@ -98,7 +98,20 @@ final class AppModel {
     /// of the credential, and the raw nonce whose hash the request carried.
     func signInWithApple(identityToken: String, authorizationCode: String?, nonce: Nonce) async {
         await signIn { clientID in
-            try await self.oauth.exchange(idToken: identityToken, provider: "apple", nonce: nonce.raw, authorizationCode: authorizationCode, clientID: clientID)
+            try await self.trade(idToken: identityToken, provider: "apple", nonce: nonce, authorizationCode: authorizationCode, clientID: clientID)
+        }
+    }
+
+    /// The native sign-in's trade at the token endpoint. A client the server no longer
+    /// knows, or one registered for another redirect URI, registers again and trades once
+    /// more: the reader has signed in to the provider already, and its token is still good.
+    private func trade(idToken: String, provider: String, nonce: Nonce, authorizationCode: String?, clientID: String) async throws -> Tokens {
+        do {
+            return try await oauth.exchange(idToken: idToken, provider: provider, nonce: nonce.raw, authorizationCode: authorizationCode, clientID: clientID)
+        } catch let refusal as OAuthError where refusal.error == OAuthError.invalidClient || refusal.error == OAuthError.unauthorizedClient {
+            await tokens.forgetClient()
+            let registered = try await tokens.clientID()
+            return try await oauth.exchange(idToken: idToken, provider: provider, nonce: nonce.raw, authorizationCode: authorizationCode, clientID: registered)
         }
     }
 
