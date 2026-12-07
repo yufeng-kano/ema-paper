@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     apple_client_id: str = ""
     apple_key_id: str = ""
     apple_private_key: str = ""
+    # The iOS app's native sign-in (docs/auth.md § 4, Native sign-in): the audience of the
+    # ID tokens it hands over. Empty = that provider's native sign-in is off.
+    apple_bundle_id: str = ""
+    google_ios_client_id: str = ""
 
     auth_dev_mode: bool = False
     # The iOS app's OAuth redirect URI (docs/auth.md § 4, The iOS app): a private-use URI
@@ -429,6 +433,11 @@ class Settings(BaseSettings):
                 "Sign in with Apple needs all four of APPLE_TEAM_ID, APPLE_CLIENT_ID, "
                 "APPLE_KEY_ID and APPLE_PRIVATE_KEY, or none of them"
             )
+        if self.apple_bundle_id and not all(apple):
+            raise ValueError(
+                "APPLE_BUNDLE_ID needs APPLE_TEAM_ID, APPLE_CLIENT_ID, APPLE_KEY_ID and "
+                "APPLE_PRIVATE_KEY"
+            )
         return self
 
     @model_validator(mode="after")
@@ -620,6 +629,14 @@ class Settings(BaseSettings):
     @property
     def apple_signin_configured(self) -> bool:
         return bool(self.apple_private_key)
+
+    @property
+    def apple_native_configured(self) -> bool:
+        return self.apple_signin_configured and bool(self.apple_bundle_id)
+
+    @property
+    def google_native_configured(self) -> bool:
+        return bool(self.google_ios_client_id)
 
     @property
     def kano_proxy_configured(self) -> bool:

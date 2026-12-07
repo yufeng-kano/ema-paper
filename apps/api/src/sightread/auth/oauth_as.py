@@ -202,6 +202,12 @@ async def _issue_tokens(
     )
 
 
+async def issue_app_tokens(db: AsyncSession, *, client_id: str, user_id: int) -> IssuedTokens:
+    """The app's native sign-in: a token pair holding the app's four scopes, with no code
+    (docs/auth.md § 4, Native sign-in)."""
+    return await _issue_tokens(db, client_id=client_id, user_id=user_id, scope=APP_GRANTED_SCOPE)
+
+
 async def exchange_code(
     db: AsyncSession, *, code: str, code_verifier: str, client_id: str, redirect_uri: str | None
 ) -> IssuedTokens | None:

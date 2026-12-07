@@ -20,7 +20,17 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
+from ..admin.groups import join_owner_group
+from ..auth.apple import APPLE_ISSUER, claims_bool, upsert_apple_user
 from ..auth.deps import AppSettings, DbSession
+from ..auth.native import (
+    APPLE_KEYS_URL,
+    GOOGLE_ISSUERS,
+    GOOGLE_KEYS_URL,
+    NativeSignInError,
+    redeem_apple_code,
+    verify_id_token,
+)
 from ..auth.oauth_as import (
     APP_GRANTED_SCOPE,
     CODE_CHALLENGE_METHOD,
@@ -28,16 +38,18 @@ from ..auth.oauth_as import (
     LIBRARY_SCOPE,
     ORGANIZE_SCOPE,
     SCOPE,
+    IssuedTokens,
     RegistrationError,
     exchange_code,
     get_client,
+    issue_app_tokens,
     issue_code,
     refresh_tokens,
     register_client,
     revoke_client_grants,
     valid_redirect_uri,
 )
-from ..auth.oidc import DEV_LOGIN_FORM_KEY, POST_LOGIN_KEY
+from ..auth.oidc import DEV_LOGIN_FORM_KEY, POST_LOGIN_KEY, upsert_user
 from ..auth.sessions import SESSION_COOKIE, resolve_session
 from ..config import Settings
 from ..db.models import OAuthClient, User
@@ -50,6 +62,11 @@ router = APIRouter(tags=["oauth"])
 CONSENT_STATE_KEY = "oauth_consent"
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+# The iOS app's native sign-in (docs/auth.md § 4, Native sign-in): RFC 8693 token exchange
+# of a provider's ID token.
+TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"  # noqa: S105
+ID_TOKEN_TYPE = "urn:ietf:params:oauth:token-type:id_token"  # noqa: S105
 
 
 def _oauth_error(status_code: int, error: str, description: str) -> JSONResponse:
@@ -506,16 +523,25 @@ async def authorize_decision(
 
 @router.post("/oauth/token")
 async def token(
+    request: Request,
     db: DbSession,
+    settings: AppSettings,
     grant_type: Annotated[str, Form()] = "",
     code: Annotated[str, Form()] = "",
     code_verifier: Annotated[str, Form()] = "",
     redirect_uri: Annotated[str | None, Form()] = None,
     refresh_token: Annotated[str, Form()] = "",
     client_id: Annotated[str, Form()] = "",
+    subject_token: Annotated[str, Form()] = "",
+    subject_token_type: Annotated[str, Form()] = "",
+    provider: Annotated[str, Form()] = "",
+    nonce: Annotated[str, Form()] = "",
+    authorization_code: Annotated[str, Form()] = "",
 ):
-    """Code + PKCE or a refresh token in, an access/refresh pair out (docs/auth.md § 4)."""
-    if not client_id or await get_client(db, client_id) is None:
+    """Code + PKCE, a refresh token, or the app's provider ID token in, an access/refresh
+    pair out (docs/auth.md § 4)."""
+    client = await get_client(db, client_id) if client_id else None
+    if client is None:
         return _oauth_error(401, "invalid_client", "Unknown client_id")
 
     if grant_type == "authorization_code":
@@ -532,16 +558,78 @@ async def token(
         if not refresh_token:
             return _oauth_error(400, "invalid_request", "refresh_token is required")
         issued = await refresh_tokens(db, refresh_token=refresh_token, client_id=client_id)
+    elif grant_type == TOKEN_EXCHANGE:
+        if not settings.oauth_app_redirect_uri or (
+            settings.oauth_app_redirect_uri not in client.redirect_uris
+        ):
+            return _oauth_error(400, "unauthorized_client", "Only the app signs in natively")
+        if subject_token_type != ID_TOKEN_TYPE or not subject_token or not nonce:
+            return _oauth_error(
+                400, "invalid_request", "subject_token, its id_token type and nonce are required"
+            )
+        if provider == "apple" and settings.apple_native_configured:
+            keys_url, issuers, audience = (
+                APPLE_KEYS_URL,
+                [APPLE_ISSUER],
+                settings.apple_bundle_id,
+            )
+        elif provider == "google" and settings.google_native_configured:
+            keys_url, issuers, audience = (
+                GOOGLE_KEYS_URL,
+                GOOGLE_ISSUERS,
+                settings.google_ios_client_id,
+            )
+        else:
+            return _oauth_error(400, "invalid_request", "This provider cannot sign in here")
+        try:
+            claims = await verify_id_token(
+                subject_token, keys_url=keys_url, issuers=issuers, audience=audience, nonce=nonce
+            )
+            apple_refresh = (
+                await redeem_apple_code(settings, authorization_code)
+                if provider == "apple" and authorization_code
+                else None
+            )
+        except NativeSignInError:
+            return _oauth_error(400, "invalid_grant", "The sign-in could not be verified")
+        if provider == "apple":
+            verified = claims_bool(claims, "email_verified")
+            user = await upsert_apple_user(
+                db, claims, apple_refresh, settings, refresh_client=settings.apple_bundle_id
+            )
+        else:
+            verified = claims.get("email_verified") is True
+            user = await upsert_user(
+                db,
+                claims["sub"],
+                claims["email"],
+                claims.get("name"),
+                claims.get("picture"),
+                verified,
+            )
+        await join_owner_group(
+            db,
+            settings,
+            user,
+            verified=verified,
+            ip=request.client.host if request.client else None,
+        )
+        issued = await issue_app_tokens(db, client_id=client_id, user_id=user.id)
     else:
         return _oauth_error(
-            400, "unsupported_grant_type", "Use authorization_code or refresh_token"
+            400,
+            "unsupported_grant_type",
+            f"Use authorization_code, refresh_token or {TOKEN_EXCHANGE}",
         )
 
     if issued is None:
         await db.rollback()
         return _oauth_error(400, "invalid_grant", "The grant is invalid, expired or already used")
     await db.commit()
+    return _token_answer(issued)
 
+
+def _token_answer(issued: IssuedTokens) -> JSONResponse:
     return JSONResponse(
         headers=NO_STORE,
         content={
