@@ -402,6 +402,33 @@ extension SignInTests {
         #expect(model.error == nil)
     }
 
+    @Test @MainActor func cancellingOnGooglesPageIsNoError() async {
+        let paths = Locked<[String]>([])
+        let (model, _) = Self.model(google: "123-abc.apps.googleusercontent.com") { request, _ in
+            paths.withLock { $0.append(request.url!.path()) }
+            return .json(#"{"client_id": "client-1"}"#, status: 201)
+        }
+        await model.signInWithGoogle { url, scheme in
+            let state = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!.first { $0.name == "state" }!.value!
+            return URL(string: "\(scheme):/oauth2callback?error=access_denied&state=\(state)")!
+        }
+        #expect(!model.isSignedIn)
+        #expect(model.error == nil)
+        #expect(paths.withLock { $0 } == ["/oauth/register"])
+    }
+
+    @Test @MainActor func aProviderTheServerDoesNotTakeSaysSoInTheAppsWords() async {
+        let (model, secrets) = Self.model(apple: true) { request, _ in
+            request.url!.path() == "/oauth/register"
+                ? .json(#"{"client_id": "client-1"}"#, status: 201)
+                : .json(#"{"error": "unauthorized_client", "error_description": "Only the app signs in natively"}"#, status: 400)
+        }
+        await model.signInWithApple(identityToken: "t", authorizationCode: nil, nonce: Nonce())
+        #expect(model.error == String(localized: "error.signin_unavailable"))
+        // Registered for another redirect URI: the next sign-in registers again.
+        #expect(secrets.read(TokenStore.clientKey) == nil)
+    }
+
     @Test @MainActor func appleTradesItsIdentityTokenAndPassesItsCodeOn() async {
         let trade = Locked<[String: String]>([:])
         let (model, _) = Self.model(apple: true) { request, body in

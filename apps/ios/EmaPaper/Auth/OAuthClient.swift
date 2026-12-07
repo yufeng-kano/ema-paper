@@ -12,6 +12,7 @@ struct OAuthError: Error, Equatable, Sendable {
 
     static let invalidGrant = "invalid_grant"
     static let invalidClient = "invalid_client"
+    static let unauthorizedClient = "unauthorized_client"
 }
 
 extension OAuthError: LocalizedError {
@@ -102,7 +103,13 @@ struct OAuthClient: Sendable {
             "client_id": clientID,
         ]
         fields["authorization_code"] = authorizationCode
-        return try await token(fields)
+        do {
+            return try await token(fields)
+        } catch let error as OAuthError where error.error == "invalid_request" || error.error == OAuthError.unauthorizedClient {
+            // The deployment does not take this provider or this client: its text is for
+            // whoever runs the server, not for the reader.
+            throw OAuthError(error: error.error, description: String(localized: "error.signin_unavailable"))
+        }
     }
 
     func refresh(_ refreshToken: String, clientID: String) async throws -> Tokens {

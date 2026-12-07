@@ -85,6 +85,10 @@ final class AppModel {
             } catch {
                 return nil  // the reader closed the page
             }
+            let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            if items.contains(where: { $0.name == "error" && $0.value == "access_denied" }) {
+                return nil  // the reader cancelled on Google's page
+            }
             let idToken = try await google.idToken(fromCallback: callback, pkce: pkce)
             return try await self.oauth.exchange(idToken: idToken, provider: "google", nonce: nonce.raw, authorizationCode: nil, clientID: clientID)
         }
@@ -109,7 +113,9 @@ final class AppModel {
             do {
                 guard let obtained = try await obtain(clientID) else { return }
                 issued = obtained
-            } catch let refusal as OAuthError where refusal.error == OAuthError.invalidClient {
+            } catch let refusal as OAuthError where refusal.error == OAuthError.invalidClient || refusal.error == OAuthError.unauthorizedClient {
+                // A client the server no longer knows, or one registered for another
+                // redirect URI: the next sign-in registers again.
                 await tokens.forgetClient()
                 throw refusal
             }
