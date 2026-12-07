@@ -11,6 +11,10 @@ EMA_WEB_URL = https:/$()/app.example.invalid
 // which CFBundleURLTypes registers.
 EMA_OAUTH_REDIRECT_SCHEME = emapaper
 EMA_OAUTH_REDIRECT_URI = $(EMA_OAUTH_REDIRECT_SCHEME):/$()/oauth/callback
+// The native sign-in (docs/ios.md § Signing in): YES when the deployment's APPLE_BUNDLE_ID is
+// EMA_BUNDLE_ID, and the deployment's GOOGLE_IOS_CLIENT_ID. NO and empty turn each off.
+EMA_SIGN_IN_WITH_APPLE = NO
+EMA_GOOGLE_IOS_CLIENT_ID =
 // The bundle identifier and the signing team.
 EMA_BUNDLE_ID = invalid.example.emapaper
 DEVELOPMENT_TEAM =

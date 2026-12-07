@@ -90,6 +90,21 @@ struct OAuthClient: Sendable {
         ])
     }
 
+    /// The native sign-in: a provider's ID token traded for the app's own tokens (RFC 8693,
+    /// docs/auth.md § 4, Native sign-in). `nonce` is the raw one, whose hash the provider got.
+    func exchange(idToken: String, provider: String, nonce: String, authorizationCode: String?, clientID: String) async throws -> Tokens {
+        var fields = [
+            "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
+            "subject_token": idToken,
+            "subject_token_type": "urn:ietf:params:oauth:token-type:id_token",
+            "provider": provider,
+            "nonce": nonce,
+            "client_id": clientID,
+        ]
+        fields["authorization_code"] = authorizationCode
+        return try await token(fields)
+    }
+
     func refresh(_ refreshToken: String, clientID: String) async throws -> Tokens {
         try await token([
             "grant_type": "refresh_token",

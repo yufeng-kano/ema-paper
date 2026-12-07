@@ -2350,6 +2350,23 @@
         }
       }
     },
+    "signin.google": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with Google"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 Google 登入"
+          }
+        }
+      }
+    },
     "signin.tagline": {
       "extractionState": "manual",
       "localizations": {
@@ -2363,6 +2380,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "把論文讀成乾淨的文字，\n有問題直接問 Agent。"
+          }
+        }
+      }
+    },
+    "signin.web": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in on the web"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在網頁登入"
           }
         }
       }

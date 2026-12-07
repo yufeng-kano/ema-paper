@@ -38,8 +38,12 @@
 	<string>1</string>
 	<key>EMAApiURL</key>
 	<string>$(EMA_API_URL)</string>
+	<key>EMAGoogleIOSClientID</key>
+	<string>$(EMA_GOOGLE_IOS_CLIENT_ID)</string>
 	<key>EMAOAuthRedirectURI</key>
 	<string>$(EMA_OAUTH_REDIRECT_URI)</string>
+	<key>EMASignInWithApple</key>
+	<string>$(EMA_SIGN_IN_WITH_APPLE)</string>
 	<key>EMAWebURL</key>
 	<string>$(EMA_WEB_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

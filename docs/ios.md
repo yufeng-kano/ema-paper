@@ -44,6 +44,8 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 | `EMA_OAUTH_REDIRECT_URI` | the app's redirect URI, the deployment's `OAUTH_APP_REDIRECT_URI` |
 | `EMA_OAUTH_REDIRECT_SCHEME` | that URI's scheme alone, which `CFBundleURLTypes` registers; an xcconfig cannot take it out of the URI |
 | `EMA_BUNDLE_ID`, `DEVELOPMENT_TEAM` | the bundle identifier and the signing team |
+| `EMA_SIGN_IN_WITH_APPLE` | `YES` when the deployment's `APPLE_BUNDLE_ID` is this bundle identifier: the sign-in screen shows Apple's button. The App ID needs Sign in with Apple, and the target always carries its entitlement |
+| `EMA_GOOGLE_IOS_CLIENT_ID` | the deployment's `GOOGLE_IOS_CLIENT_ID`, a Google OAuth client of type iOS for this bundle identifier. Empty = no Google button |
 
 - The tracked file holds placeholders. `Config/Local.xcconfig`, gitignored, overrides them with a deployment's real values.
 - To run against an API on the same Mac, `Local.xcconfig` sets the two URLs for Debug alone: `EMA_API_URL[config=Debug] = http:/$()/localhost:8000`. A Debug build sets `NSAllowsLocalNetworking`, which lets plain `http` reach local addresses and nothing else; a Release build does not set it.
@@ -53,10 +55,13 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 
 The app is a public OAuth client of the API's own authorization server ([auth.md](./auth.md) § 4).
 
-1. On its first sign-in it registers itself: `POST /oauth/register` with its one redirect URI. The `client_id` is kept in the Keychain.
-2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession` (SwiftUI's `webAuthenticationSession`), with a PKCE S256 challenge and a random `state`. The reader signs in with Google there and approves the consent page.
-3. The session returns to the app's redirect URI. The app checks `state` and redeems the code at `POST /oauth/token` with the verifier.
-4. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else. The Keychain items are kept per API URL, so a build that points at another server (a Debug build at a local API) holds its own grant and never spends or deletes the one another server issued.
+1. On its first sign-in it registers itself: `POST /oauth/register` with its one redirect URI. The `client_id` is kept in the Keychain, and every grant below names it.
+2. The reader signs in with Apple or Google in the app itself, and no page of this server opens (*Native sign-in*, [auth.md](./auth.md) § 4). Each sign-in makes a random nonce and gives the provider its SHA-256, in hex.
+   - **Apple.** SwiftUI's `SignInWithAppleButton` opens the system's sheet, asking for the email alone. It answers an identity token and an authorization code.
+   - **Google.** Google's own page for installed apps opens in an `ASWebAuthenticationSession` (SwiftUI's `webAuthenticationSession`): `https://accounts.google.com/o/oauth2/v2/auth` with the iOS client, `scope=openid email profile`, a PKCE S256 challenge, a random `state` and the nonce's hash. It returns to the client's reversed id as a scheme, `com.googleusercontent.apps.<id>:/oauth2callback`; the app checks `state` and redeems the code at `https://oauth2.googleapis.com/token` with the verifier and no secret. It keeps the `id_token` alone; Google's access token is dropped, and nothing of Google's is stored. No Google SDK: the flow is these two requests.
+3. The app trades the ID token at `POST /oauth/token` with `grant_type=urn:ietf:params:oauth:grant-type:token-exchange`, `subject_token`, `subject_token_type=urn:ietf:params:oauth:token-type:id_token`, `provider`, the raw `nonce`, and Apple's `authorization_code`.
+4. **The web sign-in.** A deployment that configures neither provider gets the earlier flow: *Sign in* opens `GET /oauth/authorize` in the web authentication session with a PKCE S256 challenge and a random `state`; the reader signs in there and approves the consent page, and the app checks `state` and redeems the code at `POST /oauth/token` with the verifier. A Debug build offers it under the providers too, as *Sign in on the web*, for the dev login of a local stack.
+5. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else. The Keychain items are kept per API URL, so a build that points at another server (a Debug build at a local API) holds its own grant and never spends or deletes the one another server issued.
 
 - **Refreshing.** A request answered **401** refreshes once and is sent again. Refreshes are serialized in one actor, because a refresh token is single use: two at once would spend it twice and sign the reader out.
 - A refresh answered `invalid_grant` signs the reader out: the tokens are deleted and the sign-in screen shows.
@@ -64,7 +69,8 @@ The app is a public OAuth client of the API's own authorization server ([auth.md
 - A token or a refresh answered `invalid_client` forgets the `client_id` too, so the next sign-in registers again.
 - **Signing out** waits for a refresh that is out, revokes the grant at `POST /oauth/revoke` with the newest refresh token, and deletes the tokens and every cache of the account (§ Caches) whatever that answered. The `client_id` stays.
 - No token is logged, shown, or put in a URL.
-- **Against a local stack** (`APP_ENV=local`, `AUTH_DEV_MODE=true`, plain `http://`), the sign-in sheet shows the dev login's button in place of Google ([auth.md](./auth.md) § 1).
+- **Against a local stack** (`APP_ENV=local`, `AUTH_DEV_MODE=true`, plain `http://`), the web sign-in's sheet shows the dev login's button in place of Google ([auth.md](./auth.md) § 1).
+- Closing Apple's sheet or Google's page leaves the sign-in screen as it was, with no error.
 
 ## The API client
 
@@ -87,7 +93,7 @@ What each screen calls:
 
 ## Screens
 
-- **Sign in.** The mark, one sentence, *Sign in*. The button names no provider: the sheet it opens offers Sign in with Apple and Google (App Review guideline 4.8).
+- **Sign in.** The mark, one sentence, then Apple's *Sign in with Apple* button and *Sign in with Google*, each shown when configured (§ Configuration). Apple's comes first and is as large as Google's (App Review guideline 4.8). With neither configured, one *Sign in* button opens the web sign-in.
 - **Files.** The system's Files app is the model. On an iPhone a `TabView` holds *Files*, *Agent* and *Account*, so the bar is the system's own and gets out of the way on a scroll down. On an iPad a `NavigationSplitView` holds the folder tree, the Agent, the Trash and the account in its sidebar.
   - A folder is a plain list: its name in the bar with the search field under it, and below the top folder the name is a menu with Rename and New Folder.
   - A folder's row has the system's filled folder icon and the count of what is directly in it. A document's row has its `created_at` date, its kind, pages and state. The list ends with the count of its rows.
@@ -194,7 +200,7 @@ apps/ios/
   Config/App.xcconfig         # the deployment's values, placeholders
   EmaPaper/
     EmaPaperApp.swift         # the app and its root view
-    Auth/                     # the OAuth flow, PKCE, the Keychain, the token refresher
+    Auth/                     # the OAuth flows, Google's sign-in, PKCE, the Keychain, the token refresher
     API/                      # APIClient, the payload types, errors, SSE
     Files/                    # the library, its operations, the Trash, upload
     Document/                 # the document, notes and original views; the scheme handler
@@ -209,6 +215,6 @@ apps/ios/
 - Swift Testing, run with `xcodebuild test` on a simulator.
 - No test reaches a network: `URLSession` runs on a stub `URLProtocol` ([testing.md](./testing.md) § Cost safety — users' upstream keys are real money, which holds for the app too).
 - While the app is only the host of its unit tests it makes no model: it reads no Keychain item, cache or network of the app installed under the same bundle id. The tests make their own models on stubs.
-- Covered: PKCE and the authorize URL, the `state` check, the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
+- Covered: PKCE and the authorize URL, the `state` check, the native sign-in (Google's authorize URL, its code redeemed with the verifier, the nonce's hash sent and the raw nonce traded, Apple's code passed on, a refused trade), the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
 - Each signed-in screen is also laid out in the test host's window on fixture answers, at an iPhone's and an iPad's size. With `TEST_RUNNER_EMA_SNAPSHOT_DIR` set, each is written there as a PNG.
 - The app is never pointed at a paid deployment to test it.

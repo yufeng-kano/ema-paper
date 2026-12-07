@@ -33,6 +33,12 @@ targets:
       # The licences of what the app bundles, shown under Account.
       - path: ../../THIRD_PARTY_NOTICES
         buildPhase: resources
+    # Sign in with Apple's sheet needs it; the button shows only when EMA_SIGN_IN_WITH_APPLE
+    # is YES (docs/ios.md § Configuration).
+    entitlements:
+      path: EmaPaper/EmaPaper.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
     info:
       path: EmaPaper/Info.plist
       properties:
@@ -46,6 +52,8 @@ targets:
         EMAApiURL: $(EMA_API_URL)
         EMAWebURL: $(EMA_WEB_URL)
         EMAOAuthRedirectURI: $(EMA_OAUTH_REDIRECT_URI)
+        EMASignInWithApple: $(EMA_SIGN_IN_WITH_APPLE)
+        EMAGoogleIOSClientID: $(EMA_GOOGLE_IOS_CLIENT_ID)
         ITSAppUsesNonExemptEncryption: false
         # Plain HTTP to a local address, for a backend on this Mac, in Debug builds alone
         # (docs/ios.md § Configuration). Nothing wider, and never in Release.

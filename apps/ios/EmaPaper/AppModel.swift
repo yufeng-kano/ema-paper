@@ -10,6 +10,8 @@ final class AppModel {
     let config: AppConfig
     let api: APIClient
     private let oauth: OAuthClient
+    /// Nil when the deployment has no Google client of type iOS.
+    let google: GoogleSignIn?
     private let tokens: TokenStore
     private let defaults: UserDefaults
     let caches: AccountCaches
@@ -25,11 +27,12 @@ final class AppModel {
     /// the model providers (docs/ios.md § Screens, *The AI notice*).
     private(set) var hasAIConsent = false
 
-    init(config: AppConfig, session: URLSession, secrets: SecretStore, defaults: UserDefaults = .standard, caches: AccountCaches = AccountCaches()) {
+    init(config: AppConfig, session: URLSession, secrets: SecretStore, defaults: UserDefaults = .standard, caches: AccountCaches = AccountCaches(), googleTokenURL: URL = GoogleSignIn.tokenURL) {
         self.config = config
         self.defaults = defaults
         self.caches = caches
         oauth = OAuthClient(config: config, session: session)
+        google = config.googleClientID.map { GoogleSignIn(clientID: $0, session: session, tokenURL: googleTokenURL) }
         tokens = TokenStore(oauth: oauth, secrets: secrets)
         api = APIClient(config: config, session: session, tokens: tokens)
         // Read here, not through the actor, so the first frame is the right screen. A
@@ -53,27 +56,64 @@ final class AppModel {
         }
     }
 
-    /// The whole sign-in (docs/ios.md § Signing in). `authenticate` opens the authorization
+    /// The web sign-in (docs/ios.md § Signing in). `authenticate` opens the authorization
     /// page in the system's web authentication session and returns the callback URL.
     func signIn(authenticate: (URL) async throws -> URL) async {
+        await signIn { clientID in
+            let pkce = PKCE()
+            let callback: URL
+            do {
+                callback = try await authenticate(self.oauth.authorizeURL(clientID: clientID, pkce: pkce))
+            } catch {
+                return nil  // the reader closed the sheet
+            }
+            let code = try OAuthClient.code(fromCallback: callback, state: pkce.state)
+            return try await self.oauth.redeem(code: code, verifier: pkce.verifier, clientID: clientID)
+        }
+    }
+
+    /// Google's native sign-in. `authenticate` opens Google's page in the web authentication
+    /// session and returns the callback URL on the scheme it is given.
+    func signInWithGoogle(authenticate: (URL, String) async throws -> URL) async {
+        guard let google else { return }
+        await signIn { clientID in
+            let pkce = PKCE()
+            let nonce = Nonce()
+            let callback: URL
+            do {
+                callback = try await authenticate(google.authorizeURL(pkce: pkce, nonce: nonce), google.callbackScheme)
+            } catch {
+                return nil  // the reader closed the page
+            }
+            let idToken = try await google.idToken(fromCallback: callback, pkce: pkce)
+            return try await self.oauth.exchange(idToken: idToken, provider: "google", nonce: nonce.raw, authorizationCode: nil, clientID: clientID)
+        }
+    }
+
+    /// Apple's native sign-in, once its sheet answered: the identity token and the code
+    /// of the credential, and the raw nonce whose hash the request carried.
+    func signInWithApple(identityToken: String, authorizationCode: String?, nonce: Nonce) async {
+        await signIn { clientID in
+            try await self.oauth.exchange(idToken: identityToken, provider: "apple", nonce: nonce.raw, authorizationCode: authorizationCode, clientID: clientID)
+        }
+    }
+
+    /// What every sign-in shares: the registered client, its tokens kept, the library
+    /// opened. `obtain` answers nil when the reader closed the sheet.
+    private func signIn(obtain: (String) async throws -> Tokens?) async {
         isSigningIn = true
         defer { isSigningIn = false }
         do {
             let clientID = try await tokens.clientID()
-            let pkce = PKCE()
-            let callback: URL
+            let issued: Tokens
             do {
-                callback = try await authenticate(oauth.authorizeURL(clientID: clientID, pkce: pkce))
-            } catch {
-                return  // the reader closed the sheet
-            }
-            let code = try OAuthClient.code(fromCallback: callback, state: pkce.state)
-            do {
-                await tokens.store(try await oauth.redeem(code: code, verifier: pkce.verifier, clientID: clientID))
+                guard let obtained = try await obtain(clientID) else { return }
+                issued = obtained
             } catch let refusal as OAuthError where refusal.error == OAuthError.invalidClient {
                 await tokens.forgetClient()
                 throw refusal
             }
+            await tokens.store(issued)
             error = nil
             library = LibraryModel(api: api, caches: caches, cachedUserID: nil)
             isSignedIn = true

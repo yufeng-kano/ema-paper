@@ -20,7 +20,7 @@ struct PKCE: Sendable {
         Data(SHA256.hash(data: Data(verifier.utf8))).base64URLEncoded
     }
 
-    private static func randomURLSafe(byteCount: Int) -> String {
+    static func randomURLSafe(byteCount: Int) -> String {
         var generator = SystemRandomNumberGenerator()
         return Data((0..<byteCount).map { _ in UInt8.random(in: .min ... .max, using: &generator) }).base64URLEncoded
     }

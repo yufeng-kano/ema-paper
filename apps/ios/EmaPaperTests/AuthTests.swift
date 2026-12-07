@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import EmaPaper
@@ -301,5 +302,148 @@ extension SignInTests {
         #expect(local.read("k") == nil)
         local.delete("k")
         #expect(production.read("k") == Data("grant".utf8))
+    }
+}
+
+@Suite struct NativeSignInTests {
+    static let issued = #"{"access_token": "a1", "refresh_token": "r1", "token_type": "Bearer", "expires_in": 3600, "scope": "parse library organize chat"}"#
+
+    static func sha256Hex(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    @MainActor static func model(google: String? = nil, apple: Bool = false, handler: @escaping StubURLProtocol.Handler) -> (AppModel, MemorySecrets) {
+        let (session, stub) = StubURLProtocol.session(handler)
+        let config = AppConfig(apiURL: stub.apiURL, webURL: stub.webURL, redirectURI: stub.redirectURI, signInWithApple: apple, googleClientID: google)
+        let secrets = MemorySecrets()
+        let model = AppModel(
+            config: config, session: session, secrets: secrets,
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            googleTokenURL: stub.apiURL.appending(path: "/google/token")
+        )
+        return (model, secrets)
+    }
+
+    @Test func googleReturnsToTheReversedClientID() {
+        let google = GoogleSignIn(clientID: "123-abc.apps.googleusercontent.com", session: .shared)
+        #expect(google.callbackScheme == "com.googleusercontent.apps.123-abc")
+        #expect(google.redirectURI == "com.googleusercontent.apps.123-abc:/oauth2callback")
+    }
+
+    @Test @MainActor func googleRedeemsItsCodeAndTradesTheIDTokenWithTheRawNonce() async throws {
+        let requests = Locked<[(String, [String: String])]>([])
+        let (model, secrets) = Self.model(google: "123-abc.apps.googleusercontent.com") { request, body in
+            // The registration's body is JSON, not a form.
+            let path = request.url!.path()
+            requests.withLock { $0.append((path, path == "/oauth/register" ? [:] : formFields(body))) }
+            switch request.url!.path() {
+            case "/oauth/register": return .json(#"{"client_id": "client-1"}"#, status: 201)
+            case "/google/token": return .json(#"{"access_token": "google-access", "id_token": "google-id-token", "expires_in": 3599}"#)
+            case "/oauth/token": return .json(Self.issued)
+            default: return .json("{}", status: 404)
+            }
+        }
+        let sent = Locked<[String: String]>([:])
+        await model.signInWithGoogle { url, scheme in
+            #expect(scheme == "com.googleusercontent.apps.123-abc")
+            #expect(url.host() == "accounts.google.com")
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
+            let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+            sent.withLock { $0 = query }
+            return URL(string: "\(scheme):/oauth2callback?code=google-code&state=\(query["state"]!)")!
+        }
+
+        #expect(model.isSignedIn)
+        #expect(model.error == nil)
+        let query = sent.withLock { $0 }
+        #expect(query["client_id"] == "123-abc.apps.googleusercontent.com")
+        #expect(query["redirect_uri"] == "com.googleusercontent.apps.123-abc:/oauth2callback")
+        #expect(query["scope"] == "openid email profile")
+        #expect(query["code_challenge_method"] == "S256")
+        let seen = requests.withLock { $0 }
+        #expect(seen.map(\.0) == ["/oauth/register", "/google/token", "/oauth/token"])
+        let google = seen[1].1
+        #expect(google["grant_type"] == "authorization_code")
+        #expect(google["code"] == "google-code")
+        #expect(google["client_id"] == "123-abc.apps.googleusercontent.com")
+        #expect(google["client_secret"] == nil)
+        #expect(PKCE(verifier: google["code_verifier"]!, state: "").challenge == query["code_challenge"])
+        let trade = seen[2].1
+        #expect(trade["grant_type"] == "urn:ietf:params:oauth:grant-type:token-exchange")
+        #expect(trade["subject_token"] == "google-id-token")
+        #expect(trade["subject_token_type"] == "urn:ietf:params:oauth:token-type:id_token")
+        #expect(trade["provider"] == "google")
+        #expect(trade["client_id"] == "client-1")
+        #expect(trade["authorization_code"] == nil)
+        // Google got the hash; the server gets the raw nonce, which never left in a URL.
+        #expect(Self.sha256Hex(trade["nonce"]!) == query["nonce"])
+        #expect(trade["nonce"] != query["nonce"])
+        #expect(try JSONDecoder().decode(Tokens.self, from: secrets.read(TokenStore.tokensKey)!) == Tokens(accessToken: "a1", refreshToken: "r1"))
+    }
+
+    @Test @MainActor func aGoogleCallbackWithAnotherStateRedeemsNothing() async {
+        let paths = Locked<[String]>([])
+        let (model, _) = Self.model(google: "123-abc.apps.googleusercontent.com") { request, _ in
+            paths.withLock { $0.append(request.url!.path()) }
+            return .json(#"{"client_id": "client-1"}"#, status: 201)
+        }
+        await model.signInWithGoogle { _, scheme in URL(string: "\(scheme):/oauth2callback?code=c&state=forged")! }
+        #expect(!model.isSignedIn)
+        #expect(model.error != nil)
+        #expect(paths.withLock { $0 } == ["/oauth/register"])
+    }
+
+    @Test @MainActor func closingGooglesPageIsNoError() async {
+        let (model, _) = Self.model(google: "123-abc.apps.googleusercontent.com") { _, _ in
+            .json(#"{"client_id": "client-1"}"#, status: 201)
+        }
+        await model.signInWithGoogle { _, _ in throw CancellationError() }
+        #expect(!model.isSignedIn)
+        #expect(model.error == nil)
+    }
+
+    @Test @MainActor func appleTradesItsIdentityTokenAndPassesItsCodeOn() async {
+        let trade = Locked<[String: String]>([:])
+        let (model, _) = Self.model(apple: true) { request, body in
+            switch request.url!.path() {
+            case "/oauth/register": return .json(#"{"client_id": "client-1"}"#, status: 201)
+            case "/oauth/token":
+                trade.withLock { $0 = formFields(body) }
+                return .json(Self.issued)
+            default: return .json("{}", status: 404)
+            }
+        }
+        let nonce = Nonce()
+        await model.signInWithApple(identityToken: "apple-id-token", authorizationCode: "apple-code", nonce: nonce)
+        #expect(model.isSignedIn)
+        let form = trade.withLock { $0 }
+        #expect(form["provider"] == "apple")
+        #expect(form["subject_token"] == "apple-id-token")
+        #expect(form["authorization_code"] == "apple-code")
+        #expect(form["nonce"] == nonce.raw)
+        #expect(nonce.hashed == Self.sha256Hex(nonce.raw))
+    }
+
+    @Test @MainActor func aRefusedTradeSignsNoOneIn() async {
+        let (model, secrets) = Self.model(apple: true) { request, _ in
+            request.url!.path() == "/oauth/register"
+                ? .json(#"{"client_id": "client-1"}"#, status: 201)
+                : .json(#"{"error": "invalid_grant", "error_description": "The sign-in could not be verified"}"#, status: 400)
+        }
+        await model.signInWithApple(identityToken: "t", authorizationCode: nil, nonce: Nonce())
+        #expect(!model.isSignedIn)
+        #expect(model.error != nil)
+        #expect(secrets.read(TokenStore.tokensKey) == nil)
+    }
+
+    @Test @MainActor func aTradeAnsweredInvalidClientRegistersAgainNextTime() async {
+        let (model, secrets) = Self.model(apple: true) { request, _ in
+            request.url!.path() == "/oauth/register"
+                ? .json(#"{"client_id": "client-1"}"#, status: 201)
+                : .json(#"{"error": "invalid_client", "error_description": "Unknown client_id"}"#, status: 401)
+        }
+        await model.signInWithApple(identityToken: "t", authorizationCode: nil, nonce: Nonce())
+        #expect(!model.isSignedIn)
+        #expect(secrets.read(TokenStore.clientKey) == nil)
     }
 }

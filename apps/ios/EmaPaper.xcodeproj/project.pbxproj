@@ -11,6 +11,7 @@
 		08666F150FB0CCD5D242A698 /* SSE.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E6840B8E117920CC3193F50 /* SSE.swift */; };
 		0CBFC2C60990FE8234AC6B52 /* EmaPaperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 878070BC6041770AA7E1829D /* EmaPaperApp.swift */; };
 		0DD69F54F7C038B9FFFA98C2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0C6160F5B71C7B4B8CDE5927 /* PrivacyInfo.xcprivacy */; };
+		0F86A0A3D0ADC4E8ABD918A9 /* GoogleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FEC141698B780916E08C10A /* GoogleSignIn.swift */; };
 		10535FA2B9247BDB2531EC7A /* SecretStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BD1FB77A504AA65DFCA257 /* SecretStore.swift */; };
 		14B71D90FDAE72D401179FE3 /* ReaderPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C11518AA366D2E356FBDD80A /* ReaderPage.swift */; };
 		1708AC417C3A1B030BC68CF9 /* AccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FB88727D5B1BE3D254CFE70 /* AccountTests.swift */; };
@@ -78,12 +79,14 @@
 		3B907C8436A8AB3B97FEFA65 /* App.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = App.xcconfig; sourceTree = "<group>"; };
 		3E7A3D635DD13F77F657B6C5 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
 		40A01B1E7F8079D4176EB447 /* EmaPaper.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = EmaPaper.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4727D246F89C76582DD454D1 /* EmaPaper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EmaPaper.entitlements; sourceTree = "<group>"; };
 		4817BAD7431D9CE9FEA4B205 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
 		4CD6F90FF79B5C249F1768A2 /* RecordedPayloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedPayloadTests.swift; sourceTree = "<group>"; };
 		5093EB7895520F63E161A2F6 /* APIError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIError.swift; sourceTree = "<group>"; };
 		50D231609E84031CBEAA4C0A /* ScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTests.swift; sourceTree = "<group>"; };
 		58E16059CFCDFDB07E90803B /* DocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentTests.swift; sourceTree = "<group>"; };
 		5BC389276C238380F0AD8D0C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		5FEC141698B780916E08C10A /* GoogleSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GoogleSignIn.swift; sourceTree = "<group>"; };
 		647DFE51900B7755C547389F /* ChatThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThread.swift; sourceTree = "<group>"; };
 		69ABA1C8B467BE365EFB2462 /* AIConsentSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIConsentSheet.swift; sourceTree = "<group>"; };
 		71E8FEF4EE76086DCAFE2421 /* MediaStream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaStream.swift; sourceTree = "<group>"; };
@@ -131,6 +134,7 @@
 		324317DF49D7C6B66E564D1C /* Auth */ = {
 			isa = PBXGroup;
 			children = (
+				5FEC141698B780916E08C10A /* GoogleSignIn.swift */,
 				18388FDBF6ADEF916521142D /* OAuthClient.swift */,
 				937EE78F5A472F6C233F181A /* PKCE.swift */,
 				74BD1FB77A504AA65DFCA257 /* SecretStore.swift */,
@@ -230,6 +234,7 @@
 				69ABA1C8B467BE365EFB2462 /* AIConsentSheet.swift */,
 				D3C6512D022E88A510EBF8AF /* AppConfig.swift */,
 				8BB9EF979B391BE48949DBFB /* AppModel.swift */,
+				4727D246F89C76582DD454D1 /* EmaPaper.entitlements */,
 				878070BC6041770AA7E1829D /* EmaPaperApp.swift */,
 				9973CCB955CD107D57A81B0C /* Info.plist */,
 			);
@@ -394,6 +399,7 @@
 				0CBFC2C60990FE8234AC6B52 /* EmaPaperApp.swift in Sources */,
 				50D7AFDC34D8D75F04FFF4BE /* FilePickers.swift in Sources */,
 				EC22AEE2E09B9F57E4816E30 /* FilesView.swift in Sources */,
+				0F86A0A3D0ADC4E8ABD918A9 /* GoogleSignIn.swift in Sources */,
 				8D3051C1B4FCB3427345339B /* JSONValue.swift in Sources */,
 				CAC4C85BE322DA11A62EABEE /* LibraryModel.swift in Sources */,
 				B58C287E54B678E7E1EEE6A1 /* MediaStream.swift in Sources */,
@@ -443,6 +449,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = EmaPaper/EmaPaper.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				EMA_ALLOW_LOCAL_NETWORKING = YES;
@@ -549,6 +556,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = EmaPaper/EmaPaper.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				EMA_ALLOW_LOCAL_NETWORKING = NO;
