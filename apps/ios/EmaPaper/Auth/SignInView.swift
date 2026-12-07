@@ -1,7 +1,7 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The mark, one sentence, *Continue with Google* (docs/ios.md § Screens).
+/// The mark, one sentence, *Sign in* (docs/ios.md § Screens).
 struct SignInView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.webAuthenticationSession) private var webAuthenticationSession

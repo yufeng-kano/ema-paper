@@ -87,7 +87,7 @@ What each screen calls:
 
 ## Screens
 
-- **Sign in.** The mark, one sentence, *Continue with Google*.
+- **Sign in.** The mark, one sentence, *Sign in*. The button names no provider: the sheet it opens offers Sign in with Apple and Google (App Review guideline 4.8).
 - **Files.** The system's Files app is the model. On an iPhone a `TabView` holds *Files*, *Agent* and *Account*, so the bar is the system's own and gets out of the way on a scroll down. On an iPad a `NavigationSplitView` holds the folder tree, the Agent, the Trash and the account in its sidebar.
   - A folder is a plain list: its name in the bar with the search field under it, and below the top folder the name is a menu with Rename and New Folder.
   - A folder's row has the system's filled folder icon and the count of what is directly in it. A document's row has its `created_at` date, its kind, pages and state. The list ends with the count of its rows.
