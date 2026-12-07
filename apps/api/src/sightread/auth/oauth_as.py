@@ -167,7 +167,7 @@ async def _live_grant(
     return row
 
 
-async def _issue_tokens(
+async def issue_tokens(
     db: AsyncSession, *, client_id: str, user_id: int, scope: str
 ) -> IssuedTokens:
     access_token = secrets.token_urlsafe(32)
@@ -218,7 +218,7 @@ async def exchange_code(
 
     # A code is single use; burning it before the tokens exist keeps a replay useless.
     grant.revoked_at = utcnow()
-    return await _issue_tokens(
+    return await issue_tokens(
         db, client_id=grant.client_id, user_id=grant.user_id, scope=grant.scope
     )
 
@@ -231,7 +231,7 @@ async def refresh_tokens(
     if grant is None or grant.client_id != client_id:
         return None
     grant.revoked_at = utcnow()
-    return await _issue_tokens(
+    return await issue_tokens(
         db, client_id=grant.client_id, user_id=grant.user_id, scope=grant.scope
     )
 

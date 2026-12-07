@@ -10,6 +10,9 @@ users            id PK, google_sub UNIQUE NULL, apple_sub UNIQUE NULL,
                                                   -- the account (docs/auth.md § 1)
                  apple_refresh_token TEXT NULL,   -- AES-256-GCM, for revocation at deletion
                                                   -- (docs/auth.md § Sign in with Apple)
+                 apple_app_refresh_token TEXT NULL,
+                                                  -- the same, issued to the iOS app's bundle ID
+                                                  -- by its native sign-in (docs/auth.md § 4)
                  email_verified BOOL NOT NULL DEFAULT false,
                                                   -- the last sign-in's provider verified email
                  email, name,

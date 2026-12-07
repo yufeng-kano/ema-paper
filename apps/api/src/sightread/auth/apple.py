@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 APPLE_ISSUER = "https://appleid.apple.com"
 APPLE_METADATA_URL = f"{APPLE_ISSUER}/.well-known/openid-configuration"
 APPLE_REVOKE_URL = f"{APPLE_ISSUER}/auth/revoke"
+APPLE_TOKEN_URL = f"{APPLE_ISSUER}/auth/token"
 # A client secret lives this long; one is made for each request to Apple.
 CLIENT_SECRET_SECONDS = 300
 REVOKE_TIMEOUT_SECONDS = 10
@@ -41,8 +42,9 @@ APPLE_NONCE_KEY = "apple_nonce"
 _TOKEN_KEY_INFO = b"sightread apple refresh token v1"
 
 
-def client_secret(settings: Settings) -> str:
-    """The ES256 JWT Apple takes as `client_secret`, signed with the team's key."""
+def client_secret(settings: Settings, client_id: str | None = None) -> str:
+    """The ES256 JWT Apple takes as `client_secret`, signed with the team's key, for the
+    Services ID or, given one, another client of the team's (the app's bundle ID)."""
     key = ECKey.import_key(settings.apple_private_key.replace("\\n", "\n"))
     now = int(time.time())
     return jwt.encode(
@@ -52,7 +54,7 @@ def client_secret(settings: Settings) -> str:
             "iat": now,
             "exp": now + CLIENT_SECRET_SECONDS,
             "aud": APPLE_ISSUER,
-            "sub": settings.apple_client_id,
+            "sub": client_id or settings.apple_client_id,
         },
         key,
     )
@@ -76,11 +78,16 @@ def decrypt_refresh_token(settings: Settings, stored: str) -> str:
 
 
 async def upsert_apple_user(
-    db: AsyncSession, claims: dict, refresh_token: str | None, settings: Settings
+    db: AsyncSession,
+    claims: dict,
+    refresh_token: str | None,
+    settings: Settings,
+    app_refresh_token: str | None = None,
 ) -> User:
     """The account an Apple ID token signs in to: found by its `sub`; on a first sign-in,
     the one account with no Apple `sub` whose address matches a verified, non-relay Apple
-    address; otherwise a new account. The address and the refresh token are refreshed."""
+    address; otherwise a new account. The address and the refresh tokens are refreshed: the
+    web flow's, issued to the Services ID, and the app's, issued to its bundle ID."""
     sub = claims["sub"]
     email = claims["email"]
     verified = claims_bool(claims, "email_verified")
@@ -96,6 +103,8 @@ async def upsert_apple_user(
     user.email_verified = verified
     if refresh_token:
         user.apple_refresh_token = encrypt_refresh_token(settings, refresh_token)
+    if app_refresh_token:
+        user.apple_app_refresh_token = encrypt_refresh_token(settings, app_refresh_token)
     await db.flush()
     return user
 
@@ -125,17 +134,19 @@ def claims_bool(claims: dict, name: str) -> bool:
     return value is True or value == "true"
 
 
-async def revoke(settings: Settings, user_id: int, stored: str) -> None:
+async def revoke(settings: Settings, user_id: int, stored: str, client: str | None = None) -> None:
     """Tell Apple a deleted account's tokens are void (docs/auth.md § Deleting the account),
-    best effort: a failure is logged without the token."""
+    as the client the token was issued to, best effort: a failure is logged without the
+    token."""
+    client_id = client or settings.apple_client_id
     try:
         token = decrypt_refresh_token(settings, stored)
         async with httpx.AsyncClient(timeout=REVOKE_TIMEOUT_SECONDS) as client:
             response = await client.post(
                 APPLE_REVOKE_URL,
                 data={
-                    "client_id": settings.apple_client_id,
-                    "client_secret": client_secret(settings),
+                    "client_id": client_id,
+                    "client_secret": client_secret(settings, client_id),
                     "token": token,
                     "token_type_hint": "refresh_token",
                 },

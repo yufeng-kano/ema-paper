@@ -516,9 +516,13 @@ async def delete_account(
         await asyncio.to_thread(accounts.write_marker, settings.workspaces_dir, user_id, job_ids)
         # Read before the row goes: Apple is told after the commit (docs/auth.md § Deleting
         # the account).
-        apple_refresh_token = await db.scalar(
-            select(User.apple_refresh_token).where(User.id == user_id)
-        )
+        apple_tokens = (
+            await db.execute(
+                select(User.apple_refresh_token, User.apple_app_refresh_token).where(
+                    User.id == user_id
+                )
+            )
+        ).one_or_none()
         await db.execute(delete(User).where(User.id == user_id))
         await db.commit()
 
@@ -527,8 +531,12 @@ async def delete_account(
             await discard_account(settings, user_id, job_ids, attachment_ids)
         except Exception:  # the account is deleted either way
             logger.exception("account %d: its files wait for the sweep", user_id)
-        if apple_refresh_token and settings.apple_signin_configured:
-            await revoke_apple(settings, user_id, apple_refresh_token)
+        if apple_tokens and settings.apple_signin_configured:
+            web_token, app_token = apple_tokens
+            if web_token:
+                await revoke_apple(settings, user_id, web_token)
+            if app_token:
+                await revoke_apple(settings, user_id, app_token, settings.apple_bundle_id)
 
     request.app.state.pay_refreshed.pop(user_id, None)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
