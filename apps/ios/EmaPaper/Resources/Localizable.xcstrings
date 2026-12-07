@@ -2384,23 +2384,6 @@
         }
       }
     },
-    "signin.web": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in on the web"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在網頁登入"
-          }
-        }
-      }
-    },
     "trash.empty": {
       "extractionState": "manual",
       "localizations": {

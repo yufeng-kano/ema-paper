@@ -44,7 +44,8 @@ struct SignInView: View {
                         signInWithApple(result)
                     }
                     .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
-                    .frame(height: 50)
+                    .frame(height: Self.buttonHeight)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.buttonRadius))
                 }
                 if model.google != nil {
                     Button {
@@ -56,13 +57,9 @@ struct SignInView: View {
                             }
                         }
                     } label: {
-                        Text("signin.google")
-                            .font(.title3.weight(.medium))
-                            .frame(maxWidth: .infinity, minHeight: 50)
+                        googleLabel
                     }
-                    .buttonStyle(.bordered)
-                    .tint(.primary)
-                    .buttonBorderShape(.roundedRectangle(radius: 8))
+                    .buttonStyle(.plain)
                 }
                 if !hasNativeSignIn {
                     Button(action: signInOnTheWeb) {
@@ -72,19 +69,37 @@ struct SignInView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                 }
-                #if DEBUG
-                if hasNativeSignIn {
-                    // The dev login of a local stack is on the web sign-in alone.
-                    Button("signin.web", action: signInOnTheWeb)
-                        .font(.footnote)
-                }
-                #endif
             }
             .disabled(model.isSigningIn)
         }
         .padding(32)
         .frame(maxWidth: 480)
     }
+
+    /// Google's own button (its sign-in branding guidelines): the G on white with a grey
+    /// border, or on near-black in dark mode, as tall and as round as Apple's beside it.
+    private var googleLabel: some View {
+        let dark = colorScheme == .dark
+        return HStack(spacing: 8) {
+            Image("GoogleG")
+                .resizable()
+                .frame(width: 18, height: 18)
+                .accessibilityHidden(true)
+            Text("signin.google")
+                .font(.system(size: 19, weight: .semibold))
+        }
+        .foregroundStyle(dark ? Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE3 / 255) : Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255))
+        .frame(maxWidth: .infinity, minHeight: Self.buttonHeight)
+        .background(dark ? Color(red: 0x13 / 255, green: 0x13 / 255, blue: 0x14 / 255) : .white, in: RoundedRectangle(cornerRadius: Self.buttonRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: Self.buttonRadius)
+                .strokeBorder(dark ? Color(red: 0x8E / 255, green: 0x91 / 255, blue: 0x8F / 255) : Color(red: 0x74 / 255, green: 0x77 / 255, blue: 0x75 / 255), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: Self.buttonRadius))
+    }
+
+    private static let buttonHeight: CGFloat = 50
+    private static let buttonRadius: CGFloat = 12
 
     private func signInOnTheWeb() {
         Task {
