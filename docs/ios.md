@@ -50,8 +50,8 @@ Nothing about a deployment is in Swift code. `apps/ios/Config/App.xcconfig` hold
 The app is a public OAuth client of the API's own authorization server ([auth.md](./auth.md) § 4).
 
 1. On its first sign-in it registers itself: `POST /oauth/register` with its one redirect URI. The `client_id` is kept in the Keychain.
-2. It opens `GET /oauth/authorize` in an `ASWebAuthenticationSession`, with a PKCE S256 challenge and a random `state`. The reader signs in with Apple or Google there and approves the consent page. Apple's own sign-in runs inside that sheet ([auth.md](./auth.md) § Sign in with Apple): the app holds no Apple code.
-3. The session returns to the app's redirect URI. The app checks `state` and redeems the code at `POST /oauth/token` with the verifier.
+2. The reader signs in with Apple's system sheet or Google's page in the app itself, and the app trades the provider's ID token at `POST /oauth/token` (*Native sign-in*, [auth.md](./auth.md) § 4). No page of this server opens.
+3. A deployment that configures neither provider gets the web sign-in: `GET /oauth/authorize` in an `ASWebAuthenticationSession`, with a PKCE S256 challenge and a random `state`; the reader signs in there and approves the consent page, and the app checks `state` and redeems the code at `POST /oauth/token` with the verifier.
 4. The access and refresh tokens are kept in the Keychain (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), and nowhere else.
 
 - **Refreshing.** A request answered **401** refreshes once and is sent again. Refreshes are serialized in one actor, because a refresh token is single use: two at once would spend it twice and sign the reader out.

@@ -82,11 +82,12 @@ async def upsert_apple_user(
     claims: dict,
     refresh_token: str | None,
     settings: Settings,
-    refresh_client: str | None = None,
+    app_refresh_token: str | None = None,
 ) -> User:
     """The account an Apple ID token signs in to: found by its `sub`; on a first sign-in,
     the one account with no Apple `sub` whose address matches a verified, non-relay Apple
-    address; otherwise a new account. The address and the refresh token are refreshed."""
+    address; otherwise a new account. The address and the refresh tokens are refreshed: the
+    web flow's, issued to the Services ID, and the app's, issued to its bundle ID."""
     sub = claims["sub"]
     email = claims["email"]
     verified = claims_bool(claims, "email_verified")
@@ -102,7 +103,8 @@ async def upsert_apple_user(
     user.email_verified = verified
     if refresh_token:
         user.apple_refresh_token = encrypt_refresh_token(settings, refresh_token)
-        user.apple_refresh_client = refresh_client
+    if app_refresh_token:
+        user.apple_app_refresh_token = encrypt_refresh_token(settings, app_refresh_token)
     await db.flush()
     return user
 

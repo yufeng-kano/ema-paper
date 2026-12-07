@@ -42,8 +42,8 @@ from ..auth.oauth_as import (
     RegistrationError,
     exchange_code,
     get_client,
-    issue_app_tokens,
     issue_code,
+    issue_tokens,
     refresh_tokens,
     register_client,
     revoke_client_grants,
@@ -586,7 +586,7 @@ async def token(
                 subject_token, keys_url=keys_url, issuers=issuers, audience=audience, nonce=nonce
             )
             apple_refresh = (
-                await redeem_apple_code(settings, authorization_code)
+                await redeem_apple_code(settings, authorization_code, claims["sub"])
                 if provider == "apple" and authorization_code
                 else None
             )
@@ -595,7 +595,7 @@ async def token(
         if provider == "apple":
             verified = claims_bool(claims, "email_verified")
             user = await upsert_apple_user(
-                db, claims, apple_refresh, settings, refresh_client=settings.apple_bundle_id
+                db, claims, None, settings, app_refresh_token=apple_refresh
             )
         else:
             verified = claims.get("email_verified") is True
@@ -614,7 +614,10 @@ async def token(
             verified=verified,
             ip=request.client.host if request.client else None,
         )
-        issued = await issue_app_tokens(db, client_id=client_id, user_id=user.id)
+        # The app's four scopes, with no code (docs/auth.md § 4, Native sign-in).
+        issued = await issue_tokens(
+            db, client_id=client_id, user_id=user.id, scope=APP_GRANTED_SCOPE
+        )
     else:
         return _oauth_error(
             400,

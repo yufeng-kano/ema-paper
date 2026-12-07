@@ -48,7 +48,14 @@ class Provider:
         self.key = RSAKey.generate_key(2048, parameters={"kid": kid})
         self.published = [self.key]
         self.sent: list[httpx.Request] = []
-        self.token_answer = httpx.Response(200, json={"refresh_token": "native-refresh"})
+        # Apple's token endpoint: the refresh token, and an ID token naming the account.
+        self.token_answer = httpx.Response(
+            200,
+            json={
+                "refresh_token": "native-refresh",
+                "id_token": self.id_token(sub="apple-native-1"),
+            },
+        )
 
     def id_token(self, **claims) -> str:
         return jwt.encode({"alg": "RS256", "kid": self.key.kid}, claims, self.key)
@@ -169,8 +176,9 @@ async def test_apple_signs_in_with_no_page_and_keeps_the_refresh_token(
     [user] = await users(client)
     assert user.apple_sub == "apple-native-1"
     assert user.email_verified is True
-    assert user.apple_refresh_client == BUNDLE_ID
-    assert apple.decrypt_refresh_token(base_settings(**NATIVE), user.apple_refresh_token) == (
+    # Kept apart from the web flow's token, which is issued to another client.
+    assert user.apple_refresh_token is None
+    assert apple.decrypt_refresh_token(base_settings(**NATIVE), user.apple_app_refresh_token) == (
         "native-refresh"
     )
 
@@ -208,6 +216,13 @@ async def test_google_signs_in_with_its_name_and_picture(make_client, providers)
     )
     assert me.json()["console"] is True
 
+    # A token without the profile claims leaves the name and picture as they were.
+    bare = {k: v for k, v in google_claims().items() if k not in ("name", "picture")}
+    again = await exchange(client, client_id, "google", providers["google"].id_token(**bare))
+    assert again.status_code == 200
+    [user] = await users(client)
+    assert (user.name, user.picture) == ("A Reader", "https://lh3.googleusercontent.com/a/x")
+
 
 async def test_the_second_provider_joins_the_first_account_on_a_verified_address(
     make_client, providers
@@ -233,7 +248,8 @@ async def test_the_second_provider_joins_the_first_account_on_a_verified_address
         ("apple", apple_claims(aud="com.example.signin")),  # the Services ID is the web's
         ("apple", apple_claims(iss="https://accounts.google.com")),
         ("apple", apple_claims(nonce=NONCE)),  # the raw nonce, not its hash
-        ("apple", apple_claims(exp=int(time.time()) - 10)),
+        # Past the clock leeway.
+        ("apple", apple_claims(exp=int(time.time()) - native.CLOCK_LEEWAY_SECONDS - 10)),
         ("apple", {k: v for k, v in apple_claims().items() if k != "nonce"}),
         ("apple", {k: v for k, v in apple_claims().items() if k != "email"}),
         ("google", google_claims(aud="123-web.apps.googleusercontent.com")),
@@ -279,7 +295,39 @@ async def test_a_code_apple_refuses_refuses_the_sign_in(make_client, providers) 
     assert await users(client) == []
 
 
-async def test_a_rotated_key_is_fetched_again(make_client, providers) -> None:
+async def test_a_code_issued_to_another_apple_account_is_refused(make_client, providers) -> None:
+    client = make_client(**NATIVE)
+    client_id = await app_client_id(client)
+    providers["apple"].token_answer = httpx.Response(
+        200,
+        json={
+            "refresh_token": "someone-elses",
+            "id_token": providers["apple"].id_token(sub="apple-someone-else"),
+        },
+    )
+    answer = await exchange(
+        client,
+        client_id,
+        "apple",
+        providers["apple"].id_token(**apple_claims()),
+        authorization_code="their-code",
+    )
+    assert answer.json()["error"] == "invalid_grant"
+    assert await users(client) == []
+
+
+async def test_a_token_issued_a_little_ahead_of_this_clock_is_taken(make_client, providers) -> None:
+    client = make_client(**NATIVE)
+    client_id = await app_client_id(client)
+    ahead = providers["apple"].id_token(**apple_claims(iat=int(time.time()) + 30))
+    assert (await exchange(client, client_id, "apple", ahead)).status_code == 200
+
+
+def key_fetches(provider: Provider) -> int:
+    return sum(1 for r in provider.sent if str(r.url) == native.APPLE_KEYS_URL)
+
+
+async def test_a_rotated_key_is_fetched_again_at_most_once_a_minute(make_client, providers) -> None:
     client = make_client(**NATIVE)
     client_id = await app_client_id(client)
     first = providers["apple"].id_token(**apple_claims())
@@ -289,9 +337,18 @@ async def test_a_rotated_key_is_fetched_again(make_client, providers) -> None:
     providers["apple"].key = rotated.key
     providers["apple"].published = [rotated.key]
     second = providers["apple"].id_token(**apple_claims())
+    # Within the minute, an unknown key id sends for nothing: made-up ids cost nothing.
+    assert (await exchange(client, client_id, "apple", second)).json()["error"] == "invalid_grant"
+    assert key_fetches(providers["apple"]) == 1
+
+    fetched_at, keys = native._key_sets[native.APPLE_KEYS_URL]
+    native._key_sets[native.APPLE_KEYS_URL] = (fetched_at - native.KEYS_REFETCH_SECONDS, keys)
     assert (await exchange(client, client_id, "apple", second)).status_code == 200
-    fetches = [r for r in providers["apple"].sent if str(r.url) == native.APPLE_KEYS_URL]
-    assert len(fetches) == 2
+    assert key_fetches(providers["apple"]) == 2
+    # A bad signature under a known key id sends for nothing either.
+    forged = Provider("apple-kid-2").id_token(**apple_claims())
+    assert (await exchange(client, client_id, "apple", forged)).json()["error"] == "invalid_grant"
+    assert key_fetches(providers["apple"]) == 2
 
 
 async def test_only_the_app_signs_in_natively(make_client, providers) -> None:
@@ -335,7 +392,7 @@ async def test_an_unconfigured_provider_or_a_missing_field_is_an_invalid_request
     assert missing_nonce.json()["error"] == "invalid_request"
 
 
-async def test_deleting_the_account_revokes_as_the_bundle_id(
+async def test_deleting_the_account_revokes_each_token_as_its_own_client(
     make_client, providers, monkeypatch
 ) -> None:
     client = make_client(**NATIVE)
@@ -349,6 +406,13 @@ async def test_deleting_the_account_revokes_as_the_bundle_id(
             authorization_code="the-code",
         )
     ).json()
+    # The same account signed in on the web too, and holds that flow's token.
+    async with client.app.state.sessionmaker() as db:
+        user = (await db.execute(select(User))).scalar_one()
+        user.apple_refresh_token = apple.encrypt_refresh_token(
+            base_settings(**NATIVE), "web-refresh"
+        )
+        await db.commit()
     sent: list[httpx.Request] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -366,11 +430,13 @@ async def test_deleting_the_account_revokes_as_the_bundle_id(
         "/api/account", headers={**bearer(tokens["access_token"]), **CSRF_HEADERS}
     )
     assert deleted.status_code == 204
-    [revocation] = sent
-    form = parse_qs(revocation.content.decode())
-    assert form["client_id"] == [BUNDLE_ID]
-    assert form["token"] == ["native-refresh"]
-    assert jwt.decode(form["client_secret"][0], apple_public_key()).claims["sub"] == BUNDLE_ID
+    revoked = {}
+    for request in sent:
+        form = parse_qs(request.content.decode())
+        secret = jwt.decode(form["client_secret"][0], apple_public_key())
+        assert secret.claims["sub"] == form["client_id"][0]
+        revoked[form["client_id"][0]] = form["token"][0]
+    assert revoked == {APPLE["apple_client_id"]: "web-refresh", BUNDLE_ID: "native-refresh"}
 
 
 def test_the_bundle_id_needs_sign_in_with_apple() -> None:

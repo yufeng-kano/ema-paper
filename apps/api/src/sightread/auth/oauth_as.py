@@ -167,7 +167,7 @@ async def _live_grant(
     return row
 
 
-async def _issue_tokens(
+async def issue_tokens(
     db: AsyncSession, *, client_id: str, user_id: int, scope: str
 ) -> IssuedTokens:
     access_token = secrets.token_urlsafe(32)
@@ -202,12 +202,6 @@ async def _issue_tokens(
     )
 
 
-async def issue_app_tokens(db: AsyncSession, *, client_id: str, user_id: int) -> IssuedTokens:
-    """The app's native sign-in: a token pair holding the app's four scopes, with no code
-    (docs/auth.md § 4, Native sign-in)."""
-    return await _issue_tokens(db, client_id=client_id, user_id=user_id, scope=APP_GRANTED_SCOPE)
-
-
 async def exchange_code(
     db: AsyncSession, *, code: str, code_verifier: str, client_id: str, redirect_uri: str | None
 ) -> IssuedTokens | None:
@@ -224,7 +218,7 @@ async def exchange_code(
 
     # A code is single use; burning it before the tokens exist keeps a replay useless.
     grant.revoked_at = utcnow()
-    return await _issue_tokens(
+    return await issue_tokens(
         db, client_id=grant.client_id, user_id=grant.user_id, scope=grant.scope
     )
 
@@ -237,7 +231,7 @@ async def refresh_tokens(
     if grant is None or grant.client_id != client_id:
         return None
     grant.revoked_at = utcnow()
-    return await _issue_tokens(
+    return await issue_tokens(
         db, client_id=grant.client_id, user_id=grant.user_id, scope=grant.scope
     )
 

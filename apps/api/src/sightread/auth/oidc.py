@@ -67,7 +67,8 @@ async def upsert_user(
 ) -> User:
     """A Google account is found by its Google `sub`; a first Google sign-in with a verified
     address joins the one Apple account it matches (docs/auth.md § Sign in with Apple, *Which
-    account*). Email, name and picture are refreshed on each sign-in."""
+    account*). Email is refreshed on each sign-in, and name and picture on each that carries
+    them: an ID token from the app's native sign-in may not."""
     user = (
         await db.execute(select(User).where(User.google_sub == google_sub))
     ).scalar_one_or_none()
@@ -80,7 +81,7 @@ async def upsert_user(
         db.add(user)
     user.email = email
     user.email_verified = verified
-    user.name = name
-    user.picture = picture
+    user.name = name or user.name
+    user.picture = picture or user.picture
     await db.flush()
     return user
