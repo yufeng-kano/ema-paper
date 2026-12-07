@@ -229,6 +229,7 @@ The PDF viewer's data files under `/pdfjs/<version>/` ([pdf-viewer.md](./pdf-vie
 | `WEB_URL` | the web app's public origin; a trailing slash is ignored, by the API and by the web build (below) |
 | `SECRET_KEY` | signs the short-lived `sr_oidc` cookie (10 minutes): the Google sign-in state (OIDC state and PKCE verifier), the page a sign-in returns to and a connector's consent token; generate a long random value per environment (`openssl rand -hex 32`) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OIDC |
+| `APPLE_TEAM_ID` / `APPLE_CLIENT_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY` | Sign in with Apple: the team, the Services ID, the key's id and its `.p8` PEM (`\n` for line breaks). All four or none ([auth.md](./auth.md) § Sign in with Apple) |
 | `OAUTH_APP_REDIRECT_URI` | the iOS app's OAuth redirect URI, a private-use scheme of the app's such as `emapaper://oauth/callback` ([auth.md](./auth.md) § 4, *The iOS app*). Empty (the default) = the app cannot sign in |
 | `AUTH_DEV_MODE` | local only; absent from `.env.production.example` |
 | `SUPPORT_EMAIL`, `OPERATOR_NAME` | the address the public Terms, Privacy and Refund pages name, and the name of who operates the service (below) |

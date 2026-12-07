@@ -168,6 +168,7 @@ export default {
     backToFiles: 'Back to Files',
     lede: 'Continue to your account.',
     google: 'Continue with Google',
+    apple: 'Continue with Apple',
     devSignIn: 'Dev sign-in',
     devSignInNote: 'Local development only.',
     copyright: '© {year} {name}',

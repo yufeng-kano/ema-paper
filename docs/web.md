@@ -50,7 +50,7 @@ The one exception is the operator console (`/admin`, [admin.md](./admin.md)): an
   2. the app icon;
   3. the hero line as a large bold title — *Read papers as clean text, with an Agent beside you.*;
   4. the body line under it: a PDF or a scan becomes text to read, translate and ask about, with notes beside it and an Agent that sees the pages, searches the web and works in the reader's files;
-  5. the sign-in card: a white rounded card (`--radius-card`, `--shadow-pane`) holding *Sign in*, the lede, the Google button with its official mark and prescribed colors, and in dev builds the dev sign-in row;
+  5. the sign-in card: a white rounded card (`--radius-card`, `--shadow-pane`) holding *Sign in*, the lede, the Google button with its official mark and prescribed colors, below it *Continue with Apple* (*透過 Apple 繼續*) while `GET /api/site` says `apple_sign_in` (Apple's black button in light mode and white in dark, its mark, the same size as Google's, a link to `/api/auth/apple/login?locale=` as Google's is), and in dev builds the dev sign-in row;
   6. **what it does, in six** (below);
   7. last, **one line on money** (below);
   8. the public footer (`PublicFooter`: the copyright, links to `/pricing`, `/rates`, `/terms`, `/privacy` and `/refund`, and the locale links).

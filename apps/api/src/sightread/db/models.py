@@ -64,9 +64,19 @@ DOCUMENT_VIEWS = frozenset({ORIGINAL_VIEW, MARKDOWN_VIEW})
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint(
+            "google_sub IS NOT NULL OR apple_sub IS NOT NULL", name="users_has_a_sign_in"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    google_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    # The sign-ins that find the account, at least one (docs/auth.md § 1).
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    apple_sub: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
+    # Apple's refresh token, AES-256-GCM, kept to revoke at deletion (docs/auth.md § Sign in
+    # with Apple).
+    apple_refresh_token: Mapped[str | None] = mapped_column(Text, nullable=True)
     email: Mapped[str] = mapped_column(String(320))
     name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     # Google avatar URL, refreshed on each sign-in (docs/auth.md § 1).

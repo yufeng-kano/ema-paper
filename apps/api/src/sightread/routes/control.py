@@ -7,15 +7,18 @@ SameSite=Lax), enforced by `require_csrf_header`.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import secrets
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlencode
 
 from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, Form, Query, Request, Response, status
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from joserfc.errors import JoseError
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy import update as sa_update
@@ -30,6 +33,9 @@ from ..agents import subagents as subagent_defs
 from ..agents.bbox import convention_for_model
 from ..agents.summary import TITLE_MAX_CHARS
 from ..auth.api_keys import create_api_key
+from ..auth.apple import APPLE_NONCE_KEY, claims_bool, upsert_apple_user
+from ..auth.apple import client_secret as apple_client_secret
+from ..auth.apple import revoke as revoke_apple
 from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..auth.oidc import (
     DEV_LOGIN_FORM_KEY,
@@ -136,31 +142,102 @@ async def callback(request: Request, db: DbSession, settings: AppSettings):
     user = await upsert_user(
         db, claims["sub"], claims["email"], claims.get("name"), claims.get("picture")
     )
+    return await _finish_sign_in(
+        request, db, settings, user, verified=claims.get("email_verified") is True
+    )
+
+
+async def _finish_sign_in(
+    request: Request, db: AsyncSession, settings: Settings, user: User, verified: bool
+) -> RedirectResponse:
+    """The end both providers' callbacks share (docs/auth.md § 1): the session, the owner
+    join, and the way back."""
     session_token = await create_session(db, user)
-    # An `OWNER_EMAILS` address joins the console's owner group, provided Google verified
-    # it, in the same commit as the session (docs/admin.md § Groups).
+    # An `OWNER_EMAILS` address joins the console's owner group, provided the provider
+    # verified it, in the same commit as the session (docs/admin.md § Groups).
     await join_owner_group(
         db,
         settings,
         user,
-        verified=claims.get("email_verified") is True,
+        verified=verified,
         ip=request.client.host if request.client else None,
     )
     await db.commit()
-
-    # A connector flow parks the authorize request that sent the user here; only a path on
-    # this origin is honoured, so a parked value can never become an open redirect. An
-    # ordinary web login goes back to the web app in the locale it was started from.
-    parked = request.session.pop(POST_LOGIN_KEY, "")
-    locale = request.session.pop(POST_LOGIN_LOCALE_KEY, "")
-    destination = (
-        parked
-        if parked.startswith("/oauth/authorize")
-        else settings.web_url_for_locale(str(locale))
-    )
-    response = RedirectResponse(destination, status_code=status.HTTP_302_FOUND)
+    response = RedirectResponse(_after_sign_in(request, settings), status_code=302)
     set_session_cookie(response, session_token, settings)
     return response
+
+
+def _after_sign_in(request: Request, settings: Settings) -> str:
+    """A connector flow parks the authorize request that sent the user here; only a path on
+    this origin is honoured, so a parked value can never become an open redirect. An
+    ordinary web login goes back to the web app in the locale it was started from."""
+    parked = request.session.pop(POST_LOGIN_KEY, "")
+    locale = request.session.pop(POST_LOGIN_LOCALE_KEY, "")
+    if parked.startswith("/oauth/authorize"):
+        return parked
+    return settings.web_url_for_locale(str(locale))
+
+
+@router.get("/auth/apple/login")
+async def apple_login(request: Request, settings: AppSettings, locale: str = ""):
+    if not settings.apple_signin_configured:
+        raise ApiError(503, "internal", "Sign in with Apple is not configured on this deployment")
+    request.session[POST_LOGIN_LOCALE_KEY] = locale
+    # Without the `openid` scope Authlib makes no nonce of its own: this one is kept beside
+    # the state and checked against the ID token (docs/auth.md § Sign in with Apple).
+    nonce = secrets.token_urlsafe(16)
+    request.session[APPLE_NONCE_KEY] = nonce
+    return await request.app.state.oauth.apple.authorize_redirect(
+        request, f"{settings.app_url}/api/auth/apple/callback", nonce=nonce
+    )
+
+
+@router.post("/auth/apple/callback")
+async def apple_callback_post(
+    code: Annotated[str, Form()] = "",
+    state: Annotated[str, Form()] = "",
+    error: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    """Apple's cross-site POST carries no Lax cookie, so the state cannot be checked here.
+    A page that moves itself to the GET, a navigation from this origin that the cookie
+    rides along with, hands the answer on (docs/auth.md § Sign in with Apple)."""
+    query = urlencode({"error": error} if error else {"code": code, "state": state})
+    target = html.escape(f"/api/auth/apple/callback?{query}", quote=True)
+    return HTMLResponse(
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<meta http-equiv='refresh' content='0;url={target}'>"
+        "<meta name='referrer' content='no-referrer'><title>Signing in</title></head>"
+        f"<body><p><a href='{target}'>Continue</a></p></body></html>",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/auth/apple/callback")
+async def apple_callback(request: Request, db: DbSession, settings: AppSettings):
+    if not settings.apple_signin_configured:
+        raise ApiError(503, "internal", "Sign in with Apple is not configured on this deployment")
+    if request.query_params.get("error"):
+        # The reader pressed Cancel: back where they started, nothing changed.
+        request.session.pop(APPLE_NONCE_KEY, None)
+        return RedirectResponse(_after_sign_in(request, settings), status_code=302)
+    nonce = request.session.pop(APPLE_NONCE_KEY, "")
+    if not nonce:
+        raise ApiError(400, "auth", "Apple sign-in failed")
+    apple = request.app.state.oauth.apple
+    apple.client_secret = apple_client_secret(settings)
+    try:
+        token = await apple.authorize_access_token(request)
+        claims = await apple.parse_id_token(token, nonce=nonce)
+    except (OAuthError, JoseError) as exc:
+        raise ApiError(400, "auth", "Apple sign-in failed") from exc
+    if not claims.get("sub") or not claims.get("email"):
+        raise ApiError(400, "auth", "Apple sign-in returned no usable identity")
+
+    user = await upsert_apple_user(db, dict(claims), token.get("refresh_token"), settings)
+    return await _finish_sign_in(
+        request, db, settings, user, verified=claims_bool(claims, "email_verified")
+    )
 
 
 @router.post("/auth/logout", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
@@ -231,6 +308,8 @@ async def site(settings: AppSettings):
     return {
         "support_email": settings.support_email or None,
         "operator_name": settings.operator_name or None,
+        # Whether the sign-in page offers Apple beside Google (docs/web.md).
+        "apple_sign_in": settings.apple_signin_configured,
     }
 
 
@@ -426,6 +505,11 @@ async def delete_account(
         # What the worker's sweep needs to finish the files should this process die
         # after the commit.
         await asyncio.to_thread(accounts.write_marker, settings.workspaces_dir, user_id, job_ids)
+        # Read before the row goes: Apple is told after the commit (docs/auth.md § Deleting
+        # the account).
+        apple_refresh_token = await db.scalar(
+            select(User.apple_refresh_token).where(User.id == user_id)
+        )
         await db.execute(delete(User).where(User.id == user_id))
         await db.commit()
 
@@ -434,6 +518,8 @@ async def delete_account(
             await discard_account(settings, user_id, job_ids, attachment_ids)
         except Exception:  # the account is deleted either way
             logger.exception("account %d: its files wait for the sweep", user_id)
+        if apple_refresh_token and settings.apple_signin_configured:
+            await revoke_apple(settings, user_id, apple_refresh_token)
 
     request.app.state.pay_refreshed.pop(user_id, None)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)

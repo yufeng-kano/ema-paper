@@ -74,6 +74,7 @@ MODEL_PRICES_JSON='{"<vision-model-id>": {"input": <usd>, "cache_read": <usd>, "
    | `SECRET_KEY` | a long random string, e.g. `openssl rand -hex 32`. Never the local one |
    | `POSTGRES_PASSWORD` | a new password, also written into `DATABASE_URL` |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | an OAuth client with redirect URI `https://<domain>/api/auth/callback` and origin `https://<domain>` |
+   | `APPLE_TEAM_ID`, `APPLE_CLIENT_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (optional) | Sign in with Apple: a Services ID with domain `<domain>` and return URL `https://<domain>/api/auth/apple/callback`, and a key with Sign in with Apple enabled |
    | `KANO_PROXY_BASE_URL`, `KANO_PROXY_API_KEY`, `PARSE_MODEL`, `MODEL_PRICES_JSON` | § Models and prices |
    | `WORKSPACES_HOST_DIR` | an absolute host path for every user's files. This is primary data: back it up |
    | `SUPPORT_EMAIL`, `OPERATOR_NAME` | who runs the service, printed on the Terms, Privacy and Refund pages |

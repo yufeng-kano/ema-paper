@@ -344,7 +344,8 @@ Rules:
 | `PUT /api/me/preferences` | which view a converted PDF or image opens on the first time it is read |
 | `DELETE /api/account` | **delete the account** |
 | `GET/POST /api/keys`, `DELETE /api/keys/{id}` | API keys; `POST` returns the created key (with plaintext) exactly once, unwrapped; `GET` wraps as `{keys: []}` |
-| `GET /api/site` (public) | `{support_email, operator_name}`: the deployment's support address and the operator's name |
+| `GET /api/site` (public) | `{support_email, operator_name, apple_sign_in}`: the deployment's support address, the operator's name, and whether Sign in with Apple is configured |
+| `GET /api/auth/apple/login`, `POST`/`GET /api/auth/apple/callback` | Sign in with Apple ([auth.md](./auth.md) § Sign in with Apple) |
 
 **`GET /api/me`**
 

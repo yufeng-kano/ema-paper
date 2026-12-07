@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..db.models import User
+from .apple import APPLE_METADATA_URL
 
 GOOGLE_METADATA_URL = "https://accounts.google.com/.well-known/openid-configuration"
 DEV_USER_EMAIL = "dev@localhost"
@@ -39,6 +40,20 @@ def build_oauth(settings: Settings) -> OAuth:
         client_secret=settings.google_client_secret,
         client_kwargs={"scope": "openid email profile", "code_challenge_method": "S256"},
     )
+    if settings.apple_signin_configured:
+        # Apple documents no PKCE, posts its answer back (`form_post`, required with these
+        # scopes) and takes a client secret made per request (docs/auth.md § Sign in with
+        # Apple): `client_secret` is set before each exchange.
+        oauth.register(
+            name="apple",
+            server_metadata_url=APPLE_METADATA_URL,
+            client_id=settings.apple_client_id,
+            client_kwargs={
+                "scope": "name email",
+                "token_endpoint_auth_method": "client_secret_post",
+            },
+            authorize_params={"response_mode": "form_post"},
+        )
     return oauth
 
 
@@ -49,8 +64,8 @@ async def upsert_user(
     name: str | None,
     picture: str | None = None,
 ) -> User:
-    """Users are keyed by the Google `sub`; email, name and picture are refreshed on each
-    sign-in."""
+    """A Google account is found by its Google `sub`; email, name and picture are refreshed
+    on each sign-in."""
     user = (
         await db.execute(select(User).where(User.google_sub == google_sub))
     ).scalar_one_or_none()
