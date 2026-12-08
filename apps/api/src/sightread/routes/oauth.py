@@ -451,8 +451,9 @@ async def authorize(
     reach = (
         "<p class='note'>It will be able to do what you do in Ema Paper: submit documents, "
         "read and organize your Files, save text and notes, and talk to the agent about "
-        "them. It can delete your account when you ask it to. It cannot delete a file for "
-        "good, or reach your API keys, settings or billing.</p>"
+        "them. It can delete your account when you ask it to, and set the agent's "
+        "reasoning effort. It cannot delete a file for good, change your other settings, "
+        "or reach your API keys or billing.</p>"
         "<p class='terms'>Every page it parses and every answer of the agent uses credits "
         "from your plan, the same as on the web.</p>"
         if is_app
