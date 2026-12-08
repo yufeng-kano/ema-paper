@@ -229,6 +229,9 @@ The PDF viewer's data files under `/pdfjs/<version>/` ([pdf-viewer.md](./pdf-vie
 | `WEB_URL` | the web app's public origin; a trailing slash is ignored, by the API and by the web build (below) |
 | `SECRET_KEY` | signs the short-lived `sr_oidc` cookie (10 minutes): the Google sign-in state (OIDC state and PKCE verifier), the page a sign-in returns to and a connector's consent token; generate a long random value per environment (`openssl rand -hex 32`) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OIDC |
+| `APPLE_TEAM_ID` / `APPLE_CLIENT_ID` / `APPLE_KEY_ID` / `APPLE_PRIVATE_KEY` | Sign in with Apple: the team, the Services ID, the key's id and its `.p8` PEM (`\n` for line breaks). All four or none ([auth.md](./auth.md) § Sign in with Apple) |
+| `APPLE_BUNDLE_ID` | The iOS app's bundle ID: the audience of its native Apple sign-in. Empty = no native Apple sign-in ([auth.md](./auth.md) § 4, *Native sign-in*) |
+| `GOOGLE_IOS_CLIENT_ID` | The Google OAuth client of type iOS the app signs in with. Empty = no native Google sign-in ([auth.md](./auth.md) § 4, *Native sign-in*) |
 | `OAUTH_APP_REDIRECT_URI` | the iOS app's OAuth redirect URI, a private-use scheme of the app's such as `emapaper://oauth/callback` ([auth.md](./auth.md) § 4, *The iOS app*). Empty (the default) = the app cannot sign in |
 | `AUTH_DEV_MODE` | local only; absent from `.env.production.example` |
 | `SUPPORT_EMAIL`, `OPERATOR_NAME` | the address the public Terms, Privacy and Refund pages name, and the name of who operates the service (below) |
@@ -272,6 +275,7 @@ The PDF viewer's data files under `/pdfjs/<version>/` ([pdf-viewer.md](./pdf-vie
 | Var | Notes |
 |-----|-------|
 | `CREDIT_USD`, `PARSE_CREDITS_PER_PAGE`, `CHAT_MIN_CREDITS`, `FREE_CREDITS_PER_PERIOD`, `FREE_STORAGE_BYTES`, `FREE_MAX_JOBS` | credits and the Free plan ([billing.md](./billing.md) § Credits, § Plans); overridable in the database |
+| `FREE_CHAT_MODELS`, `FREE_CONTEXT_TOKENS` | the chat models the Free plan runs, comma-separated, the first its default (empty = every offered) and chat context cap (96000; 0 = none) ([billing.md](./billing.md) § Plans); `.env`'s alone |
 | `KANO_PAY_URL`, `KANO_PAY_APP_ID`, `KANO_PAY_API_KEY`, `KANO_PAY_WEBHOOK_SECRET`, `KANO_PAY_PLANS_JSON`, `KANO_PAY_PACKS_JSON`, `BILLING_REFRESH_SECONDS` | the Kano Pay registration, the paid plans and the top-up packs ([billing.md](./billing.md) § Kano Pay, § Top-up packs) |
 | `REDEEM_CODE_PREFIX`, `REDEEM_CODE_CHARS`, `GRANT_PERIOD_DAYS`, `REDEEM_MAX_FAILURES`, `REDEEM_FAILURE_WINDOW_SECONDS` | redeem codes ([billing.md](./billing.md) § Redeem codes) |
 | `REDEEM_CODES_MAX_COUNT` | the most redeem codes one create makes, on the console's page and with `python -m sightread.codes` (1000; from 1 to 10,000) ([admin.md](./admin.md) § Redeem codes) |

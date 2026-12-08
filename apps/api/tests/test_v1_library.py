@@ -60,7 +60,14 @@ async def _seed_parse(client: AsyncClient, user_id: int, name: str = "paper.pdf"
         year = Folder(user_id=user_id, parent_id=papers.id, name="2024")
         db.add(year)
         await db.flush()
-        job = job_row(user_id, filename=name, size_bytes=10, sha256="c" * 64, finished_at=utcnow())
+        job = job_row(
+            user_id,
+            filename=name,
+            size_bytes=10,
+            sha256="c" * 64,
+            pages_done=1,
+            finished_at=utcnow(),
+        )
         db.add(job)
         await db.flush()
         db.add(Result(job_id=job.id, markdown=MARKDOWN, pages=[], figures=[], errors=[], meta={}))
@@ -117,6 +124,7 @@ async def test_the_library_lists_live_rows_with_their_paths(reader: AsyncClient)
     assert by_id[paper]["path"] == "Papers/2024/paper.pdf"
     assert by_id[paper]["kind"] == "pdf"
     assert by_id[paper]["status"] == "succeeded"
+    assert (by_id[paper]["page_count"], by_id[paper]["pages_done"]) == (1, 1)
     assert by_id[draft] | {"created_at": None} == {
         "id": draft,
         "folder_id": None,
@@ -126,10 +134,32 @@ async def test_the_library_lists_live_rows_with_their_paths(reader: AsyncClient)
         "status": None,
         "media_type": None,
         "page_count": None,
+        "pages_done": None,
         "size_bytes": None,
         "created_at": None,
         "finished_at": None,
     }
+
+
+async def test_a_running_parse_lists_its_pages_done(reader: AsyncClient) -> None:
+    """A parse part way through lists how far it has got, for an app's progress bar
+    (docs/api.md § The library on the data plane): its own count, not its total."""
+    async with reader.app.state.sessionmaker() as db:
+        job = job_row(reader.user_id, status="running", page_count=3, pages_done=1)
+        db.add(job)
+        await db.flush()
+        document = Document(user_id=reader.user_id, folder_id=None, job_id=job.id, name="a.pdf")
+        db.add(document)
+        await db.commit()
+        document_id = document.id
+
+    listed = await reader.get("/v1/library")
+    assert listed.status_code == 200, listed.text
+    (entry,) = [row for row in listed.json()["documents"] if row["id"] == document_id]
+    assert (entry["status"], entry["page_count"], entry["pages_done"]) == ("running", 3, 1)
+    one = await reader.get(f"/v1/library/documents/{document_id}")
+    assert one.status_code == 200, one.text
+    assert (one.json()["page_count"], one.json()["pages_done"]) == (3, 1)
 
 
 async def test_another_accounts_document_is_not_found(reader: AsyncClient) -> None:

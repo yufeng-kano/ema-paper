@@ -30,12 +30,14 @@ from ..agents import chat as chat_agent
 from ..agents import skills as skill_defs
 from ..agents import subagents as subagent_defs
 from ..billing import ledger
+from ..billing.plans import Plan
 from ..config import Settings
 from ..db.models import (
     COMPACTION_TURNS,
     EFFORT_DEFAULT,
     FILE_KIND,
     IDLE_COMPACT_TURN,
+    MESSAGE_TURN,
     AgentSetting,
     ChatToolCall,
     ChatTurn,
@@ -65,6 +67,7 @@ from ..upstream.client import (
     PaymentRequired,
     RateLimited,
     UpstreamError,
+    effort_for,
     kano_connection,
 )
 from ..workspace import filing, git, safe_io
@@ -102,7 +105,9 @@ from ..workspace.locks import (
 )
 from ..workspace.memory_file import memory_file_text
 from ..workspace.reconcile import meta_document_id, reconcile_locked, reconcile_user
+from ..workspace.trash import lock_user
 from . import (
+    chat_compact,
     chat_events,
     chat_library,
     chat_memory,
@@ -198,6 +203,14 @@ class TurnContext:
     instructions: bool = False
     memory_ids: list[int] = field(default_factory=list)
     tool_calls: int = 0
+    # The context the reader's plan holds the conversation to, read at the turn's start, and
+    # whether a call of the conversation's own reached it: the turn's next call is then its
+    # last (docs/chat.md § Compaction, *The cache clock and the context*).
+    context_cap: int | None = None
+    context_full: bool = False
+    # The reader's plan as the turn started: the chat models a subagent may run on
+    # (docs/billing.md § Plans, *Chat models*).
+    plan: Plan | None = None
     # The mutating tool calls in flight — the agent's own or a subagent's, and the `memory`
     # calls with what reports them — each with the tool it runs: every one is finished
     # before the turn is, whatever ended the turn, and a shell command past its grace is
@@ -449,6 +462,8 @@ async def _load(
         connection=connection,
         model=model,
         effort=effort,
+        context_cap=ledger.context_cap(settings, plan),
+        plan=plan,
         system=system,
         tools=tools,
         binding=hashlib.sha256(
@@ -705,7 +720,7 @@ def build_request(
             "display": "updates",
             "block_binding": {"prefix_mismatch_behavior": "drop_block"},
         },
-        "output_config": {"effort": ctx.effort},
+        "output_config": {"effort": effort_for(ctx.settings, ctx.model, ctx.effort)},
         "fallbacks": "default",
         "cache_control": {"type": "ephemeral", "ttl": chat_agent.CACHE_TTL},
     }
@@ -828,6 +843,8 @@ async def _record_usage(
                     + usage.output_tokens
                 )
                 warm_until = utcnow() + chat_agent.CACHE_TTL_DELTA if usage.cached else None
+                if ctx.context_cap is not None and context_tokens >= ctx.context_cap:
+                    ctx.context_full = True
                 await db.execute(
                     update(Conversation)
                     .where(Conversation.id == ctx.conversation.id)
@@ -2233,8 +2250,12 @@ async def _loop(ctx: TurnContext) -> None:
         # the turn's last, and answers with what the turn has (docs/billing.md § A chat turn).
         # A compaction turn's last call comes once its own allowance of tool calls is used:
         # it answers with the summary (docs/chat.md § Compaction).
-        final = ctx.overdraft_spent() or (
-            compaction and ctx.tool_calls >= ctx.settings.chat_compact_max_tool_calls
+        # A call that reached the plan's context cap makes this one the last too, save in a
+        # compaction, which must finish its summary (docs/chat.md § Compaction).
+        final = (
+            ctx.overdraft_spent()
+            or (compaction and ctx.tool_calls >= ctx.settings.chat_compact_max_tool_calls)
+            or (not compaction and ctx.context_full)
         )
         body = build_request(ctx, messages, since_marker=since_marker, final=final)
         if since_marker >= CACHE_GUARD_EVERY:
@@ -2376,16 +2397,31 @@ async def _finish(
     status: str,
     error: str | None = None,
     compacted: Compacted | None = None,
+    settings: Settings | None = None,
 ) -> None:
     """The terminal state and its event in one commit, so a stream that sees the turn
     stop always finds the event that says how. A turn the user cancelled stays
     cancelled whatever the loop concluded. A compaction's boundary (`compacted`) is set
     in the same commit, and only by a turn that ends succeeded: one that ends any other
-    way set nothing, whatever it stored (docs/chat.md § Compaction)."""
+    way set nothing, whatever it stored (docs/chat.md § Compaction). With `settings`, a
+    message turn that succeeded and left the conversation near its window queues the
+    worker's compaction in the same commit (docs/chat.md § Compaction, *Compaction at the
+    window*)."""
     async with sessionmaker() as db:
         turn = await db.get(ChatTurn, turn_id)
         if turn is None:
             return
+        # Read before any lock: most turns end far from the window and take no user lock.
+        at_window = (
+            settings is not None
+            and status == "succeeded"
+            and turn.kind == MESSAGE_TURN
+            and await chat_compact.near_window(db, settings, turn.conversation_id)
+        )
+        if at_window:
+            # The user's row before the conversation's, the send's order: the compaction
+            # takes the send's checks under its locks.
+            await lock_user(db, turn.user_id)
         # The conversation's lock first, then the turn — the order the cancel route takes
         # — so the two cannot deadlock, and a cancel committed a moment ago is seen.
         await db.execute(
@@ -2429,6 +2465,13 @@ async def _finish(
         )
         if status == "succeeded":
             await chat_events.append(db, turn.conversation_id, turn.id, chat_events.TURN_DONE, {})
+            if at_window and turn.status == "succeeded" and settings is not None:
+                await db.flush()
+                try:
+                    async with db.begin_nested():
+                        await chat_compact.compact_at_window(db, settings, turn)
+                except Exception:  # the turn's end stands whatever this does
+                    logger.exception("compaction at the window after turn %s failed", turn.id)
         else:
             await chat_events.append(
                 db,
@@ -2548,7 +2591,9 @@ async def run_turn(
         await _settle_writers(ctx)
         await _finish(sessionmaker, turn_id, status="failed", error=error)
     else:
-        await _finish(sessionmaker, turn_id, status="succeeded", compacted=ctx.compacted)
+        await _finish(
+            sessionmaker, turn_id, status="succeeded", compacted=ctx.compacted, settings=settings
+        )
     finally:
         # The shell may have moved things: bring the library in line (docs/workspace.md).
         try:

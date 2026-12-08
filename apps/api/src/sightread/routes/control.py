@@ -7,6 +7,7 @@ SameSite=Lax), enforced by `require_csrf_header`.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import secrets
 from datetime import timedelta
@@ -15,7 +16,8 @@ from typing import Annotated
 
 from authlib.integrations.starlette_client import OAuthError
 from fastapi import APIRouter, Form, Query, Request, Response, status
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from joserfc.errors import JoseError
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy import update as sa_update
@@ -30,7 +32,10 @@ from ..agents import subagents as subagent_defs
 from ..agents.bbox import convention_for_model
 from ..agents.summary import TITLE_MAX_CHARS
 from ..auth.api_keys import create_api_key
-from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
+from ..auth.apple import APPLE_NONCE_KEY, claims_bool, upsert_apple_user
+from ..auth.apple import client_secret as apple_client_secret
+from ..auth.apple import revoke as revoke_apple
+from ..auth.deps import AppCaller, AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..auth.oidc import (
     DEV_LOGIN_FORM_KEY,
     DEV_USER_EMAIL,
@@ -133,34 +138,115 @@ async def callback(request: Request, db: DbSession, settings: AppSettings):
     if not claims.get("sub") or not claims.get("email"):
         raise ApiError(400, "auth", "Google sign-in returned no usable identity")
 
+    verified = claims.get("email_verified") is True
     user = await upsert_user(
-        db, claims["sub"], claims["email"], claims.get("name"), claims.get("picture")
+        db, claims["sub"], claims["email"], claims.get("name"), claims.get("picture"), verified
     )
+    return await _finish_sign_in(request, db, settings, user, verified=verified)
+
+
+async def _finish_sign_in(
+    request: Request, db: AsyncSession, settings: Settings, user: User, verified: bool
+) -> RedirectResponse:
+    """The end both providers' callbacks share (docs/auth.md § 1): the session, the owner
+    join, and the way back."""
     session_token = await create_session(db, user)
-    # An `OWNER_EMAILS` address joins the console's owner group, provided Google verified
-    # it, in the same commit as the session (docs/admin.md § Groups).
+    # An `OWNER_EMAILS` address joins the console's owner group, provided the provider
+    # verified it, in the same commit as the session (docs/admin.md § Groups).
     await join_owner_group(
         db,
         settings,
         user,
-        verified=claims.get("email_verified") is True,
+        verified=verified,
         ip=request.client.host if request.client else None,
     )
     await db.commit()
-
-    # A connector flow parks the authorize request that sent the user here; only a path on
-    # this origin is honoured, so a parked value can never become an open redirect. An
-    # ordinary web login goes back to the web app in the locale it was started from.
-    parked = request.session.pop(POST_LOGIN_KEY, "")
-    locale = request.session.pop(POST_LOGIN_LOCALE_KEY, "")
-    destination = (
-        parked
-        if parked.startswith("/oauth/authorize")
-        else settings.web_url_for_locale(str(locale))
-    )
-    response = RedirectResponse(destination, status_code=status.HTTP_302_FOUND)
+    response = RedirectResponse(_after_sign_in(request, settings), status_code=302)
     set_session_cookie(response, session_token, settings)
     return response
+
+
+def _after_sign_in(request: Request, settings: Settings) -> str:
+    """A connector flow parks the authorize request that sent the user here; only a path on
+    this origin is honoured, so a parked value can never become an open redirect. An
+    ordinary web login goes back to the web app in the locale it was started from."""
+    parked = request.session.pop(POST_LOGIN_KEY, "")
+    locale = request.session.pop(POST_LOGIN_LOCALE_KEY, "")
+    if parked.startswith("/oauth/authorize"):
+        return parked
+    return settings.web_url_for_locale(str(locale))
+
+
+@router.get("/auth/apple/login")
+async def apple_login(request: Request, settings: AppSettings, locale: str = ""):
+    if not settings.apple_signin_configured:
+        raise ApiError(503, "internal", "Sign in with Apple is not configured on this deployment")
+    request.session[POST_LOGIN_LOCALE_KEY] = locale
+    # Without the `openid` scope Authlib makes no nonce of its own: this one is kept beside
+    # the state and checked against the ID token (docs/auth.md § Sign in with Apple).
+    nonce = secrets.token_urlsafe(16)
+    request.session[APPLE_NONCE_KEY] = nonce
+    return await request.app.state.oauth.apple.authorize_redirect(
+        request, f"{settings.app_url}/api/auth/apple/callback", nonce=nonce
+    )
+
+
+@router.post("/auth/apple/callback")
+async def apple_callback_post(
+    code: Annotated[str, Form()] = "",
+    state: Annotated[str, Form()] = "",
+    error: Annotated[str, Form()] = "",
+) -> HTMLResponse:
+    """Apple's cross-site POST carries no Lax cookie, so the state cannot be checked here.
+    A page posts the answer on to `/api/auth/apple/finish`, a same-site request that the
+    cookie rides along with, so the code never lands in a URL or a log (docs/auth.md § Sign
+    in with Apple)."""
+    fields = {"error": error} if error else {"code": code, "state": state}
+    inputs = "".join(
+        f"<input type='hidden' name='{name}' value='{html.escape(value, quote=True)}'>"
+        for name, value in fields.items()
+    )
+    return HTMLResponse(
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<meta name='referrer' content='no-referrer'><title>Signing in</title></head>"
+        f"<body><form method='post' action='/api/auth/apple/finish'>{inputs}"
+        "<noscript><button type='submit'>Continue</button></noscript></form>"
+        "<script>document.forms[0].submit()</script></body></html>",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/auth/apple/finish")
+async def apple_finish(
+    request: Request,
+    db: DbSession,
+    settings: AppSettings,
+    error: Annotated[str, Form()] = "",
+):
+    if not settings.apple_signin_configured:
+        raise ApiError(503, "internal", "Sign in with Apple is not configured on this deployment")
+    if error:
+        # The reader pressed Cancel: back where they started, nothing changed.
+        request.session.pop(APPLE_NONCE_KEY, None)
+        return RedirectResponse(_after_sign_in(request, settings), status_code=302)
+    nonce = request.session.pop(APPLE_NONCE_KEY, "")
+    if not nonce:
+        raise ApiError(400, "auth", "Apple sign-in failed")
+    apple = request.app.state.oauth.apple
+    apple.client_secret = apple_client_secret(settings)
+    try:
+        token = await apple.authorize_access_token(request)
+        claims = await apple.parse_id_token(token, nonce=nonce)
+    except (OAuthError, JoseError) as exc:
+        raise ApiError(400, "auth", "Apple sign-in failed") from exc
+    if not claims.get("sub") or not claims.get("email"):
+        raise ApiError(400, "auth", "Apple sign-in returned no usable identity")
+
+    user = await upsert_apple_user(db, dict(claims), token.get("refresh_token"), settings)
+    return await _finish_sign_in(
+        request, db, settings, user, verified=claims_bool(claims, "email_verified")
+    )
 
 
 @router.post("/auth/logout", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
@@ -231,6 +317,8 @@ async def site(settings: AppSettings):
     return {
         "support_email": settings.support_email or None,
         "operator_name": settings.operator_name or None,
+        # Whether the sign-in page offers Apple beside Google (docs/web.md).
+        "apple_sign_in": settings.apple_signin_configured,
     }
 
 
@@ -324,7 +412,7 @@ async def put_preferences(body: PreferencesPut, user: SessionUser, db: DbSession
 
 @router.delete("/account", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
-    request: Request, user: SessionUser, db: DbSession, settings: AppSettings
+    request: Request, user: AppUser, db: DbSession, settings: AppSettings
 ) -> Response:
     """Delete the signed-in account and everything of it, at once and for good
     (docs/auth.md § Deleting the account): refused while a subscription still renews or
@@ -426,6 +514,15 @@ async def delete_account(
         # What the worker's sweep needs to finish the files should this process die
         # after the commit.
         await asyncio.to_thread(accounts.write_marker, settings.workspaces_dir, user_id, job_ids)
+        # Read before the row goes: Apple is told after the commit (docs/auth.md § Deleting
+        # the account).
+        apple_tokens = (
+            await db.execute(
+                select(User.apple_refresh_token, User.apple_app_refresh_token).where(
+                    User.id == user_id
+                )
+            )
+        ).one_or_none()
         await db.execute(delete(User).where(User.id == user_id))
         await db.commit()
 
@@ -434,6 +531,12 @@ async def delete_account(
             await discard_account(settings, user_id, job_ids, attachment_ids)
         except Exception:  # the account is deleted either way
             logger.exception("account %d: its files wait for the sweep", user_id)
+        if apple_tokens and settings.apple_signin_configured:
+            web_token, app_token = apple_tokens
+            if web_token:
+                await revoke_apple(settings, user_id, web_token)
+            if app_token:
+                await revoke_apple(settings, user_id, app_token, settings.apple_bundle_id)
 
     request.app.state.pay_refreshed.pop(user_id, None)
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -562,7 +665,7 @@ def _agent_tools(name: str, shell: bool, settings: AppSettings) -> list[str]:
 
 
 @router.get("/agents")
-async def list_agents(user: SessionUser, db: DbSession, settings: AppSettings):
+async def list_agents(user: AppUser, db: DbSession, settings: AppSettings):
     """The registry with the caller's settings for each agent (docs/agents.md)."""
     rows = {
         row.agent: row
@@ -659,10 +762,15 @@ def _checked_instructions(value: str | None, settings: AppSettings) -> str | Non
 
 @router.put("/agents/{agent_name}/settings", dependencies=[CsrfGuard])
 async def put_agent_settings(
-    agent_name: str, body: AgentSettingsPut, user: SessionUser, db: DbSession, settings: AppSettings
+    agent_name: str, body: AgentSettingsPut, caller: AppCaller, db: DbSession, settings: AppSettings
 ):
+    user, by_app = caller
     agent = _known_agent(agent_name)
     provided = body.model_fields_set
+    # The app's token changes the chat agent's effort and nothing else (docs/api.md § The
+    # app's bearer).
+    if by_app and (agent.name != CHAT.name or provided != {"effort"} or body.effort is None):
+        raise ApiError(403, "auth", "The app changes only the chat agent's effort")
     foreign = [
         name
         for name, owners in SETTING_OWNERS.items()
@@ -708,6 +816,10 @@ async def put_agent_settings(
         }:
             # The offered list, read live (docs/billing.md § Models).
             raise ApiError(400, "invalid_request", "That model is not one the chat agent offers")
+        if model is not None and not ledger.runs_chat_model(
+            settings, await ledger.plan_of(db, settings, user.id), model
+        ):
+            raise ApiError(400, "invalid_request", "That model is not on your plan")
     if body.effort is not None and body.effort not in EFFORT_LEVELS:
         raise ApiError(400, "invalid_request", "effort must be one of " + ", ".join(EFFORT_LEVELS))
 
@@ -893,7 +1005,13 @@ async def put_memory_file(
 
 
 @router.get("/agents/{agent_name}/models")
-async def list_agent_models(agent_name: str, user: AppUser, settings: AppSettings):
-    """The models the agent may run — the Agent page's model picker (docs/api.md)."""
+async def list_agent_models(agent_name: str, user: AppUser, db: DbSession, settings: AppSettings):
+    """The models the agent may run — the Agent page's model picker — and, for the chat
+    agent, the one the caller's conversations start on when they picked none (docs/api.md)."""
     agent = _known_agent(agent_name)
-    return {"data": await agent_models(settings, agent.name)}
+    models = await agent_models(settings, agent.name)
+    if agent.name != CHAT.name:
+        return {"data": models}
+    plan = await ledger.plan_of(db, settings, user.id)
+    allowed, default = ledger.plan_chat_models(settings, plan, [entry["id"] for entry in models])
+    return {"data": [entry for entry in models if entry["id"] in allowed], "default": default}

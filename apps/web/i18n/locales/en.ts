@@ -118,6 +118,7 @@ export default {
     checkoutUnavailable: 'Checkout is not available right now.',
     portalUnavailable: 'Kano Pay has no subscription for this account, so the customer portal cannot open.',
     planRequired: 'Top-up packs are for paid plans.',
+    contextFull: 'This conversation reached the context your plan allows. Compact it with Compact now or /compact, or start a new conversation.',
   },
   errorPage: {
     notFoundTitle: 'Page not found',
@@ -168,6 +169,7 @@ export default {
     backToFiles: 'Back to Files',
     lede: 'Continue to your account.',
     google: 'Continue with Google',
+    apple: 'Continue with Apple',
     devSignIn: 'Dev sign-in',
     devSignInNote: 'Local development only.',
     copyright: '© {year} {name}',
@@ -355,7 +357,7 @@ export default {
     },
     idleCompact: {
       label: 'Compact idle conversations',
-      note: 'A long conversation is summarized before its cache expires, so the next message does not re-read the whole history.',
+      note: 'A long conversation is summarized before its cache expires or as it nears its context window, so the next message does not re-read the whole history.',
     },
     fallback: {
       label: 'Failed pages',
@@ -454,6 +456,7 @@ export default {
     uploading: 'Uploading',
     waiting: 'Waiting',
     progress: '{done} of {total} pages',
+    progressShort: '{done}/{total}',
     converting: 'Converting',
     tooLarge: '“{name}” is bigger than the {limit} upload limit.',
     tooLargeFile: '“{name}” is over the {limit} limit and was not uploaded.',

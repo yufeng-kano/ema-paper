@@ -283,6 +283,43 @@ async def plan_of(db: AsyncSession, settings: Settings, user_id: int) -> Plan:
     return (await decide_period(db, settings, user_id)).period.plan
 
 
+def runs_chat_model(settings: Settings, plan: Plan, model: str) -> bool:
+    """Whether the plan runs `model` in chat: Free only those `FREE_CHAT_MODELS` names, when
+    it names any (docs/billing.md § Plans, *Chat models*). Says nothing of the catalog."""
+    named = settings.free_chat_model_ids
+    return not (plan.free and named) or model in named
+
+
+def plan_chat_models(
+    settings: Settings, plan: Plan, offered: list[str]
+) -> tuple[list[str], str | None]:
+    """The offered chat models the plan runs, in their order, and the one a conversation
+    starts on when its reader picked none: on Free the first of `FREE_CHAT_MODELS` offered,
+    else the first (docs/billing.md § Plans, *Chat models*)."""
+    allowed = [model for model in offered if runs_chat_model(settings, plan, model)]
+    if plan.free:
+        named = [model for model in settings.free_chat_model_ids if model in allowed]
+        if named:
+            return allowed, named[0]
+    return allowed, allowed[0] if allowed else None
+
+
+def context_cap(settings: Settings, plan: Plan) -> int | None:
+    """The context a plan holds a chat conversation to, in tokens; None for none — a paid
+    plan, or Free with `FREE_CONTEXT_TOKENS` 0 (docs/billing.md § Plans, *Chat context*)."""
+    if plan.free and settings.free_context_tokens > 0:
+        return settings.free_context_tokens
+    return None
+
+
+def context_window(settings: Settings, model: str | None, cap: int | None) -> int:
+    """A conversation's window in tokens: its model's `context`, else
+    `CHAT_CONTEXT_WINDOW_TOKENS`, never past the plan's cap (docs/chat.md § Compaction)."""
+    price = settings.model_prices.get(model) if model else None
+    window = (price.context if price is not None else None) or settings.chat_context_window_tokens
+    return min(window, cap) if cap is not None else window
+
+
 def storage_limit(settings: Settings, plan: Plan) -> int:
     """The plan's storage, never past the deployment's ceiling."""
     return min(plan.storage_bytes, settings.workspace_quota_bytes)

@@ -68,6 +68,17 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     google_client_secret: str = ""
 
+    # Sign in with Apple (docs/auth.md § Sign in with Apple): the team, the Services ID,
+    # the key's id and its .p8 PEM (line breaks may be written as \n). All four or none.
+    apple_team_id: str = ""
+    apple_client_id: str = ""
+    apple_key_id: str = ""
+    apple_private_key: str = ""
+    # The iOS app's native sign-in (docs/auth.md § 4, Native sign-in): the audience of the
+    # ID tokens it hands over. Empty = that provider's native sign-in is off.
+    apple_bundle_id: str = ""
+    google_ios_client_id: str = ""
+
     auth_dev_mode: bool = False
     # The iOS app's OAuth redirect URI (docs/auth.md § 4, The iOS app): a private-use URI
     # scheme of the app's. Empty = the app cannot sign in, and its tokens are refused.
@@ -121,6 +132,11 @@ class Settings(BaseSettings):
     free_credits_per_period: int = 150
     free_storage_bytes: int = 512_000_000
     free_max_jobs: int = 1
+    # The chat models the Free plan runs, comma-separated, the first its default (empty =
+    # every offered), and the context it holds a conversation to, in tokens (0 = none) —
+    # `.env`'s alone (docs/billing.md § Plans).
+    free_chat_models: str = ""
+    free_context_tokens: int = 96_000
     # How long the API, the worker and the CLI keep the settings the database overrides
     # before reading its rows again (docs/admin.md § Settings).
     runtime_settings_cache_seconds: int = 30
@@ -317,6 +333,9 @@ class Settings(BaseSettings):
     chat_idle_compact_lead_seconds: int = 360
     chat_idle_compact_sweep_seconds: float = 60.0
     chat_compact_max_tool_calls: int = 8
+    # The share of a conversation's window at which a turn's end queues a compaction
+    # (docs/chat.md § Compaction, *Compaction at the window*).
+    chat_auto_compact_ratio: float = 0.9
     # The summary model's one call: the most it may write — room for a model that reasons
     # before it answers — how long it may take, and how much of each message of the two
     # exchanges a title is written from (docs/chat.md § Conversations, turns, events).
@@ -410,6 +429,26 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _check_apple(self) -> Settings:
+        apple = (
+            self.apple_team_id,
+            self.apple_client_id,
+            self.apple_key_id,
+            self.apple_private_key,
+        )
+        if any(apple) and not all(apple):
+            raise ValueError(
+                "Sign in with Apple needs all four of APPLE_TEAM_ID, APPLE_CLIENT_ID, "
+                "APPLE_KEY_ID and APPLE_PRIVATE_KEY, or none of them"
+            )
+        if self.apple_bundle_id and not all(apple):
+            raise ValueError(
+                "APPLE_BUNDLE_ID needs APPLE_TEAM_ID, APPLE_CLIENT_ID, APPLE_KEY_ID and "
+                "APPLE_PRIVATE_KEY"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _check_secrets(self) -> Settings:
         if not self.secret_key:
             if self.app_env != "local":
@@ -430,12 +469,15 @@ class Settings(BaseSettings):
         self.openalex_works_url = self.openalex_works_url.strip()
         if self.credit_usd <= 0:
             raise ValueError("CREDIT_USD must be positive")
+        if not 0 < self.chat_auto_compact_ratio <= 1:
+            raise ValueError("CHAT_AUTO_COMPACT_RATIO must be above 0 and at most 1")
         for name in (
             "parse_credits_per_page",
             "chat_min_credits",
             "free_credits_per_period",
             "free_storage_bytes",
             "free_max_jobs",
+            "free_context_tokens",
             "trash_retention_days",
             "parse_retention_days",
             "web_search_credits",
@@ -541,6 +583,12 @@ class Settings(BaseSettings):
         return parse_egress_hosts(self.sandbox_egress_hosts)
 
     @property
+    def free_chat_model_ids(self) -> tuple[str, ...]:
+        """`FREE_CHAT_MODELS` as ids, in the order named."""
+        names = (name.strip() for name in self.free_chat_models.split(","))
+        return tuple(dict.fromkeys(name for name in names if name))
+
+    @property
     def free_plan(self) -> Plan:
         return Plan(
             id=FREE_PLAN_ID,
@@ -594,6 +642,18 @@ class Settings(BaseSettings):
     @property
     def google_oidc_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def apple_signin_configured(self) -> bool:
+        return bool(self.apple_private_key)
+
+    @property
+    def apple_native_configured(self) -> bool:
+        return self.apple_signin_configured and bool(self.apple_bundle_id)
+
+    @property
+    def google_native_configured(self) -> bool:
+        return bool(self.google_ios_client_id)
 
     @property
     def kano_proxy_configured(self) -> bool:

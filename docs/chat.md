@@ -44,7 +44,7 @@ Request shape, fixed by the runner:
 | `system` | up to six text blocks, in the order below, each present only when it has something to say; the last block carries `cache_control: {type: ephemeral, ttl: 1h}` |
 | `tools` | `bash_20250124`, `text_editor_20250728` (`str_replace_based_edit_tool`), `view_page`, `view_figure`, `skill`, `subagent`, `memory`, in this order; then the web tools the deployment enables, `convert_file` (with a `PARSE_MODEL`), `insert_image`, and in a library conversation the eight library tools. `bash` only with a shell, and no `view_page` or `view_figure` in a library conversation (§ Tools, § Library conversations); see below |
 | `thinking` | `{type: adaptive, display: updates, block_binding: {prefix_mismatch_behavior: drop_block}}` with betas `thinking-display-updates-2026-08-18` and `thinking-binding-controls-2026-08-01`; see below |
-| `output_config.effort` | the agent's `effort` setting (`low` … `max`, default `medium`) |
+| `output_config.effort` | the agent's `effort` setting (`low` … `max`, default `medium`), or the model's first level when its `efforts` in `MODEL_PRICES_JSON` leave that one out ([billing.md](./billing.md) § Models) |
 | `fallbacks` | `"default"` with beta `server-side-fallback-2026-07-01`; see below |
 | `cache_control` | top-level `{type: ephemeral, ttl: 1h}`: the automatic breakpoint that follows the conversation's tail |
 
@@ -256,7 +256,7 @@ The worker compacts a conversation before its cache expires, when the context is
   - it has no unfinished turn;
   - its reader has not switched idle compaction off (`agent_settings.idle_compact`, on by default, [agents.md](./agents.md) § Per-agent settings);
   - for a conversation about a document, its document is live. A library conversation has none to check, and its turn block no revision line (§ Library conversations);
-  - Kano Proxy is configured and the conversation's model is priced in `MODEL_PRICES_JSON`;
+  - Kano Proxy is configured and the conversation's model is priced in `MODEL_PRICES_JSON`, and the reader's plan runs it ([billing.md](./billing.md) § Plans, *Chat models*);
   - it passes the send's own checks: the workspace quota, the turn cap, the history cap, the credit minimum (`CHAT_MIN_CREDITS`).
 - One refused is skipped without a word. Its `cache_warm_until` is cleared either way, so it is not tried again before its next turn.
 - The turn is enqueued like a reader's, with the locale of the conversation's last turn, as `idle_compact`.
@@ -266,16 +266,31 @@ The worker compacts a conversation before its cache expires, when the context is
 - A conversation whose model has no cache — one reached through Kano Proxy's conversion (§ Upstream) — has no `cache_warm_until` and is never compacted on its own. The reader's `/compact` still works on it.
 - A pass that fails is logged, and the next runs on schedule, as the sweep's are ([jobs.md](./jobs.md) § Chat turns).
 
+#### Compaction at the window
+
+The worker also compacts a conversation as it nears its window, whatever that window is, so a reader rarely meets the plan's cap (§ *The cache clock and the context* below).
+
+- A `message` turn that ends `succeeded` with `context_tokens` at or past `CHAT_AUTO_COMPACT_RATIO` (0.9) of the conversation's window queues a compaction.
+  - The window is `context_window` as the payload has it: the model's `context`, else `CHAT_CONTEXT_WINDOW_TOKENS`, never past the reader's plan's cap. So on Free it is about 86K of a 96K cap, on a paid plan about 940K of a 1M model.
+  - Only a window it knows counts: the model's `context` or the plan's cap. A model with neither is measured against the 200K fallback for the ring alone, never compacted at it.
+  - It is queued in the commit that ends the turn, so the conversation's stream, which ends only once no turn is queued or running, never sees the conversation idle between the two: the panel's open stream carries the compaction on ([web.md](./web.md) § The agent panel).
+- It is an `idle_compact` turn, the worker's own, taken as *Idle compaction* takes one: the same checks but the clock, the idle switch included, the same locale, `updated_at` kept.
+- Not after a turn that follows a compaction directly: one turn that brought the conversation back to the window would bring it back again, and each send would pay a compaction.
+- One refused or skipped is skipped without a word, and the plan's cap still holds the conversation (§ *The cache clock and the context*).
+
 #### The cache clock and the context
 
 - After each model call of the conversation's own (not a subagent's), the runner records on the conversation what the next call will replay:
   - `context_tokens`: the call's input, cache reads and cache writes together, plus its output.
   - `cache_warm_until`: the call's end plus the hour. It is set only when the usage came from the Anthropic API itself, which reports a `cache_creation` object, and the call read or wrote the cache. A conversion path reports neither, and a prompt too short to cache writes nothing, so both leave it null.
 - Both are in the conversation's payload (`GET /api/conversations/{id}`, [api.md](./api.md) § Chat), with:
-  - `context_window`: the model's `context` in `MODEL_PRICES_JSON`, else `CHAT_CONTEXT_WINDOW_TOKENS` (200 000);
+  - `context_window`: the model's `context` in `MODEL_PRICES_JSON`, else `CHAT_CONTEXT_WINDOW_TOKENS` (200 000), and never more than the reader's plan's context cap ([billing.md](./billing.md) § Plans, *Chat context*);
   - `recache_credits`: what writing `context_tokens` to the cache again costs at the model's cache-write price ([billing.md](./billing.md) § A chat turn).
 - The panel's ring draws the fill and says how long the cache lasts or what a cold next message costs ([web.md](./web.md) § The agent panel).
 - A move to another model clears `cache_warm_until`: the new model has no cache of this history.
+- **The plan's context cap** ([billing.md](./billing.md) § Plans, *Chat context*), read with the plan at the turn's start:
+  - After a call of the conversation's own whose `context_tokens` reached the cap, the turn's next call is its last: it takes no tool (`tool_choice: none`), as the call after the credits run out does, and the turn ends `succeeded` with that answer. A compaction turn is exempt: it must be able to finish its summary.
+  - A send (`POST …/messages`) to a conversation whose `context_tokens` reached the cap is refused with **409** `context_full`, before anything is claimed, while the conversation has something to compact (`compactable`); one with nothing to compact takes the send, so no conversation is left with neither. Not refused: `command: compact`, the worker's idle compaction, and an edit, whose branch replays less and clears `context_tokens` (§ History is append-only).
 
 ## Tools
 
@@ -1007,7 +1022,7 @@ A **subagent** is a helper the agent starts on one task — check pages 1–12 a
   - The `translator` works on a document, so it is `document_only` as the document's skills are (`SubagentDefinition.document_only`, § Skills): a library conversation's catalogue does not offer it, and the `subagent` tool answers its name with an error result there.
 - **What one holds.**
   - `description` — when to start it; what the agent reads.
-  - `model` — an id of the Kano Proxy catalog (the dialog offers the chat agent's list), or NULL for the conversation's model. One `MODEL_PRICES_JSON` does not price makes the subagent answer an error result without a call ([billing.md](./billing.md) § Models).
+  - `model` — an id of the Kano Proxy catalog (the dialog offers the chat agent's list), or NULL for the conversation's model. One `MODEL_PRICES_JSON` does not price, or one the reader's plan does not run, makes the subagent answer an error result without a call ([billing.md](./billing.md) § Models, § Plans).
   - `writes` — whether it may change files; off unless set (the built-in `translator` writes).
   - `tools` — a subset of `view_page`, `view_figure`, `str_replace_based_edit_tool` and `bash`.
     - The editor answers `view` only while `writes` is off.

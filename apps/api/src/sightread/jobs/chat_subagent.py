@@ -18,7 +18,8 @@ import time
 
 from ..agents import chat as chat_agent
 from ..agents import subagents as subagent_defs
-from ..upstream.client import PaymentRequired, RateLimited, UpstreamError
+from ..billing import ledger
+from ..upstream.client import PaymentRequired, RateLimited, UpstreamError, effort_for
 from ..workspace import git
 from . import chat_runner, chat_tools
 
@@ -205,6 +206,13 @@ async def run_subagent(
             "subagent another model, or none to run on the conversation's.",
             is_error=True,
         )
+    if ctx.plan is not None and not ledger.runs_chat_model(ctx.settings, ctx.plan, model):
+        # Nor one the reader's plan does not run (docs/billing.md § Plans, *Chat models*).
+        return chat_tools.ToolOutcome(
+            f"The subagent's model {model} is not on the reader's plan; give the subagent "
+            "another model, or none to run on the conversation's.",
+            is_error=True,
+        )
     shell = _has_shell(ctx, definition)
     system = [
         {
@@ -261,7 +269,7 @@ async def run_subagent(
             "tools": tools,
             "messages": messages,
             "thinking": {"type": "adaptive", "display": "updates"},
-            "output_config": {"effort": ctx.effort},
+            "output_config": {"effort": effort_for(ctx.settings, model, ctx.effort)},
             "fallbacks": "default",
             "cache_control": {"type": "ephemeral", "ttl": chat_agent.CACHE_TTL},
         }

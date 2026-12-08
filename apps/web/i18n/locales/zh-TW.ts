@@ -117,6 +117,7 @@ export default {
     checkoutUnavailable: '目前無法結帳。',
     portalUnavailable: 'Kano Pay 沒有這個帳號的訂閱，無法開啟客戶入口。',
     planRequired: '加購點數只限付費方案。',
+    contextFull: '這段對話已達你的方案可用的 context 上限。請用「立即壓縮」或 /compact 壓縮，或開新對話。',
   },
   errorPage: {
     notFoundTitle: '找不到頁面',
@@ -166,6 +167,7 @@ export default {
     backToFiles: '回到檔案',
     lede: '繼續使用你的帳戶。',
     google: '使用 Google 繼續',
+    apple: '透過 Apple 繼續',
     devSignIn: '開發模式登入',
     devSignInNote: '僅限本機開發環境。',
     copyright: '© {year} {name}',
@@ -346,7 +348,7 @@ export default {
     },
     idleCompact: {
       label: '自動壓縮閒置對話',
-      note: '長對話會在快取過期前先整理成摘要，下一則訊息就不用重讀整段歷史。',
+      note: '長對話會在快取過期前，或接近上下文上限時先整理成摘要，下一則訊息就不用重讀整段歷史。',
     },
     fallback: {
       label: '失敗的頁面',
@@ -442,6 +444,7 @@ export default {
     uploading: '上傳中',
     waiting: '等待中',
     progress: '{total} 頁中的 {done} 頁',
+    progressShort: '{done}/{total}',
     converting: '轉換中',
     tooLarge: '「{name}」超過 {limit} 的上傳上限。',
     tooLargeFile: '「{name}」超過單檔上限 {limit}，沒有上傳。',

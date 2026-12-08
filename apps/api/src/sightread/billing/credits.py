@@ -10,11 +10,16 @@ import math
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from ..db.models import EFFORT_LEVELS
+
 TOKENS_PER_PRICE_UNIT = Decimal(1_000_000)
 PRICE_FIELDS = ("input", "cache_read", "cache_write", "output")
 # What an entry may carry beside the prices: the model's context window, in tokens — what
 # the chat panel's ring measures a conversation against (docs/chat.md § Compaction).
 CONTEXT_FIELD = "context"
+# And the effort levels the model takes, when its upstream takes fewer than all — a Kano Proxy
+# target fixed at one level (docs/billing.md § Models). Kept in the levels' own order.
+EFFORTS_FIELD = "efforts"
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,8 @@ class ModelPrice:
     output: Decimal
     # The model's context window in tokens, when the operator named one; None otherwise.
     context: int | None = None
+    # The effort levels the model takes; None for every level.
+    efforts: tuple[str, ...] | None = None
 
     def usd(
         self,
@@ -55,9 +62,10 @@ class ModelPrice:
 
 def parse_model_prices(raw: str) -> dict[str, ModelPrice]:
     """`MODEL_PRICES_JSON`: `{"<model>": {"input": …, "cache_read": …, "cache_write": …,
-    "output": …, "context": …}}`, every price a non-negative number and `context` — the
-    model's context window in tokens — an optional positive integer. Anything else is
-    refused whole, so a typo cannot leave one model priced at nothing."""
+    "output": …, "context": …, "efforts": […]}}`, every price a non-negative number,
+    `context` — the model's context window in tokens — an optional positive integer, and
+    `efforts` an optional non-empty list of effort levels in their order, each once.
+    Anything else is refused whole, so a typo cannot leave one model priced at nothing."""
     try:
         data = json.loads(raw or "{}")
     except json.JSONDecodeError as exc:
@@ -68,10 +76,12 @@ def parse_model_prices(raw: str) -> dict[str, ModelPrice]:
     for model, entry in data.items():
         if not isinstance(model, str) or not model.strip():
             raise ValueError("MODEL_PRICES_JSON: a model id must be a non-empty string")
-        if not isinstance(entry, dict) or set(entry) - {CONTEXT_FIELD} != set(PRICE_FIELDS):
+        if not isinstance(entry, dict) or set(entry) - {CONTEXT_FIELD, EFFORTS_FIELD} != set(
+            PRICE_FIELDS
+        ):
             raise ValueError(
                 f"MODEL_PRICES_JSON: {model!r} must carry exactly {', '.join(PRICE_FIELDS)}"
-                f" (and may carry {CONTEXT_FIELD})"
+                f" (and may carry {CONTEXT_FIELD} and {EFFORTS_FIELD})"
             )
         context = entry.get(CONTEXT_FIELD)
         if context is not None and (
@@ -79,6 +89,17 @@ def parse_model_prices(raw: str) -> dict[str, ModelPrice]:
         ):
             raise ValueError(
                 f"MODEL_PRICES_JSON: {model!r}.{CONTEXT_FIELD} must be a positive integer"
+            )
+        efforts = entry.get(EFFORTS_FIELD)
+        if efforts is not None and (
+            not isinstance(efforts, list)
+            or not efforts
+            or any(not isinstance(level, str) for level in efforts)
+            or efforts != [level for level in EFFORT_LEVELS if level in efforts]
+        ):
+            raise ValueError(
+                f"MODEL_PRICES_JSON: {model!r}.{EFFORTS_FIELD} must be a non-empty list of "
+                f"{', '.join(EFFORT_LEVELS)}, in that order, each once"
             )
         values: dict[str, Decimal] = {}
         for field in PRICE_FIELDS:
@@ -92,7 +113,9 @@ def parse_model_prices(raw: str) -> dict[str, ModelPrice]:
             if not price.is_finite() or price < 0:
                 raise ValueError(f"MODEL_PRICES_JSON: {model!r}.{field} must be >= 0")
             values[field] = price
-        prices[model.strip()] = ModelPrice(**values, context=context)
+        prices[model.strip()] = ModelPrice(
+            **values, context=context, efforts=tuple(efforts) if efforts is not None else None
+        )
     return prices
 
 

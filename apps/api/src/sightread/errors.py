@@ -20,6 +20,8 @@ ErrorType = Literal[
     # compact (docs/chat.md § Conversations, turns, events, § Compaction).
     "nothing_to_rename",
     "nothing_to_compact",
+    # A send to a conversation at the plan's context cap (docs/billing.md § Plans).
+    "context_full",
     "revision_conflict",
     "auth",
     "rate_limit",

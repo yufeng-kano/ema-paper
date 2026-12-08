@@ -74,6 +74,8 @@ MODEL_PRICES_JSON='{"<vision-model-id>": {"input": <usd>, "cache_read": <usd>, "
    | `SECRET_KEY` | a long random string, e.g. `openssl rand -hex 32`. Never the local one |
    | `POSTGRES_PASSWORD` | a new password, also written into `DATABASE_URL` |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | an OAuth client with redirect URI `https://<domain>/api/auth/callback` and origin `https://<domain>` |
+   | `APPLE_TEAM_ID`, `APPLE_CLIENT_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (optional) | Sign in with Apple: a Services ID with domain `<domain>` and return URL `https://<domain>/api/auth/apple/callback`, and a key with Sign in with Apple enabled |
+   | `APPLE_BUNDLE_ID`, `GOOGLE_IOS_CLIENT_ID` (optional) | The iOS app's native sign-in: its bundle ID, an App ID with Sign in with Apple enabled, and a Google OAuth client of type iOS for that bundle ID |
    | `KANO_PROXY_BASE_URL`, `KANO_PROXY_API_KEY`, `PARSE_MODEL`, `MODEL_PRICES_JSON` | § Models and prices |
    | `WORKSPACES_HOST_DIR` | an absolute host path for every user's files. This is primary data: back it up |
    | `SUPPORT_EMAIL`, `OPERATOR_NAME` | who runs the service, printed on the Terms, Privacy and Refund pages |
@@ -104,8 +106,9 @@ docker compose -f docker-compose.production.yaml -f docker-compose.only-containe
 ## Plans, credits and the sandbox
 
 - **Every account is on Free** until it buys a paid plan.
-  - Free grants `FREE_CREDITS_PER_PERIOD` credits each UTC month, `FREE_STORAGE_BYTES` of storage and `FREE_MAX_JOBS` parses at once.
+  - Free grants `FREE_CREDITS_PER_PERIOD` credits each UTC month, `FREE_STORAGE_BYTES` of storage and `FREE_MAX_JOBS` parses at once. 
   - Raise them for a private deployment, in `.env` or on the console's Settings page (§ The operator console).
+  - Free's chat runs only the models `FREE_CHAT_MODELS` names, the first its default, and holds a conversation to `FREE_CONTEXT_TOKENS` (0 = no cap). Both are set in `.env` only.
   - `FREE_STORAGE_BYTES` must stay within `WORKSPACE_QUOTA_BYTES` and `FREE_MAX_JOBS` within `MAX_JOBS_PER_USER`, or the API refuses to start.
 - **Paid plans go through Kano Pay**, a separate payment service ([billing.md](./billing.md) § Kano Pay). With the four `KANO_PAY_*` values empty, nobody can check out and Free keeps working.
 - **The sandbox comes with a paid plan.**

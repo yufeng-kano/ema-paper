@@ -727,7 +727,7 @@ The settings an operator changes most — the models, their prices, the credit r
 
 - **`GET /api/admin/settings`**:
   - `settings`: the thirteen, in the order of § Settings.
-  - `secrets`: the secrets of `.env` by name — `SECRET_KEY`, `GOOGLE_CLIENT_SECRET`, `KANO_PROXY_API_KEY`, `KANO_PAY_API_KEY`, `KANO_PAY_WEBHOOK_SECRET`, `SANDBOX_TOKEN`, `BRAVE_SEARCH_API_KEY`, `OPENALEX_API_KEY`. `set` says whether each holds a value (for `SECRET_KEY`, whether it is other than the local fallback), never more.
+  - `secrets`: the secrets of `.env` by name — `SECRET_KEY`, `GOOGLE_CLIENT_SECRET`, `APPLE_PRIVATE_KEY`, `KANO_PROXY_API_KEY`, `KANO_PAY_API_KEY`, `KANO_PAY_WEBHOOK_SECRET`, `SANDBOX_TOKEN`, `BRAVE_SEARCH_API_KEY`, `OPENALEX_API_KEY`. `set` says whether each holds a value (for `SECRET_KEY`, whether it is other than the local fallback), never more.
   - `ignored`: null, or the checks' message while the database's values no longer fit `.env` (§ Settings).
   - `cache_seconds`: `RUNTIME_SETTINGS_CACHE_SECONDS`.
   - `ceilings`: `.env`'s two ceilings, for the page's hints.
