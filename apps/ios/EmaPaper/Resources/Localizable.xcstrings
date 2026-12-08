@@ -1681,6 +1681,23 @@
         }
       }
     },
+    "error.context_full": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This conversation reached the context your plan allows. Send /compact to compact it, or start a new conversation."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這段對話已達你的方案可用的 context 上限。傳送 /compact 壓縮對話，或開新對話。"
+          }
+        }
+      }
+    },
     "error.generic": {
       "extractionState": "manual",
       "localizations": {

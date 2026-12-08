@@ -40,6 +40,7 @@ extension APIError: LocalizedError {
         case "insufficient_credits": String(localized: "error.insufficient_credits")
         case "storage_full": String(localized: "error.storage_full")
         case "rate_limit": String(localized: "error.rate_limit")
+        case "context_full": String(localized: "error.context_full")
         default: message.isEmpty ? String(localized: "error.generic") : message
         }
     }

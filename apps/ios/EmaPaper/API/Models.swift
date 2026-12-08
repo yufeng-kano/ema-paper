@@ -198,9 +198,14 @@ struct ChatModels: Decodable, Sendable {
     struct Model: Decodable, Sendable, Identifiable, Hashable {
         let id: String
         let name: String?
+        /// The effort levels the model takes; nil for every level.
+        let efforts: [String]?
     }
 
     let data: [Model]
+    /// The model a conversation of the reader's starts on when they picked none, which
+    /// their plan decides; nil with an empty list.
+    let `default`: String?
 }
 
 /// `GET /api/agents`' answer, of which the app reads the chat agent's effort; a settings
@@ -214,7 +219,7 @@ struct AgentRegistry: Decodable, Sendable {
     struct Settings: Decodable, Sendable {
         let effort: String?
         /// The chat agent's saved model, which a conversation made with none runs on; null
-        /// for the first of `GET /api/agents/chat/models`.
+        /// for the `default` of `GET /api/agents/chat/models`.
         let model: String?
     }
 
@@ -240,4 +245,6 @@ struct OutgoingMessage: Encodable, Sendable {
     let attachments: [String]
     let library: LibraryPlace?
     let locale: String
+    /// `compact` for a draft that is `/compact`; nil otherwise.
+    var command: String? = nil
 }

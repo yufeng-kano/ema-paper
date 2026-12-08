@@ -486,4 +486,46 @@ private func json(_ text: String) -> JSONValue {
         #expect(other.effort == nil)
         #expect(other.modelID == nil)
     }
+
+    /// With no saved model the chip names the plan's default, and a model that takes fewer
+    /// levels shows only those, the reader's level kept for the others.
+    @Test @MainActor func theDefaultModelAndItsEffortsComeFromTheModels() async {
+        let model = Self.cachedModel(caches: Self.freshCaches()) { request, _ in
+            switch request.url!.path() {
+            case "/api/library/conversations": .json(Self.list([]))
+            case "/api/agents": .json(#"{"agents": [{"name": "chat", "settings": {"effort": "medium", "model": null}}]}"#)
+            case "/api/agents/chat/models":
+                .json(#"{"data": [{"id": "m-1", "name": "One"}, {"id": "h", "name": "H", "efforts": ["high"]}], "default": "h"}"#)
+            default: .json(#"{"data": []}"#)
+            }
+        }
+        await model.load()
+        #expect(model.modelID == "h")
+        #expect(model.effortChoices == ["high"])
+        #expect(model.turnEffort == "high")
+        #expect(model.effort == "medium")
+        await model.pick(model: "m-1")
+        #expect(model.effortChoices == AgentModel.effortLevels)
+        #expect(model.turnEffort == "medium")
+    }
+
+    /// A draft that is `/compact` goes as the command, its focus as the text.
+    @Test @MainActor func aCompactDraftIsSentAsTheCommand() async throws {
+        let message = Locked(Data())
+        let model = Self.model(scope: .document(id: 34)) { request, body in
+            switch (request.httpMethod, request.url!.path()) {
+            case ("POST", "/api/library/documents/34/conversations"): return .json(Self.conversation, status: 201)
+            case ("POST", "/api/conversations/3/messages"):
+                message.withLock { $0 = body }
+                return .json(#"{"turn_id": "t1", "message_id": 1}"#, status: 202)
+            case ("GET", "/api/conversations/3"): return .json(ChatThreadTests.detail)
+            default: return .json("{}", status: 404)
+            }
+        }
+        model.draft = "/compact keep the proofs"
+        await model.send(selection: "a passage", locale: "en")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: message.withLock { $0 }) == json(
+            #"{"text": "keep the proofs", "attachments": [], "locale": "en", "command": "compact"}"#
+        ))
+    }
 }

@@ -341,7 +341,7 @@ private struct Composer: View {
                     }
                     .accessibilityLabel(Text("agent.attach"))
                     .disabled(app.me == nil)
-                    if !model.models.isEmpty || model.effort != nil {
+                    if !model.models.isEmpty || model.turnEffort != nil {
                         // A sheet, as Claude's app has, not a menu: a menu over the keyboard
                         // loses the taps on its rows that overlap the composer.
                         Button {
@@ -350,7 +350,7 @@ private struct Composer: View {
                         } label: {
                             HStack(spacing: 4) {
                                 Text(modelName)
-                                if let effort = model.effort {
+                                if let effort = model.turnEffort {
                                     Text(effortName(effort))
                                         .foregroundStyle(.secondary)
                                 }
@@ -363,7 +363,7 @@ private struct Composer: View {
                             .background(.fill.tertiary, in: Capsule())
                         }
                         .accessibilityLabel(Text("agent.model"))
-                        .accessibilityValue(model.effort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(modelName))
+                        .accessibilityValue(model.turnEffort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(modelName))
                     }
                     Spacer(minLength: 0)
                     if model.liveTurnID != nil {
@@ -446,7 +446,7 @@ private struct ModelSheet: View {
                         }
                     }
                 }
-                if let effort = model.effort {
+                if let effort = model.turnEffort {
                     Section {
                         NavigationLink {
                             EffortList(model: model)
@@ -473,16 +473,22 @@ private struct ModelSheet: View {
     }
 }
 
-/// The five levels, the current one ticked; a pick goes back to the models.
+/// The levels the current model takes, the one a turn would ask for ticked; a pick goes
+/// back to the models.
 private struct EffortList: View {
     let model: AgentModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let current = model.effort ?? ""
-        List(AgentModel.effortLevels.contains(current) || current.isEmpty ? AgentModel.effortLevels : AgentModel.effortLevels + [current], id: \.self) { level in
+        let current = model.turnEffort ?? ""
+        let choices = model.effortChoices
+        List(choices.contains(current) || current.isEmpty ? choices : choices + [current], id: \.self) { level in
             Button {
-                Task { await model.pick(effort: level) }
+                // The level ticked is the one turns already ask for: picking it saves nothing,
+                // so a model that takes fewer levels does not rewrite the reader's.
+                if level != current {
+                    Task { await model.pick(effort: level) }
+                }
                 dismiss()
             } label: {
                 HStack {

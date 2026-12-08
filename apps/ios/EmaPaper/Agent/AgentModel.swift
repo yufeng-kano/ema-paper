@@ -37,6 +37,7 @@ final class AgentModel {
     /// The last event id this view holds for the open conversation; a stream reads from it.
     private(set) var lastEventID = 0
     private(set) var models: [ChatModels.Model] = []
+    private var defaultModel: String?
     /// The chat agent's effort, which every turn reads: the reader's, not a conversation's.
     /// Nil until read, and the menu then leaves it out.
     private(set) var effort: String?
@@ -46,7 +47,8 @@ final class AgentModel {
     /// Counts the picks: a read or a save answered after a later pick is dropped.
     private var effortPicks = 0
     /// The model a conversation made with none runs on: the chat agent's saved model (the
-    /// web's pick), or with none saved the catalog's first (docs/api.md, the agent settings).
+    /// web's pick), or with none saved the models' `default`, which the plan decides
+    /// (docs/api.md, the agent settings).
     /// Nil until the agents are read, and when the saved one is no longer offered.
     private(set) var agentModel: String?
     /// The model picked for a conversation not made yet.
@@ -172,6 +174,19 @@ final class AgentModel {
         detail?.conversation.model ?? pickedModel ?? agentModel
     }
 
+    /// The levels the current model takes: its `efforts`, else every level.
+    var effortChoices: [String] {
+        models.first { $0.id == modelID }?.efforts ?? Self.effortLevels
+    }
+
+    /// The level a turn would ask for: the reader's, or the model's first when it takes
+    /// fewer (docs/billing.md § Models). Nil until the reader's is read.
+    var turnEffort: String? {
+        guard let effort else { return nil }
+        let choices = effortChoices
+        return choices.contains(effort) || choices.isEmpty ? effort : choices[0]
+    }
+
     var canSend: Bool {
         !isSending && liveTurnID == nil && attaching == 0
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
@@ -187,6 +202,7 @@ final class AgentModel {
         }
         if models.isEmpty, let offered = cached(ChatModels.self, Self.modelsCacheName) {
             models = offered.data
+            defaultModel = offered.default
         }
         let account = userID
         if effortUserID != account {
@@ -218,11 +234,12 @@ final class AgentModel {
         // The menu is hidden when the list cannot be read; a send still names no model.
         if let offered = try? await read(ChatModels.self, "/api/agents/chat/models", keepingAs: Self.modelsCacheName) {
             models = offered.data
+            defaultModel = offered.default
         }
         let picks = effortPicks
         let chat = (try? await read(AgentRegistry.self, "/api/agents", keepingAs: nil))?.agents.first { $0.name == "chat" }
         if let chat, account == effortUserID {
-            let saved = chat.settings.model ?? models.first?.id
+            let saved = chat.settings.model ?? defaultModel
             agentModel = models.contains { $0.id == saved } ? saved : nil
         }
         if let saved = chat?.settings.effort, picks == effortPicks, account == effortUserID {
@@ -316,10 +333,13 @@ final class AgentModel {
             case .document: passage = selection
             case .library(let folderID): place = .init(folder_id: folderID, items: [])
             }
-            let _: JSONValue = try await api.send(
-                "POST", "/api/conversations/\(id)/messages",
-                json: OutgoingMessage(text: text, selection: passage, attachments: files.map(\.id), library: place, locale: locale)
-            )
+            // `/compact`, alone or with a focus after it, is the one command the app sends.
+            let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let compact = files.isEmpty && (words == "/compact" || words.hasPrefix("/compact "))
+            let message = compact
+                ? OutgoingMessage(text: String(words.dropFirst("/compact".count)).trimmingCharacters(in: .whitespaces), selection: nil, attachments: [], library: nil, locale: locale, command: "compact")
+                : OutgoingMessage(text: text, selection: passage, attachments: files.map(\.id), library: place, locale: locale)
+            let _: JSONValue = try await api.send("POST", "/api/conversations/\(id)/messages", json: message)
             madeConversationID = nil
             pickedModel = nil
             await open(id)
