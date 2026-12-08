@@ -413,9 +413,13 @@ function documentState(document: LibraryDocument): DocumentState | null {
     if (reconvert.status === 'failed') {
       return { failed: true, label: t('files.reconvertFailed') }
     }
-    return reconvert.checking
-      ? { failed: false, label: t('files.checking') }
-      : withProgress(t('files.reconverting'), reconvert)
+    // Only a running re-convert has progress to draw: a queued one waits under the spinner.
+    if (reconvert.checking) {
+      return { failed: false, label: t('files.checking') }
+    }
+    return reconvert.status === 'running'
+      ? withProgress(t('files.reconverting'), reconvert)
+      : { failed: false, label: t('files.reconverting') }
   }
   switch (document.status) {
     case 'queued':
@@ -3627,6 +3631,13 @@ useBuildHold(
 
 @container files-list (max-width: 590px) {
   .trash-table :deep(.column-origin) {
+    display: none;
+  }
+}
+
+/* A bar's count goes before the name gets short: the bar and its tooltip still say it. */
+@container files-list (max-width: 440px) {
+  .entry-progress .count {
     display: none;
   }
 }

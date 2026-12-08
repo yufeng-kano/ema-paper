@@ -141,6 +141,27 @@ async def test_the_library_lists_live_rows_with_their_paths(reader: AsyncClient)
     }
 
 
+async def test_a_running_parse_lists_its_pages_done(reader: AsyncClient) -> None:
+    """A parse part way through lists how far it has got, for an app's progress bar
+    (docs/api.md § The library on the data plane): its own count, not its total."""
+    async with reader.app.state.sessionmaker() as db:
+        job = job_row(reader.user_id, status="running", page_count=3, pages_done=1)
+        db.add(job)
+        await db.flush()
+        document = Document(user_id=reader.user_id, folder_id=None, job_id=job.id, name="a.pdf")
+        db.add(document)
+        await db.commit()
+        document_id = document.id
+
+    listed = await reader.get("/v1/library")
+    assert listed.status_code == 200, listed.text
+    (entry,) = [row for row in listed.json()["documents"] if row["id"] == document_id]
+    assert (entry["status"], entry["page_count"], entry["pages_done"]) == ("running", 3, 1)
+    one = await reader.get(f"/v1/library/documents/{document_id}")
+    assert one.status_code == 200, one.text
+    assert (one.json()["page_count"], one.json()["pages_done"]) == (3, 1)
+
+
 async def test_another_accounts_document_is_not_found(reader: AsyncClient) -> None:
     async with reader.app.state.sessionmaker() as db:
         other = user_row("other@example.com")
