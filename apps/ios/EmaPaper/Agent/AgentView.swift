@@ -81,6 +81,9 @@ private struct ConversationView: View {
     @State private var source: FileSource?
     @State private var link: URL?
     @State private var showsHistory = false
+    /// The draft has the keyboard. A tap or a drag on the thread puts it away, so the tab
+    /// bar it covers comes back.
+    @FocusState private var composing: Bool
 
     /// The selection as a message may carry it: a document's, and within the server's cap.
     private var passage: String? {
@@ -133,7 +136,9 @@ private struct ConversationView: View {
             .padding(.vertical)
         }
         .defaultScrollAnchor(.bottom)
-        .scrollDismissesKeyboard(.interactively)
+        // Any drag on the thread puts the keyboard away, as in Claude's app: waiting for the
+        // finger to reach the keyboard left the reader with no way back to the tab bar.
+        .scrollDismissesKeyboard(.immediately)
         .overlay {
             if model.items.isEmpty && !model.isLoading {
                 if model.loadFailed {
@@ -148,11 +153,21 @@ private struct ConversationView: View {
                         "agent.empty", systemImage: "sparkles",
                         description: scope.isLibrary ? Text("agent.empty.library") : Text("agent.empty.document")
                     )
+                    // A drag or a tap on the empty state reaches the scroll view under it,
+                    // which puts the keyboard away.
+                    .allowsHitTesting(false)
                 }
             }
         }
+        // Beside the rows' own buttons and links and the overlay's Retry, which still act on
+        // the same tap. The drag is for a thread too short to scroll, where the scroll view
+        // reports none.
+        .simultaneousGesture(TapGesture().onEnded { composing = false })
+        .simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
+            if abs(drag.translation.height) > 12 { composing = false }
+        })
         .refreshable { await model.load() }
-        .safeAreaBar(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
+        .safeAreaBar(edge: .bottom) { Composer(model: model, passage: passage, source: $source, composing: $composing, onSent: onSent) }
         .toolbar {
             if isTab {
                 ToolbarItem(placement: .topBarLeading) {
@@ -250,6 +265,7 @@ private struct Composer: View {
     @Bindable var model: AgentModel
     let passage: String?
     @Binding var source: FileSource?
+    var composing: FocusState<Bool>.Binding
     let onSent: () -> Void
     @Environment(AppModel.self) private var app
     @State private var showsAIConsent = false
@@ -310,6 +326,7 @@ private struct Composer: View {
                     .scrollIndicators(.hidden)
                 }
                 TextField("agent.placeholder", text: $model.draft, axis: .vertical)
+                    .focused(composing)
                     .lineLimit(1...6)
                     .padding(.horizontal, 6)
                     .padding(.top, 4)
@@ -328,6 +345,7 @@ private struct Composer: View {
                         // A sheet, as Claude's app has, not a menu: a menu over the keyboard
                         // loses the taps on its rows that overlap the composer.
                         Button {
+                            composing.wrappedValue = false
                             showsModels = true
                         } label: {
                             HStack(spacing: 4) {
