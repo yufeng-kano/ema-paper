@@ -203,6 +203,21 @@ struct ChatModels: Decodable, Sendable {
     let data: [Model]
 }
 
+/// `GET /api/agents`' answer, of which the app reads the chat agent's effort; a settings
+/// save answers `Settings`.
+struct AgentRegistry: Decodable, Sendable {
+    struct Agent: Decodable, Sendable {
+        let name: String
+        let settings: Settings
+    }
+
+    struct Settings: Decodable, Sendable {
+        let effort: String?
+    }
+
+    let agents: [Agent]
+}
+
 /// `POST /api/attachments`' answer.
 struct Attachment: Decodable, Sendable, Identifiable, Equatable {
     let id: String

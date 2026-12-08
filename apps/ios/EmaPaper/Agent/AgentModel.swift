@@ -37,6 +37,14 @@ final class AgentModel {
     /// The last event id this view holds for the open conversation; a stream reads from it.
     private(set) var lastEventID = 0
     private(set) var models: [ChatModels.Model] = []
+    /// The chat agent's effort, which every turn reads: the reader's, not a conversation's.
+    /// Nil until read, and the menu then leaves it out.
+    private(set) var effort: String?
+    /// The account `effort` is of, and the level the server last confirmed for it.
+    private var effortUserID: Int?
+    private var savedEffort: String?
+    /// Counts the picks: a read or a save answered after a later pick is dropped.
+    private var effortPicks = 0
     /// The model picked for a conversation not made yet.
     private(set) var pickedModel: String?
     /// A conversation made for a first message the server then refused: the retry goes to it.
@@ -90,6 +98,11 @@ final class AgentModel {
     private var listCacheName: String { "chat/conversations-\(scopeName).json" }
     private var lastOpenedCacheName: String { "chat/last-\(scopeName)" }
     private static let modelsCacheName = "chat/models.json"
+    private static let effortCacheName = "chat/effort"
+    /// `effort`'s values, in the order the menu lists them. The API lists none: these are
+    /// the levels `PUT /api/agents/{agent}/settings` accepts (docs/api.md), and a level
+    /// read that is not among them is still shown.
+    static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
     private static func detailCacheName(_ id: Int) -> String { "chat/conversation-\(id).json" }
 
     private func cached<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
@@ -171,6 +184,12 @@ final class AgentModel {
         if models.isEmpty, let offered = cached(ChatModels.self, Self.modelsCacheName) {
             models = offered.data
         }
+        let account = userID
+        if effortUserID != account {
+            effortUserID = account
+            effort = account.flatMap { caches.read(Self.effortCacheName, userID: $0) }.map { String(decoding: $0, as: UTF8.self) }
+            savedEffort = effort
+        }
         if detail == nil, !startedNew, let id = target(opening), let kept = cached(ConversationDetail.self, Self.detailCacheName(id)) {
             detail = kept
         }
@@ -194,6 +213,16 @@ final class AgentModel {
         // The menu is hidden when the list cannot be read; a send still names no model.
         if let offered = try? await read(ChatModels.self, "/api/agents/chat/models", keepingAs: Self.modelsCacheName) {
             models = offered.data
+        }
+        let picks = effortPicks
+        if let registry = try? await read(AgentRegistry.self, "/api/agents", keepingAs: nil),
+           let saved = registry.agents.first(where: { $0.name == "chat" })?.settings.effort,
+           picks == effortPicks, account == effortUserID {
+            effort = saved
+            savedEffort = saved
+            if let account {
+                caches.write(Data(saved.utf8), Self.effortCacheName, userID: account)
+            }
         }
     }
 
@@ -319,6 +348,31 @@ final class AgentModel {
             let _: Conversation = try await api.send("PUT", "/api/conversations/\(id)", json: ["model": model])
             await open(id)
         } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    /// Saves the reader's effort, which the next turn reads. The menu ticks it at once, and
+    /// goes back to the one before when the save is refused.
+    func pick(effort level: String) async {
+        effortPicks += 1
+        let pick = effortPicks
+        let account = effortUserID
+        effort = level
+        do {
+            let answer: AgentRegistry.Settings = try await api.send("PUT", "/api/agents/chat/settings", json: ["effort": level])
+            guard account == effortUserID else { return }
+            let saved = answer.effort ?? level
+            savedEffort = saved
+            if let account {
+                caches.write(Data(saved.utf8), Self.effortCacheName, userID: account)
+            }
+            if pick == effortPicks {
+                effort = saved
+            }
+        } catch {
+            guard account == effortUserID, pick == effortPicks else { return }
+            effort = savedEffort
             self.error = error.localizedDescription
         }
     }

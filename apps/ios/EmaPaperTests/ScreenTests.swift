@@ -73,6 +73,7 @@ import UIKit
                 return .json(#"{"conversations": [{"id": 3, "title": "Tidy up", "model": "m-1", "updated_at": "2026-12-06T08:05:00Z"}]}"#)
             case "/api/conversations/3": return .json(ChatThreadTests.detail)
             case "/api/agents/chat/models": return .json(#"{"data": [{"id": "m-1", "name": "Model One"}, {"id": "m-2", "name": "Model Two"}]}"#)
+            case "/api/agents": return .json(#"{"agents": [{"name": "chat", "settings": {"effort": "medium", "model": null}}]}"#)
             case "/api/conversations/3/events":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/event-stream"], body: Data("id: 20\nevent: text_delta\ndata: {\"text\": \"Working on it\", \"turn_id\": \"t3\"}\n\n".utf8))
             default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)

@@ -264,6 +264,19 @@ private struct Composer: View {
         return model.models.first { $0.id == id }?.name ?? id
     }
 
+    /// A level's name from the String Catalog; a level the app does not know shows as the
+    /// server wrote it.
+    private func effortName(_ level: String) -> String {
+        switch level {
+        case "low": String(localized: "agent.effort.low")
+        case "medium": String(localized: "agent.effort.medium")
+        case "high": String(localized: "agent.effort.high")
+        case "xhigh": String(localized: "agent.effort.xhigh")
+        case "max": String(localized: "agent.effort.max")
+        default: level
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // The credits show once they are under what a message needs.
@@ -323,25 +336,45 @@ private struct Composer: View {
                     }
                     .accessibilityLabel(Text("agent.attach"))
                     .disabled(app.me == nil)
-                    if !model.models.isEmpty {
+                    if !model.models.isEmpty || model.effort != nil {
                         Menu {
-                            Picker("agent.model", selection: Binding(get: { model.modelID ?? "" }, set: { id in Task { await model.pick(model: id) } })) {
-                                ForEach(model.models) { offered in
-                                    Text(offered.name ?? offered.id).tag(offered.id)
+                            if !model.models.isEmpty {
+                                Picker("agent.model", selection: Binding(get: { model.modelID ?? "" }, set: { id in Task { await model.pick(model: id) } })) {
+                                    ForEach(model.models) { offered in
+                                        Text(offered.name ?? offered.id).tag(offered.id)
+                                    }
                                 }
+                                // A move is refused while the conversation answers; the
+                                // effort is read at the next turn, so it stays open.
+                                .disabled(model.liveTurnID != nil)
+                            }
+                            if let effort = model.effort {
+                                Picker(selection: Binding(get: { effort }, set: { level in Task { await model.pick(effort: level) } })) {
+                                    ForEach(AgentModel.effortLevels.contains(effort) ? AgentModel.effortLevels : AgentModel.effortLevels + [effort], id: \.self) { level in
+                                        Text(effortName(level)).tag(level)
+                                    }
+                                } label: {
+                                    Label("agent.effort", systemImage: "gauge.with.dots.needle.50percent")
+                                    Text(effortName(effort))
+                                }
+                                .pickerStyle(.menu)
                             }
                         } label: {
-                            Text(modelName)
-                                .font(.subheadline)
-                                .lineLimit(1)
-                                .padding(.horizontal, 12)
-                                .frame(height: 36)
-                                .background(.fill.tertiary, in: Capsule())
+                            HStack(spacing: 4) {
+                                Text(modelName)
+                                if let effort = model.effort {
+                                    Text(effortName(effort))
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .frame(height: 36)
+                            .background(.fill.tertiary, in: Capsule())
                         }
                         .accessibilityLabel(Text("agent.model"))
-                        .accessibilityValue(Text(modelName))
-                        // A move is refused while the conversation answers.
-                        .disabled(model.liveTurnID != nil)
+                        .accessibilityValue(model.effort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(modelName))
                     }
                     Spacer(minLength: 0)
                     if model.liveTurnID != nil {

@@ -441,5 +441,42 @@ private func json(_ text: String) -> JSONValue {
         await model.load()
         #expect(model.detail == nil)
     }
-}
 
+    /// The effort is the reader's: read from the agents, kept for the next launch, saved
+    /// when picked, and back to the one before when the save is refused.
+    @Test @MainActor func theEffortIsReadKeptSavedAndRestoredWhenRefused() async throws {
+        let caches = Self.freshCaches()
+        let saves = Locked<[Data]>([])
+        let model = Self.cachedModel(caches: caches) { request, body in
+            switch (request.httpMethod, request.url!.path()) {
+            case ("GET", "/api/library/conversations"): return .json(Self.list([]))
+            case ("GET", "/api/agents"):
+                return .json(#"{"agents": [{"name": "parse", "settings": {"effort": "low"}}, {"name": "chat", "settings": {"effort": "high", "model": null}}]}"#)
+            case ("PUT", "/api/agents/chat/settings"):
+                let count = saves.withLock { $0.append(body); return $0.count }
+                if count > 1 {
+                    return .json(#"{"error": {"type": "auth", "message": "No"}}"#, status: 403)
+                }
+                return .json(#"{"effort": "max", "model": null}"#)
+            default: return .json(#"{"data": []}"#)
+            }
+        }
+        await model.load()
+        #expect(model.effort == "high")
+
+        await model.pick(effort: "max")
+        #expect(model.effort == "max")
+        #expect(model.error == nil)
+        await model.pick(effort: "low")
+        #expect(model.effort == "max")
+        #expect(model.error != nil)
+        #expect(try saves.withLock { $0 }.map { try JSONDecoder().decode(JSONValue.self, from: $0) } == [json(#"{"effort": "max"}"#), json(#"{"effort": "low"}"#)])
+
+        let offline = Self.cachedModel(caches: caches) { _, _ in .json("{}", status: 503) }
+        await offline.load()
+        #expect(offline.effort == "max")
+        let other = Self.cachedModel(caches: caches, userID: 8) { _, _ in .json("{}", status: 503) }
+        await other.load()
+        #expect(other.effort == nil)
+    }
+}

@@ -16,7 +16,7 @@ What the app does:
 What it leaves to the web app:
 
 - editing a document's text block by block, revisions and reverts;
-- agent settings, skills, subagents and memories;
+- agent settings, skills, subagents and memories, but for the chat agent's effort, which the composer's model menu sets (§ Screens, *Agent*);
 - API keys, billing, checkout and redeem codes;
 - *Delete Immediately* and *Empty Trash*;
 - uploading a file that is not a PDF or an image, since the data plane files parses only ([api.md](./api.md) § The library on the data plane);
@@ -90,7 +90,7 @@ What each screen calls:
 | Files | `GET /v1/library`, `GET /v1/library/trash`, `POST /v1/library/{new_folder,move,rename,copy,trash,put_back,undo}` |
 | Upload | `POST /v1/parse` with `folder` |
 | Document | `GET /v1/library/documents/{id}`, `…/doc.md`, `…/notes.md`, `PUT …/notes.md`, `…/figures/…`, `…/images/{name}`, `…/original`, `…/file` |
-| Agent | the routes of [api.md](./api.md) § Chat, and `GET /api/agents/chat/models` |
+| Agent | the routes of [api.md](./api.md) § Chat, `GET /api/agents/chat/models`, and the chat agent's effort: `GET /api/agents` and `PUT /api/agents/chat/settings` with `effort` alone |
 
 ## Screens
 
@@ -119,9 +119,10 @@ What each screen calls:
   - The last opened conversation is kept per scope (the library, or each document) in the account's cache folder, so another account never reopens it.
   - The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model menu and, in the sheet and the column, the thread list.
   - The look is Claude's app's: the reader's message is a rounded bubble on the system's secondary fill, at the right; the agent's is plain text across the width, with *Copy* and *Share* under the last one of a finished turn; and a line under the thread says the agent is AI and can make mistakes. There is no retry, rating or voice: the API has none of them.
-  - The composer is one rounded glass field: the draft on top, and under it *Attach*, the model menu as a chip with the current model's name, and Send, or Stop while a turn runs.
+  - The composer is one rounded glass field: the draft on top, and under it *Attach*, the model menu as a chip with the current model's name and the effort, and Send, or Stop while a turn runs.
   - A tool call's line says what the tool does, from the String Catalog (`agent.tool.<name>` for the tools of [chat.md](./chat.md) § Tools). A tool the app does not know shows the name the server gave it.
   - The model menu lists `GET /api/agents/chat/models` in its order, each by its `name`, else its `id`, with the current one ticked. Its chip names the current model: the conversation's, or the reader's pick for one not started. With neither it says *Default model*, since only the server knows which that is.
+  - Under the models the menu holds *Effort* (推理強度), a submenu of the five levels with the current one ticked, as Claude's app's model sheet has it. The effort is the reader's chat agent setting the web's model pill changes too (`settings.effort` of `GET /api/agents`), not a conversation's: the next turn of every conversation reads it. A pick shows at once, is saved with `PUT /api/agents/chat/settings {effort}`, and goes back when the save is refused. While a turn runs the models are disabled and the effort is not. The level read last is kept in the account's cache folder, and the submenu is left out until one has been read.
   - The composer and the bars are the system's glass controls.
   - A document's conversations and the library's are the same view over the two lists.
   - The reader's credits show above the composer once they are under `chat_min_credits`.
@@ -194,7 +195,7 @@ Every other original, and that fallback, is downloaded to a file. The download s
 - Kept on disk under the app's caches directory, in a folder named by the user's id, and shown at once while the fresh answer loads; an answer for another account is never shown:
   - the library's last answer and the Trash;
   - each opened document's text, and its figures and inserted images, which are dropped when a fresh read of the text differs from the copy kept, as a re-convert's crops may sit at the same box;
-  - each list of conversations (the library's, a document's), each conversation as last read with no turn unfinished, and the catalog of models;
+  - each list of conversations (the library's, a document's), each conversation as last read with no turn unfinished, the catalog of models, and the effort;
   - the images attached to a sent message, which never change.
 - A fresh answer replaces the cached one, and never what the reader typed: the draft stays.
 - `GET /api/me` is not cached: uploads and attachments wait for its answer.
