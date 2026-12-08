@@ -324,6 +324,8 @@ These control-plane routes take it in place of the cookie, and answer as they an
 
 - `GET /api/me`;
 - `GET /api/agents/{name}/models`, the models an agent may run, for the chat models a conversation may move to;
+- `GET /api/agents`, read only and whole (the reader's prompts and instructions included), from which the app takes the chat agent's effort;
+- `PUT /api/agents/chat/settings` with a level in `effort` and no other field, for the composer's effort menu. Any other field, a `null` effort, an empty body or any other agent is **403** `auth` for the app's token: the prompt, the instructions, the languages, the memory switches and the model are the web's settings;
 - `POST /api/attachments` and `DELETE /api/attachments/{id}`;
 - `DELETE /api/account`, so an account can be deleted from inside the app, as the App Store requires of an app that signs accounts in;
 - every route under § Chat: the document's and the library's conversation lists, and `/api/conversations/{id}…`.

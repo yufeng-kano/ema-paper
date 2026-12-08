@@ -85,6 +85,7 @@ async def test_the_app_consent_page_names_the_agent(make_client) -> None:
     # Only the app may delete the account, and only its page says so.
     assert "delete your account" in pages[APP_REDIRECT_URI]
     assert "delete your account" not in pages["https://claude.ai/api/mcp/auth_callback"]
+    assert "reasoning effort" in pages[APP_REDIRECT_URI]
 
 
 async def test_the_app_token_opens_its_control_plane_routes_and_no_others(make_client) -> None:
@@ -107,13 +108,48 @@ async def test_the_app_token_opens_its_control_plane_routes_and_no_others(make_c
     for method, path in (
         ("GET", "/api/keys"),
         ("POST", "/api/keys"),
-        ("GET", "/api/agents"),
         ("GET", "/api/billing"),
         ("GET", "/api/sandbox"),
         ("GET", "/api/library"),
     ):
         refused = await client.request(method, path, headers=headers)
         assert refused.status_code == 401, (method, path)
+
+
+async def test_the_app_token_reads_the_agents_and_sets_only_the_chat_effort(make_client) -> None:
+    client = make_client(oauth_app_redirect_uri=APP_REDIRECT_URI)
+    assert (await client.post("/api/auth/dev-login", headers=CSRF_HEADERS)).status_code == 200
+    tokens = await app_tokens(client)
+    client.cookies.clear()
+    headers = {**bearer(tokens["access_token"]), **CSRF_HEADERS}
+
+    agents = await client.get("/api/agents", headers=headers)
+    assert agents.status_code == 200
+    chat = next(agent for agent in agents.json()["agents"] if agent["name"] == "chat")
+    assert chat["settings"]["effort"] == "medium"
+
+    saved = await client.put("/api/agents/chat/settings", headers=headers, json={"effort": "high"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["effort"] == "high"
+    assert (
+        await client.put("/api/agents/chat/settings", headers=headers, json={"effort": "huge"})
+    ).status_code == 400
+
+    for agent, body in (
+        ("chat", {"effort": "low", "instructions": "Be terse"}),
+        ("chat", {"prompt": "x"}),
+        ("chat", {"memory_paused": True}),
+        ("chat", {"effort": None}),
+        ("chat", {}),
+        ("check", {"effort": "low"}),
+        ("parse", {"auto_convert": True}),
+    ):
+        refused = await client.put(f"/api/agents/{agent}/settings", headers=headers, json=body)
+        assert refused.status_code == 403, (agent, body)
+    agents = await client.get("/api/agents", headers=headers)
+    chat = next(agent for agent in agents.json()["agents"] if agent["name"] == "chat")
+    assert chat["settings"]["effort"] == "high"
+    assert chat["settings"]["instructions"] is None
 
 
 async def test_the_app_token_deletes_the_account(make_client) -> None:

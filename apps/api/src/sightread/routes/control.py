@@ -35,7 +35,7 @@ from ..auth.api_keys import create_api_key
 from ..auth.apple import APPLE_NONCE_KEY, claims_bool, upsert_apple_user
 from ..auth.apple import client_secret as apple_client_secret
 from ..auth.apple import revoke as revoke_apple
-from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppCaller, AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..auth.oidc import (
     DEV_LOGIN_FORM_KEY,
     DEV_USER_EMAIL,
@@ -665,7 +665,7 @@ def _agent_tools(name: str, shell: bool, settings: AppSettings) -> list[str]:
 
 
 @router.get("/agents")
-async def list_agents(user: SessionUser, db: DbSession, settings: AppSettings):
+async def list_agents(user: AppUser, db: DbSession, settings: AppSettings):
     """The registry with the caller's settings for each agent (docs/agents.md)."""
     rows = {
         row.agent: row
@@ -762,10 +762,15 @@ def _checked_instructions(value: str | None, settings: AppSettings) -> str | Non
 
 @router.put("/agents/{agent_name}/settings", dependencies=[CsrfGuard])
 async def put_agent_settings(
-    agent_name: str, body: AgentSettingsPut, user: SessionUser, db: DbSession, settings: AppSettings
+    agent_name: str, body: AgentSettingsPut, caller: AppCaller, db: DbSession, settings: AppSettings
 ):
+    user, by_app = caller
     agent = _known_agent(agent_name)
     provided = body.model_fields_set
+    # The app's token changes the chat agent's effort and nothing else (docs/api.md § The
+    # app's bearer).
+    if by_app and (agent.name != CHAT.name or provided != {"effort"} or body.effort is None):
+        raise ApiError(403, "auth", "The app changes only the chat agent's effort")
     foreign = [
         name
         for name, owners in SETTING_OWNERS.items()
