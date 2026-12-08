@@ -345,7 +345,7 @@ private func json(_ text: String) -> JSONValue {
             oauth: OAuthClient(config: config, session: session),
             secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))
         )
-        return AgentModel(scope: scope, api: APIClient(config: config, session: session, tokens: tokens), caches: caches, userID: userID)
+        return AgentModel(scope: scope, api: APIClient(config: config, session: session, tokens: tokens), caches: caches, userID: { userID })
     }
 
     private static func list(_ ids: [Int]) -> String {

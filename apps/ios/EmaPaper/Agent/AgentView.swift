@@ -51,7 +51,7 @@ struct AgentView: View {
                 await model.load()
                 return
             }
-            let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: app.library?.userID)
+            let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: { [weak app] in app?.library?.userID })
             made.onChange = onChange
             model = made
             await made.load()
@@ -136,12 +136,22 @@ private struct ConversationView: View {
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if model.items.isEmpty && !model.isLoading {
-                ContentUnavailableView(
-                    "agent.empty", systemImage: "sparkles",
-                    description: scope.isLibrary ? Text("agent.empty.library") : Text("agent.empty.document")
-                )
+                if model.loadFailed {
+                    // Nothing was read and nothing kept: not the same as no conversations.
+                    ContentUnavailableView {
+                        Label("error.title", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("action.retry") { Task { await model.load() } }
+                    }
+                } else {
+                    ContentUnavailableView(
+                        "agent.empty", systemImage: "sparkles",
+                        description: scope.isLibrary ? Text("agent.empty.library") : Text("agent.empty.document")
+                    )
+                }
             }
         }
+        .refreshable { await model.load() }
         .safeAreaBar(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
         .toolbar {
             if isTab {
@@ -450,7 +460,7 @@ private struct ThreadRow: View {
         self.scope = scope
         self.endsAnswer = endsAnswer
         self.onLink = onLink
-        _height = State(initialValue: model.heights[item.id] ?? 24)
+        _height = State(initialValue: item.id.hasPrefix("live-") ? 24 : model.heights[item.id] ?? 24)
     }
 
     var body: some View {
@@ -492,7 +502,10 @@ private struct ThreadRow: View {
                     mode: .message,
                     onHeight: {
                         height = max($0, 1)
-                        model.heights[item.id] = height
+                        // A live row's id is reused by the next turn: only a stored one is kept.
+                        if !item.id.hasPrefix("live-") {
+                            model.heights[item.id] = height
+                        }
                     },
                     onLink: onLink
                 )

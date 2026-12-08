@@ -23,8 +23,10 @@ final class AgentModel {
     let scope: AgentScope
     private let api: APIClient
     private let caches: AccountCaches
-    /// The account the caches are read and written for; nil keeps nothing.
-    private let userID: Int?
+    /// The account the caches are read and written for, asked each time: it is known only
+    /// once `GET /api/me` answered after a sign-in. Nil keeps nothing.
+    private let currentUserID: @MainActor () -> Int?
+    private var userID: Int? { currentUserID() }
     /// Called when the agent changed something the screen behind shows: an `edit` event, or
     /// a library tool's result that carries an undo record.
     var onChange: () -> Void = {}
@@ -45,6 +47,10 @@ final class AgentModel {
     private(set) var isLoading = false
     /// The reader asked for a new conversation: a reload does not open another under it.
     private var startedNew = false
+    /// The conversation asked for last: an answer for another, or after New, is dropped.
+    private var requestedID: Int?
+    /// The list could not be read and none was kept: the screen offers Retry, not "empty".
+    private(set) var loadFailed = false
     /// The library steps the reader took back, by tool call.
     private(set) var undone: Set<String> = []
     var draft = ""
@@ -53,11 +59,16 @@ final class AgentModel {
     /// height at once rather than growing into it. Not observed: it redraws nothing.
     @ObservationIgnored var heights: [String: CGFloat] = [:]
 
-    init(scope: AgentScope, api: APIClient, caches: AccountCaches = AccountCaches(), userID: Int? = nil) {
+    init(scope: AgentScope, api: APIClient, caches: AccountCaches = AccountCaches(), userID: @escaping @MainActor () -> Int? = { nil }) {
         self.scope = scope
         self.api = api
         self.caches = caches
-        self.userID = userID
+        currentUserID = userID
+    }
+
+    /// A request the view stopped waiting for, by leaving: not the reader's to hear about.
+    private static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     private var listPath: String {
@@ -166,6 +177,7 @@ final class AgentModel {
         do {
             let list = try await read(ConversationList.self, listPath, keepingAs: listCacheName)
             conversations = list.conversations
+            loadFailed = false
             // A kept copy of a conversation deleted since gives way to the one `opening` names.
             if let shown = detail?.conversation.id, !conversations.contains(where: { $0.id == shown }) {
                 startNew()
@@ -174,7 +186,9 @@ final class AgentModel {
             if let id = detail?.conversation.id ?? (startedNew ? nil : target(opening)) {
                 await open(id)
             }
+        } catch where Self.isCancellation(error) {
         } catch {
+            loadFailed = conversations.isEmpty
             self.error = error.localizedDescription
         }
         // The menu is hidden when the list cannot be read; a send still names no model.
@@ -184,18 +198,26 @@ final class AgentModel {
     }
 
     func open(_ id: Int) async {
-        // The copy kept shows at once when another conversation is picked.
-        if detail?.conversation.id != id, let kept = cached(ConversationDetail.self, Self.detailCacheName(id)) {
-            live = [:]
-            lastEventID = 0
-            undone = []
-            detail = kept
+        if detail?.conversation.id != id {
+            // A pick made for a conversation not started is not another's.
+            pickedModel = nil
+            madeConversationID = nil
+            // The copy kept shows at once when another conversation is picked.
+            if let kept = cached(ConversationDetail.self, Self.detailCacheName(id)) {
+                live = [:]
+                lastEventID = 0
+                undone = []
+                detail = kept
+            }
         }
         lastOpenedID = id
         startedNew = false
+        requestedID = id
         do {
             let (data, _) = try await api.data(for: api.request("GET", "/api/conversations/\(id)"))
             let opened = try APIClient.decoder.decode(ConversationDetail.self, from: data)
+            // The reader moved on while this was out: New, or another conversation.
+            guard requestedID == id, !startedNew else { return }
             // Kept only once no turn is unfinished: a copy mid-turn would show Stop later.
             if opened.turns.allSatisfy({ $0.finishedAt != nil }) {
                 keep(data, Self.detailCacheName(id))
@@ -210,6 +232,7 @@ final class AgentModel {
             for turn in opened.turns where turn.finishedAt != nil {
                 live[turn.id] = nil
             }
+        } catch where Self.isCancellation(error) {
         } catch {
             self.error = error.localizedDescription
         }
@@ -217,6 +240,7 @@ final class AgentModel {
 
     func startNew() {
         startedNew = true
+        requestedID = nil
         detail = nil
         live = [:]
         lastEventID = 0

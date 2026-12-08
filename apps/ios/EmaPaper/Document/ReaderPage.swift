@@ -25,7 +25,7 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
     var onSelection: (String) -> Void = { _ in }
     var onLink: (URL) -> Void = { _ in }
 
-    init(api: APIClient, caches: AccountCaches, userID: Int?, mode: Mode) {
+    init(api: APIClient, caches: AccountCaches, userID: @escaping @MainActor () -> Int?, mode: Mode) {
         self.mode = mode
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(ReaderSchemeHandler(api: api, caches: caches, userID: userID), forURLScheme: ReaderURL.scheme)
@@ -119,14 +119,15 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
 
     private let api: APIClient
     private let caches: AccountCaches
-    private let userID: Int?
+    /// Asked each time: the account is known only once `GET /api/me` answered.
+    private let currentUserID: @MainActor () -> Int?
     /// The requests still wanted. A task the web view stopped must never be answered.
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(api: APIClient, caches: AccountCaches, userID: Int?) {
+    init(api: APIClient, caches: AccountCaches, userID: @escaping @MainActor () -> Int?) {
         self.api = api
         self.caches = caches
-        self.userID = userID
+        currentUserID = userID
     }
 
     /// Where a document's figure or inserted image is kept: in the document's own folder,
@@ -139,13 +140,13 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
 
     static func mediaFolder(_ documentID: String) -> String { "media/\(documentID)" }
 
-    private static func mediaType(_ path: String) -> String {
-        switch (path as NSString).pathExtension.lowercased() {
-        case "jpg", "jpeg": "image/jpeg"
-        case "gif": "image/gif"
-        case "webp": "image/webp"
-        default: "image/png"
-        }
+    /// A kept picture's type, by its first bytes: a figure's path has no extension.
+    private static func mediaType(_ data: Data) -> String {
+        let head = [UInt8](data.prefix(12))
+        if head.starts(with: [0xFF, 0xD8]) { return "image/jpeg" }
+        if head.starts(with: [0x47, 0x49, 0x46]) { return "image/gif" }
+        if head.count == 12, head[0..<4] == [0x52, 0x49, 0x46, 0x46], head[8..<12] == [0x57, 0x45, 0x42, 0x50] { return "image/webp" }
+        return "image/png"
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -166,8 +167,9 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
             answer(task, url: url, data: data, mediaType: mediaType)
         case .api(let path):
             let name = Self.cacheName(path)
+            let userID = currentUserID()
             if let userID, let name, let data = caches.read(name, userID: userID) {
-                answer(task, url: url, data: data, mediaType: Self.mediaType(path))
+                answer(task, url: url, data: data, mediaType: Self.mediaType(data))
                 return
             }
             let id = ObjectIdentifier(task)
@@ -215,7 +217,7 @@ struct ReaderView: UIViewRepresentable {
     @Environment(AppModel.self) private var app
 
     func makeCoordinator() -> ReaderPage {
-        ReaderPage(api: app.api, caches: app.caches, userID: app.library?.userID, mode: mode)
+        ReaderPage(api: app.api, caches: app.caches, userID: { [weak app] in app?.library?.userID }, mode: mode)
     }
 
     func makeUIView(context: Context) -> WKWebView {
