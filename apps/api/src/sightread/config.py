@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     free_credits_per_period: int = 150
     free_storage_bytes: int = 512_000_000
     free_max_jobs: int = 1
+    # The chat models the Free plan runs, comma-separated, the first its default (empty =
+    # every offered), and the context it holds a conversation to, in tokens (0 = none) —
+    # `.env`'s alone (docs/billing.md § Plans).
+    free_chat_models: str = ""
+    free_context_tokens: int = 96_000
     # How long the API, the worker and the CLI keep the settings the database overrides
     # before reading its rows again (docs/admin.md § Settings).
     runtime_settings_cache_seconds: int = 30
@@ -328,6 +333,9 @@ class Settings(BaseSettings):
     chat_idle_compact_lead_seconds: int = 360
     chat_idle_compact_sweep_seconds: float = 60.0
     chat_compact_max_tool_calls: int = 8
+    # The share of a conversation's window at which a turn's end queues a compaction
+    # (docs/chat.md § Compaction, *Compaction at the window*).
+    chat_auto_compact_ratio: float = 0.9
     # The summary model's one call: the most it may write — room for a model that reasons
     # before it answers — how long it may take, and how much of each message of the two
     # exchanges a title is written from (docs/chat.md § Conversations, turns, events).
@@ -461,12 +469,15 @@ class Settings(BaseSettings):
         self.openalex_works_url = self.openalex_works_url.strip()
         if self.credit_usd <= 0:
             raise ValueError("CREDIT_USD must be positive")
+        if not 0 < self.chat_auto_compact_ratio <= 1:
+            raise ValueError("CHAT_AUTO_COMPACT_RATIO must be above 0 and at most 1")
         for name in (
             "parse_credits_per_page",
             "chat_min_credits",
             "free_credits_per_period",
             "free_storage_bytes",
             "free_max_jobs",
+            "free_context_tokens",
             "trash_retention_days",
             "parse_retention_days",
             "web_search_credits",
@@ -570,6 +581,12 @@ class Settings(BaseSettings):
     def egress_hosts(self) -> tuple[str, ...]:
         """The sites the sandbox may reach (docs/sandbox.md § Network)."""
         return parse_egress_hosts(self.sandbox_egress_hosts)
+
+    @property
+    def free_chat_model_ids(self) -> tuple[str, ...]:
+        """`FREE_CHAT_MODELS` as ids, in the order named."""
+        names = (name.strip() for name in self.free_chat_models.split(","))
+        return tuple(dict.fromkeys(name for name in names if name))
 
     @property
     def free_plan(self) -> Plan:

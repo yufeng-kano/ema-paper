@@ -283,7 +283,7 @@ A Free reader who was sent back from a checkout sees the plan the webhook or the
   - for *Chat*, **Effort**: a dropdown of the five levels, labelled through the catalog (`agents.effort.*`, the enum value kept as the option's value), default `medium`, saved on change;
   - for *Parse*, then **Prompt** (below).
 - For *Chat*, one line under the row (the cache line): a change of effort, prompt, instructions or memory rebuilds the next turn's cache. It is a summary: which changes of memory do, and that a save or a pin does not, is [chat.md](./chat.md) § Prompt caching.
-- For *Chat*, after the cache line, a switch: **Compact idle conversations** (`idle_compact`, on by default, saved on change and put back when the save fails), with one line saying that a long conversation is summarized before its cache expires so the next message does not re-read the whole history ([chat.md](./chat.md) § Compaction).
+- For *Chat*, after the cache line, a switch: **Compact idle conversations** (`idle_compact`, on by default, saved on change and put back when the save fails), with one line saying that a long conversation is summarized before its cache expires or as it nears its window so the next message does not re-read the whole history ([chat.md](./chat.md) § Compaction).
 - For *Parse*, then the **Failed pages** and **Format check** sections (below).
 - For *Chat*, then:
   - the **Instructions** and **Memory** sections (below), with **Memory file** under them;
@@ -2201,13 +2201,14 @@ Each built-in command:
 
 **The model pill and the context ring.** In the composer's foot, after the attach and command controls, a pill names the conversation's model and effort, and the context ring stands beside it. The pill is `app/components/chat/ModelPill.vue`, the ring and its card `ContextRing.vue`.
 
-- **The pill** says the catalog name of `conversation.model` — or of the agent's saved model on the draft — and the effort's label.
-- **Its menu** is a context menu (`UiContextMenu`): the offered models (`GET /api/agents/chat/models`, read when the menu opens, with the agent's settings), each by its catalog name with its id after it, the current one checked; then, under a separator, *Effort* with a submenu of the five levels, the current one checked.
+- **The pill** says the catalog name of `conversation.model` — or on the draft of the agent's saved model while the list holds it, else the models' `default` — and the label of the effort a turn would ask for: the agent's, or the model's first level when the model's `efforts` leave it out ([api.md](./api.md) § GET /api/agents/{agent}/models).
+- **Its menu** is a context menu (`UiContextMenu`): the offered models (`GET /api/agents/chat/models`, read when the menu opens, with the agent's settings), each by its catalog name with its id after it, the current one checked; then, under a separator, *Effort* with a submenu of the levels the pill's model takes (its `efforts`, else all five), the one a turn would ask for checked.
 - **Picking a model** saves it as the agent's model (`PUT /api/agents/chat/settings`), so new conversations start on it.
   - With a conversation open and no turn in flight, it moves the open conversation to it too (`PUT /api/conversations/{id}` with `model`, [chat.md](./chat.md) § History is append-only) — the conversation the pick was made in, whatever is open once the save answers.
   - The pill says the new name once the saves are answered, and the old one again when one is refused, with the reason under the composer.
   - While a turn runs the models are listed but disabled, since a conversation cannot move mid-turn.
-- **Picking an effort** saves the agent's effort, which the next turn reads.
+- **Picking an effort** saves the agent's effort, which the next turn reads. Picking the level already ticked saves nothing: on a model that takes fewer levels it is the model's, not the reader's.
+- **A send refused with `context_full`** says, under the composer, that the conversation reached the plan's context and that *Compact now* or a new conversation goes on (`errors.contextFull`).
 - **The context ring** is a small ring filled to `context_tokens / context_window` of the open conversation.
   - It is empty on the draft, and after a compaction while the size is unknown.
   - It is drawn in the accent up to 70 %, the warning hue to 90 % and the danger hue past it.

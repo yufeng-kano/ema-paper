@@ -44,7 +44,7 @@ The operator console's overview ends its session before it asks the two catalogs
 All responses are JSON unless SSE is requested. Errors use one shape:
 
 ```json
-{ "error": { "type": "invalid_request | nothing_to_rename | nothing_to_compact | revision_conflict | auth | rate_limit | insufficient_credits | storage_full | not_convertible | checkout_unavailable | portal_unavailable | plan_required | pay_unavailable | subscription_active | checkout_open | code_invalid | code_expired | code_exhausted | code_redeemed | code_plan_conflict | permission_denied | reauth_required | admin_conflict | upstream | internal", "message": "..." } }
+{ "error": { "type": "invalid_request | nothing_to_rename | nothing_to_compact | context_full | revision_conflict | auth | rate_limit | insufficient_credits | storage_full | not_convertible | checkout_unavailable | portal_unavailable | plan_required | pay_unavailable | subscription_active | checkout_open | code_invalid | code_expired | code_exhausted | code_redeemed | code_plan_conflict | permission_denied | reauth_required | admin_conflict | upstream | internal", "message": "..." } }
 ```
 
 Three types belong to the operator console alone and are answered only under `/api/admin` ([admin.md](./admin.md) § Refusals):
@@ -392,7 +392,7 @@ Rules:
 |-------|---------|
 | `GET /api/agents` | the agent registry with the caller's settings |
 | `PUT /api/agents/{agent}/settings` | partial update of one agent's settings |
-| `GET /api/agents/{agent}/models` | the models the agent may run, `{data: [{id, name}]}` |
+| `GET /api/agents/{agent}/models` | the models the agent may run, `{data: [{id, name}]}`; for `chat` `{data: [{id, name, efforts}], default}` |
 | `GET /api/agents/chat/context?locale=` | **what the chat agent receives**, for the Agent page's drawer |
 | `GET /api/agents/chat/memory-file` | the chat agent's memory file |
 | `PUT /api/agents/chat/memory-file` | write the memory file |
@@ -401,7 +401,7 @@ Rules:
 
 `{agents: [{name, input, output, default_prompt, prompt_tokens, tools, settings: {model, prompt, effort, instructions, answer_language, translate_language, memory_auto, memory_paused, idle_compact, fallback_model, auto_fallback, auto_check, auto_convert}, bbox: {family, format}}]}`
 
-- `model` is the model the agent runs: `PARSE_MODEL` for `parse`, `CHECK_MODEL` or the parse model for `check`, the caller's pick for `chat`. For `chat`, `null` is the default: the first of `GET /api/agents/chat/models`, which only the live catalog can say.
+- `model` is the model the agent runs: `PARSE_MODEL` for `parse`, `CHECK_MODEL` or the parse model for `check`, the caller's pick for `chat`. For `chat`, `null` is the default: `default` of `GET /api/agents/chat/models`, which only the live catalog can say.
 - `fallback_model` is `PARSE_FALLBACK_MODEL` or `null` on `parse`. It and the `parse` and `check` models are facts of the deployment, not settings ([billing.md](./billing.md) § Models).
 - `prompt` is the caller's own template, or `null` for `default_prompt`.
 - `prompt_tokens` are the tokens the template substitutes (the dialog's chips).
@@ -420,13 +420,13 @@ A partial update: only the fields present change; `null` restores the default. *
 |-------|--------|-------|
 | `prompt` | every agent | trimmed, capped at `SYSTEM_PROMPT_MAX_CHARS` (400 past it); empty or equal to the default stores `null` |
 | `effort` | every agent | `low`, `medium`, `high`, `xhigh` or `max` (**400** otherwise; [agents.md](./agents.md)) |
-| `model` | `chat` | one of `GET /api/agents/chat/models`, read live (**400** otherwise, 502/503 as that route answers); `null` restores the default, its first entry |
+| `model` | `chat` | one of `GET /api/agents/chat/models`, read live (**400** otherwise, 502/503 as that route answers); `null` restores the default, its `default` |
 | `auto_fallback` | `parse` | a boolean, `null` refused: whether a blocked page goes to `PARSE_FALLBACK_MODEL` on its own ([parsing.md](./parsing.md) § Fallback model) |
 | `auto_convert` | `parse` | a boolean, `null` refused: whether an uploaded PDF or image is converted on arrival or kept as a file; off unless the reader turns it on ([workspace.md](./workspace.md) § Files) |
 | `instructions` | `chat`, `check` | text, cleaned and capped (below) |
 | `answer_language`, `translate_language` | `chat` | a language tag, or `null` to follow the reader's locale |
 | `memory_auto`, `memory_paused` | `chat` | booleans, `null` refused |
-| `idle_compact` | `chat` | a boolean, `null` refused: whether the worker compacts the caller's long conversations before their cache expires; on by default ([chat.md](./chat.md) § Compaction) |
+| `idle_compact` | `chat` | a boolean, `null` refused: whether the worker compacts the caller's long conversations before their cache expires and as they near their window; on by default ([chat.md](./chat.md) § Compaction) |
 | `auto_check` | `check` | a boolean, `null` refused ([parsing.md](./parsing.md) § Format check) |
 
 - The `parse` and `check` agents' models are the deployment's.
@@ -441,6 +441,9 @@ What the chat agent's model picker, the subagent dialog and the retry dialog lis
 - `parse`: its fixed model and fallback.
 - `check`: its model.
 - `chat`: the models the operator's Kano Proxy catalog (`GET {KANO_PROXY_BASE_URL}/openai/v1/models`, fetched live, no cache) lists and `MODEL_PRICES_JSON` prices, in `MODEL_PRICES_JSON`'s order, each with the catalog's `name`.
+- `efforts` (`chat` only): the effort levels the model takes, its `efforts` in `MODEL_PRICES_JSON`; `null` for every level. A client offers only these for the model and shows the level a turn would ask for: the agent's effort when the list holds it, else the list's first ([billing.md](./billing.md) § Models).
+- `chat` lists only the models the caller's plan runs: on Free those `FREE_CHAT_MODELS` names ([billing.md](./billing.md) § Plans, *Chat models*).
+- `default` (`chat` only): the model a conversation of the caller's starts on when they picked none — on Free the first of `FREE_CHAT_MODELS` the list holds, else the list's first; `null` with an empty list ([billing.md](./billing.md) § Plans).
 - For `chat`, 503 with Kano Proxy unconfigured and 502 when its catalog cannot be read; for `parse` and `check`, 503 with no parse model configured.
 
 **`GET /api/agents/chat/context?locale=`**
@@ -565,7 +568,7 @@ Every `/api/conversations/{id}/…` route takes a library conversation as it tak
 - `model` is the model its turns run on.
 - `compactable` is whether it holds an assistant message since its last summary on the branch it shows: what `/compact` needs.
 - `context_tokens` is what the last call replayed and produced; null before the first call, and after a compaction.
-- `context_window` is the model's context size: its `context` in `MODEL_PRICES_JSON`, else `CHAT_CONTEXT_WINDOW_TOKENS`.
+- `context_window` is the model's context size: its `context` in `MODEL_PRICES_JSON`, else `CHAT_CONTEXT_WINDOW_TOKENS`, never more than the caller's plan's context cap ([billing.md](./billing.md) § Plans, *Chat context*).
 - `cache_warm_until` is when the prompt cache the last call wrote or read expires; null when that call reached no cache.
 - `recache_credits` is what writing `context_tokens` to the cache again costs; null with `context_tokens` null.
 
@@ -641,13 +644,14 @@ Refusals:
 - In a document conversation, **400** for `library`.
 - **400** `nothing_to_compact` for a `compact` on a conversation with no assistant message since its last summary.
 - **409** `storage_full` when the workspace is at the plan's storage, checked before anything is stored ([workspace.md](./workspace.md) § Quota).
+- **409** `context_full` when the conversation's `context_tokens` reached the plan's context cap and it has something to compact, checked before anything is stored; never for a `compact` ([billing.md](./billing.md) § Plans, *Chat context*).
 - **409** for an attachment that is not the caller's pending one or whose prepared file is gone (swept after a day).
 - 429 with `Retry-After: CHAT_RETRY_AFTER_SECONDS` (15) when the caller already has `MAX_CHAT_TURNS_PER_USER` unfinished turns (queued, running, or cancelled and not yet wound down).
 - 409 while this conversation is still answering, or when its stored history, with this message and its attachments, would exceed `CHAT_HISTORY_MAX_BYTES` ([chat.md](./chat.md) § History is append-only). The attachments are not claimed then, so a new conversation can carry them.
 - **503** `upstream` when Kano Proxy is not configured.
 - On a conversation's first message, its model is read from `GET /api/agents/chat/models`'s list, fetched then, and then fixed on the conversation ([chat.md](./chat.md) § Upstream):
   - the caller's pick, **400** when the list no longer carries it;
-  - else the list's first, **503** `upstream` when the list is empty;
+  - else the caller's default as that route answers it (`default`), **503** `upstream` when the list is empty;
   - **502** when the catalog cannot be read.
 - 409 when the conversation's document is in the Trash, decided under the user's row lock that *Move to Trash* takes too, so no turn starts on a trashed file. A library conversation has no document to check, and its turn block no revision line.
 

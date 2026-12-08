@@ -101,10 +101,20 @@ def offered_models(settings: Settings, agent: str) -> list[str]:
     return []
 
 
+def effort_for(settings: Settings, model: str, effort: str) -> str:
+    """The effort level a request to `model` asks for: the agent's `effort` when the model
+    takes it, else the first of the levels its price names (docs/billing.md § Models)."""
+    price = settings.model_prices.get(model)
+    if price is None or price.efforts is None or effort in price.efforts:
+        return effort
+    return price.efforts[0]
+
+
 async def agent_models(settings: Settings, agent: str) -> list[dict]:
     """`GET /api/agents/{agent}/models` (docs/api.md): the parse and check agents' models
     are configuration, answered as they are with no name; the chat agent's are the priced
-    models Kano Proxy's live catalog lists, in the price table's order, each with its name."""
+    models Kano Proxy's live catalog lists, in the price table's order, each with its name
+    and the effort levels it takes (None for every level)."""
     offered = offered_models(settings, agent)
     if agent != CHAT.name:
         if not offered:
@@ -115,7 +125,16 @@ async def agent_models(settings: Settings, agent: str) -> list[dict]:
         raise ApiError(503, "upstream", "Kano Proxy is not configured on this deployment")
     catalog = await fetch_models(connection, max_bytes=settings.upstream_response_max_bytes)
     names = {entry["id"]: entry["name"] for entry in catalog}
-    return [{"id": model, "name": names[model]} for model in offered if model in names]
+    prices = settings.model_prices
+    return [
+        {
+            "id": model,
+            "name": names[model],
+            "efforts": list(prices[model].efforts) if prices[model].efforts else None,
+        }
+        for model in offered
+        if model in names
+    ]
 
 
 async def fetch_models(connection: Connection, *, max_bytes: int) -> list[dict]:

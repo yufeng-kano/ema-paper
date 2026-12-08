@@ -20,7 +20,9 @@ from ..agents import chat as chat_agent
 from ..billing import ledger
 from ..config import Settings
 from ..db.models import (
+    COMPACTION_TURNS,
     IDLE_COMPACT_TURN,
+    MESSAGE_TURN,
     AgentSetting,
     ChatTurn,
     Conversation,
@@ -190,15 +192,60 @@ async def try_idle_compaction(
         .where(Conversation.id == row.id)
         .values(cache_warm_until=None, updated_at=Conversation.updated_at)
     )
-    enqueued = await _enqueue_idle_compaction(db, settings, row)
+    enqueued = await _enqueue_worker_compaction(db, settings, row)
     await db.commit()
     return enqueued
 
 
-async def _enqueue_idle_compaction(db: AsyncSession, settings: Settings, row: Conversation) -> bool:
+async def near_window(db: AsyncSession, settings: Settings, conversation_id: int) -> bool:
+    """Whether the conversation's `context_tokens` is at `CHAT_AUTO_COMPACT_RATIO` of a window
+    it knows: its model's `context` or its reader's plan's cap. The 200K fallback only draws
+    the ring (docs/chat.md § Compaction, *Compaction at the window*)."""
+    row = await db.get(Conversation, conversation_id, populate_existing=True)
+    if row is None or not row.context_tokens:
+        return False
+    price = settings.model_prices.get(row.model) if row.model else None
+    cap = ledger.context_cap(settings, await ledger.plan_of(db, settings, row.user_id))
+    if (price is None or not price.context) and cap is None:
+        return False
+    window = ledger.context_window(settings, row.model, cap)
+    return row.context_tokens >= settings.chat_auto_compact_ratio * window
+
+
+async def compact_at_window(db: AsyncSession, settings: Settings, turn: ChatTurn) -> bool:
+    """Queue the worker's compaction of a conversation a message turn just left near its
+    window, under the idle pass's checks but the clock (docs/chat.md § Compaction,
+    *Compaction at the window*). Called in the commit that ends the turn, with the user's
+    row and the conversation's locked in the send's order and the turn already finished."""
+    if turn.kind != MESSAGE_TURN or not await near_window(db, settings, turn.conversation_id):
+        return False
+    # One turn since a compaction already back at the window: another would leave it there
+    # again, and charge for it every send.
+    before = (
+        await db.execute(
+            select(ChatTurn.kind)
+            .where(ChatTurn.conversation_id == turn.conversation_id, ChatTurn.id != turn.id)
+            .order_by(ChatTurn.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if before in COMPACTION_TURNS:
+        return False
+    row = await db.get(Conversation, turn.conversation_id)
+    return row is not None and await _enqueue_worker_compaction(db, settings, row)
+
+
+async def _enqueue_worker_compaction(
+    db: AsyncSession, settings: Settings, row: Conversation
+) -> bool:
     if not settings.kano_proxy_configured or not row.model:
         return False
     if row.model not in settings.model_prices:
+        return False
+    # Nor on a model the reader's plan no longer runs (docs/billing.md § Plans, *Chat models*).
+    if not ledger.runs_chat_model(
+        settings, await ledger.plan_of(db, settings, row.user_id), row.model
+    ):
         return False
     setting = (
         await db.execute(

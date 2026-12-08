@@ -125,6 +125,9 @@ def base_settings(**overrides) -> Settings:
             # offered models (docs/billing.md § Models): a flat list price so the credits a
             # test sees are predictable. Tests of the arithmetic set their own.
             "model_prices_json": TEST_MODEL_PRICES,
+            # No Free context cap unless a test sets one: the tests of long contexts are
+            # about compaction, not the plan (docs/billing.md § Plans, *Chat context*).
+            "free_context_tokens": 0,
             **overrides,
         }
     )

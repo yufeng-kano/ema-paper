@@ -79,10 +79,13 @@ SSE_MEDIA_TYPE = "text/event-stream"
 # --- conversations -------------------------------------------------------------------------
 
 
-def conversation_payload(row: Conversation, settings: AppSettings, *, compactable: bool) -> dict:
+def conversation_payload(
+    row: Conversation, settings: AppSettings, *, compactable: bool, cap: int | None
+) -> dict:
     """The conversation as the list and the detail give it, with what the panel's ring
-    reads: the context the last call replayed, the model's window, when the cache
-    expires and what a cold re-read would cost (docs/chat.md § Compaction)."""
+    reads: the context the last call replayed, the model's window — never past the plan's
+    context cap `cap` — when the cache expires and what a cold re-read would cost
+    (docs/chat.md § Compaction)."""
     price = settings.model_prices.get(row.model) if row.model else None
     recache = None
     if price is not None and row.context_tokens:
@@ -96,11 +99,7 @@ def conversation_payload(row: Conversation, settings: AppSettings, *, compactabl
         "model": row.model,
         "compactable": compactable,
         "context_tokens": row.context_tokens,
-        "context_window": (
-            price.context
-            if price is not None and price.context
-            else settings.chat_context_window_tokens
-        ),
+        "context_window": ledger.context_window(settings, row.model, cap),
         "cache_warm_until": row.cache_warm_until,
         "recache_credits": recache,
         "created_at": row.created_at,
@@ -121,9 +120,11 @@ async def owned_conversation(db: AsyncSession, user_id: int, conversation_id: in
     return row
 
 
-async def _listed(db: AsyncSession, settings: AppSettings, *where: ColumnElement[bool]) -> dict:
+async def _listed(
+    db: AsyncSession, settings: AppSettings, user_id: int, *where: ColumnElement[bool]
+) -> dict:
     """The conversations `where` picks, the one continued last first, as a list route
-    answers with them."""
+    answers with them to `user_id`."""
     # Only threads with a message: an empty row is a first send that was refused, kept for
     # its retry, and never a conversation to pick (docs/chat.md § Conversations).
     rows = (
@@ -138,9 +139,11 @@ async def _listed(db: AsyncSession, settings: AppSettings, *where: ColumnElement
         .all()
     )
     compactable = await chat_compact.compactable_ids(db, [row.id for row in rows])
+    cap = ledger.context_cap(settings, await ledger.plan_of(db, settings, user_id))
     return {
         "conversations": [
-            conversation_payload(row, settings, compactable=row.id in compactable) for row in rows
+            conversation_payload(row, settings, compactable=row.id in compactable, cap=cap)
+            for row in rows
         ]
     }
 
@@ -148,7 +151,7 @@ async def _listed(db: AsyncSession, settings: AppSettings, *where: ColumnElement
 @router.get("/library/documents/{document_id}/conversations")
 async def list_conversations(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     document = await live_text_document(db, user.id, document_id)
-    return await _listed(db, settings, Conversation.document_id == document.id)
+    return await _listed(db, settings, user.id, Conversation.document_id == document.id)
 
 
 @router.post(
@@ -177,7 +180,8 @@ async def create_conversation(
     )
     db.add(row)
     await db.commit()
-    return conversation_payload(row, settings, compactable=False)
+    cap = ledger.context_cap(settings, await ledger.plan_of(db, settings, user.id))
+    return conversation_payload(row, settings, compactable=False, cap=cap)
 
 
 @router.get("/library/conversations")
@@ -186,7 +190,7 @@ async def list_library_conversations(user: AppUser, db: DbSession, settings: App
     document's, only those holding a message, the one continued last first (docs/chat.md
     § Library conversations)."""
     return await _listed(
-        db, settings, Conversation.user_id == user.id, Conversation.document_id.is_(None)
+        db, settings, user.id, Conversation.user_id == user.id, Conversation.document_id.is_(None)
     )
 
 
@@ -201,7 +205,8 @@ async def create_library_conversation(user: AppUser, db: DbSession, settings: Ap
     row = Conversation(user_id=user.id, document_id=None, title="", session=secrets.token_hex(8))
     db.add(row)
     await db.commit()
-    return conversation_payload(row, settings, compactable=False)
+    cap = ledger.context_cap(settings, await ledger.plan_of(db, settings, user.id))
+    return conversation_payload(row, settings, compactable=False, cap=cap)
 
 
 # What the stored selection block says before the passage (docs/chat.md § Prompt caching).
@@ -346,7 +351,12 @@ async def read_conversation(
         cursor = batch[-1].id
     credits = await ledger.credits_by_turn(db, on_branch)
     return {
-        "conversation": conversation_payload(row, settings, compactable=compactable),
+        "conversation": conversation_payload(
+            row,
+            settings,
+            compactable=compactable,
+            cap=ledger.context_cap(settings, await ledger.plan_of(db, settings, user.id)),
+        ),
         "messages": messages,
         "turns": [
             {
@@ -437,6 +447,8 @@ async def update_conversation(
         # The offered list, read live (docs/billing.md § Models).
         if model not in {entry["id"] for entry in await agent_models(settings, CHAT.name)}:
             raise ApiError(400, "invalid_request", "That model is not one the chat agent offers")
+        if not ledger.runs_chat_model(settings, await ledger.plan_of(db, settings, user.id), model):
+            raise ApiError(400, "invalid_request", "That model is not on your plan")
     version = None
     turns: list[ChatTurn] = []
     if "version" in provided:
@@ -482,7 +494,10 @@ async def update_conversation(
     await db.commit()
     await db.refresh(row)
     return conversation_payload(
-        row, settings, compactable=await chat_compact.compactable(db, row.id)
+        row,
+        settings,
+        compactable=await chat_compact.compactable(db, row.id),
+        cap=ledger.context_cap(settings, await ledger.plan_of(db, settings, user.id)),
     )
 
 
@@ -514,7 +529,10 @@ async def write_title(
     # Read again: a delete that landed while the model wrote is a clean 404.
     row = await owned_conversation(db, user.id, conversation_id)
     return conversation_payload(
-        row, settings, compactable=await chat_compact.compactable(db, row.id)
+        row,
+        settings,
+        compactable=await chat_compact.compactable(db, row.id),
+        cap=ledger.context_cap(settings, await ledger.plan_of(db, settings, user.id)),
     )
 
 
@@ -594,9 +612,14 @@ async def _ready_to_chat(
             "invalid_request",
             "That model is no longer served: pick another on the Agent page",
         )
-    if not offered:
-        raise ApiError(503, "upstream", "No chat model is offered on this deployment")
-    return setting, picked or offered[0]
+    # The plan narrows the list: a saved pick it does not run (kept from a paid period) is
+    # passed over for its default (docs/billing.md § Plans, *Chat models*).
+    allowed, default = ledger.plan_chat_models(
+        settings, await ledger.plan_of(db, settings, user_id), offered
+    )
+    if default is None:
+        raise ApiError(503, "upstream", "No chat model your plan runs is offered right now")
+    return setting, picked if picked in allowed else default
 
 
 async def _admitted(
@@ -626,6 +649,7 @@ async def _admitted(
                 Conversation.title,
                 Conversation.head_id,
                 Conversation.compacted_message_id,
+                Conversation.context_tokens,
             )
             .where(Conversation.id == row.id)
             .with_for_update()
@@ -647,6 +671,16 @@ async def _admitted(
                 409, "invalid_request", "This file is in the Trash; put it back to continue"
             )
     setting, model = await _ready_to_chat(db, settings, user.id, needs_model=row.model is None)
+    if row.model is not None and not ledger.runs_chat_model(
+        settings, await ledger.plan_of(db, settings, user.id), row.model
+    ):
+        # A conversation from a paid period, on a model the plan no longer runs
+        # (docs/billing.md § Plans, *Chat models*).
+        raise ApiError(
+            400,
+            "invalid_request",
+            "This conversation's model is not on your plan: pick another from the model menu",
+        )
     if row.model is None:
         # The model the message was sent under, fixed as it is accepted: a change on the
         # Agent page while the turn waits in the queue does not reach it (docs/chat.md).
@@ -717,6 +751,21 @@ async def post_message(
         if not await chat_compact.compactable(db, row.id):
             raise ApiError(
                 400, "nothing_to_compact", "There is nothing to compact in this conversation"
+            )
+    else:
+        # A conversation at the plan's context cap takes no further message while `/compact`
+        # can get it under the cap again; one with nothing to compact is not left stuck
+        # (docs/billing.md § Plans, *Chat context*).
+        cap = ledger.context_cap(settings, await ledger.plan_of(db, settings, user.id))
+        if (
+            cap is not None
+            and (locked.context_tokens or 0) >= cap
+            and await chat_compact.compactable(db, row.id)
+        ):
+            raise ApiError(
+                409,
+                "context_full",
+                "This conversation reached your plan's context: compact it or start a new one",
             )
     # The reader's `/init`: the composer's own too, carried as an instruction about the
     # folder's AGENTS.md, never a skill (docs/chat.md § AGENTS.md).

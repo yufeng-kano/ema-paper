@@ -118,6 +118,7 @@ export default {
     checkoutUnavailable: 'Checkout is not available right now.',
     portalUnavailable: 'Kano Pay has no subscription for this account, so the customer portal cannot open.',
     planRequired: 'Top-up packs are for paid plans.',
+    contextFull: 'This conversation reached the context your plan allows. Compact it with Compact now or /compact, or start a new conversation.',
   },
   errorPage: {
     notFoundTitle: 'Page not found',
@@ -356,7 +357,7 @@ export default {
     },
     idleCompact: {
       label: 'Compact idle conversations',
-      note: 'A long conversation is summarized before its cache expires, so the next message does not re-read the whole history.',
+      note: 'A long conversation is summarized before its cache expires or as it nears its context window, so the next message does not re-read the whole history.',
     },
     fallback: {
       label: 'Failed pages',

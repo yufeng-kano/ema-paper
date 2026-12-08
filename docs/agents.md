@@ -57,6 +57,7 @@ The run loop belongs to the agent's runner, not to the registry: `jobs/runner.py
   - The Agent page edits it in a dialog that opens on the default and offers *Restore default*.
   - A text equal to the default is stored as NULL, so a later default reaches it.
 - **Effort** — `effort`: `low` / `medium` / `high` / `xhigh` / `max`, the reasoning depth the `chat` and `check` agents ask for (`output_config.effort`, [chat.md](./chat.md)).
+  - A model whose `efforts` in `MODEL_PRICES_JSON` leave the level out is asked for its first level instead; the setting itself stays ([billing.md](./billing.md) § Models).
 - **Instructions** — `instructions`: the reader's own markdown, appended after the prompt ([chat.md](./chat.md) § Instructions).
   - For `chat`, a system block of its own.
   - For `check`, a section after the prompt in its one system prompt (`# The reader's instructions`, `agents/check.py` `system_prompt`): what the reader wants of the format, such as how their field writes its formulas.
@@ -65,7 +66,7 @@ The run loop belongs to the agent's runner, not to the registry: `jobs/runner.py
 - **Memory** — `memory_auto` (on: the agent saves memories on its own) and `memory_paused` (on: memories are neither read nor saved) ([chat.md](./chat.md) § Memory).
   - The memories themselves are the user's, not an agent setting: the `memories` table.
   - So is the memory file, `memory.md` in the user's workspace, which the Agent page edits through `GET`/`PUT /api/agents/chat/memory-file` ([chat.md](./chat.md) § Memory, *The memory file*).
-- **Idle compaction** — `idle_compact`: whether the worker compacts the user's long conversations before their prompt cache expires ([chat.md](./chat.md) § Compaction). Off, only the reader's `/compact` compacts.
+- **Idle compaction** — `idle_compact`: whether the worker compacts the user's long conversations before their prompt cache expires, and as they near their window ([chat.md](./chat.md) § Compaction). Off, only the reader's `/compact` compacts.
 - **Fallback** — `auto_fallback`: whether a page the job's model blocked is sent to the deployment's `PARSE_FALLBACK_MODEL` on its own ([parsing.md](./parsing.md) § Fallback model).
   - Nothing to switch on while the deployment names no fallback.
   - The fallback is also the model the retry dialog offers first ([web.md](./web.md) § Files), whatever the switch says.

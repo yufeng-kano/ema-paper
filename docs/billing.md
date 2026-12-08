@@ -16,10 +16,25 @@ Two plans. Free is a platform policy, never a product at the payment provider. A
 | Sandbox (`bash` in chat) | no | yes, the VM stops after 10 idle minutes (`SANDBOX_IDLE_SECONDS=600` on that deployment) |
 | Workspace storage (*Storage counted* below) | `FREE_STORAGE_BYTES` (512 MB) | the plan's `storageBytes` (10 GB) |
 | Parses at once | `FREE_MAX_JOBS` (1) | the plan's `maxJobs` (3) |
+| Chat models | those of `FREE_CHAT_MODELS` the chat agent offers, the first named the default (*Chat models* below) | every offered, the first the default (§ Models) |
+| Chat context | `FREE_CONTEXT_TOKENS` (96,000) on every model (*Chat context* below) | the model's whole window |
 | Files | kept for as long as the account exists — **both** plans (*Files kept* below) |
 | REST API and MCP | yes | yes |
 
 - **Storage counted**: documents and the files of any kind kept beside them, each counted once ([workspace.md](./workspace.md) § Files), against the cap of [workspace.md](./workspace.md) § Quota.
+- **Chat models**: Free runs only the models `FREE_CHAT_MODELS` names, and only while the chat agent offers them (§ Models).
+  - `GET /api/agents/chat/models` lists only those to a Free reader, in the price table's order, with the first of `FREE_CHAT_MODELS` it holds as `default`.
+  - Saving another as the agent's model, or moving a conversation to one, is **400**.
+  - A saved model the plan does not run (kept from a paid period) is passed over: a new conversation starts on the plan's default.
+  - A send or an edit to a conversation whose model the plan does not run is **400**: the reader moves it to one it does. A subagent named for such a model answers an error result, as for an unpriced one ([chat.md](./chat.md) § Subagents).
+  - `FREE_CHAT_MODELS` empty gives Free every offered model.
+- **Chat context**: on a plan with a cap, a conversation is held to it whatever its model.
+  - The ring measures the conversation against the smaller of the model's window and the cap ([chat.md](./chat.md) § Compaction, *The cache clock and the context*).
+  - A turn that leaves the conversation at `CHAT_AUTO_COMPACT_RATIO` of that window queues a compaction ([chat.md](./chat.md) § Compaction, *Compaction at the window*), so the cap below is rarely met.
+  - A turn whose call reached the cap makes its next call its last, with no tool, so it answers with what it has.
+  - A send to a conversation whose `context_tokens` reached the cap is refused with **409** `context_full` while it has something to compact (§ Refusals). `/compact`, idle compaction and an edit are not: they are how the conversation gets under it again.
+  - The cap is held as far as `context_tokens` knows. An edit or a version switch clears it, so the next send is taken, and that turn's first call that reaches the cap makes the following call its last. A conversation can so run one or two calls past the cap per send, each billed as any call.
+  - A paid plan has no cap. `FREE_CONTEXT_TOKENS` `0` gives Free none either.
 - **Files kept**: everything but what the reader moves to the Trash, which is deleted for good 30 days later ([workspace.md](./workspace.md) § The Trash).
   - Nothing is deleted when a period ends or a subscription lapses.
   - A Free user over the storage cap can read and delete, not add ([workspace.md](./workspace.md) § Quota).
@@ -31,7 +46,7 @@ Two plans. Free is a platform policy, never a product at the payment provider. A
   - A user with no active subscription *is* on Free.
   - Empty Kano Pay configuration must not break Free.
 - **Entitlements come from the plan the current period belongs to** (§ Periods).
-  - The storage cap, the concurrency cap and whether the chat agent gets `bash` are read from it (`ledger.storage_limit`, `ledger.jobs_limit`, `ledger.sandbox_granted`), never past `WORKSPACE_QUOTA_BYTES`, `MAX_JOBS_PER_USER` and `sandbox_configured`.
+  - The storage cap, the concurrency cap, whether the chat agent gets `bash`, the chat models it may run with their default, and the chat context cap are read from it (`ledger.storage_limit`, `ledger.jobs_limit`, `ledger.sandbox_granted`, `ledger.plan_chat_models`, `ledger.context_cap`), the first three never past `WORKSPACE_QUOTA_BYTES`, `MAX_JOBS_PER_USER` and `sandbox_configured`.
   - The worker's claim applies the same per-user cap ([jobs.md](./jobs.md) § Concurrency caps).
   - A deployment with no runner (`SANDBOX_URL` empty) gives nobody `bash`, whatever the plan says.
 - **Without a sandbox the chat agent runs as it does on any deployment without one** (`TOOLS_WITHOUT_BASH`, [chat.md](./chat.md) § Tools): page and figure views, the editor, skills, subagents, memory and translation stay; only `bash` goes.
@@ -312,6 +327,7 @@ Each period has one `credit_periods` row per user. It is created on first use wi
 |---|---|
 | A parse whose pages cost more than the current balance | **402** `insufficient_credits`, body `{need, remaining, period_end}`. The upload is not stored and an upload ticket is not spent |
 | A retry of a failed parse whose credits are more than the current balance | **402** `insufficient_credits`, same body; the retry is not queued |
+| A chat send to a conversation whose context reached the plan's cap | **409** `context_full`; `/compact` is still taken (§ Plans, *Chat context*) |
 | A chat send with a balance under `CHAT_MIN_CREDITS` | **402** `insufficient_credits`, same body (`need` is the minimum) |
 | A turn whose balance runs out mid-way | the turn finishes within `CHAT_OVERDRAFT_MAX_TOOL_CALLS` more tool calls and ends `succeeded`; `turn_error` `out_of_credits` only when its last call still stops on a tool call (§ A chat turn) |
 | A checkout for a plan not on sale, or while Pay says checkout is closed | **409** `checkout_unavailable` |
@@ -401,14 +417,16 @@ What the web app reads: `GET /api/billing` (§ Routes) for the plan, the period 
   - A user has no model settings for `parse` or `check`; their prompt, instructions and switches stay.
 - **The chat models are the live catalog's priced ones, with no list of their own:** the models of the operator's Kano Proxy catalog that `MODEL_PRICES_JSON` prices, **in `MODEL_PRICES_JSON`'s order**.
   - The catalog is `GET {KANO_PROXY_BASE_URL}/openai/v1/models`, fetched live, no cache — on a group endpoint, exactly the group's model names.
-  - The first is the default for a user who chose none.
+  - The first is the default for a user who chose none. Free runs only those `FREE_CHAT_MODELS` names, the first of them its default (§ Plans, *Chat models*).
   - Kano Proxy decides what exists and the price table what is sold, so a model is added or withdrawn in one of those two places and nowhere else. A catalog model nobody priced is not offered, and a priced model the catalog does not list (a fallback target, a model the group dropped) is not either.
-  - `GET /api/agents/chat/models` answers that list.
+  - `GET /api/agents/chat/models` answers that list as the caller's plan narrows it, with the caller's default.
   - `agent_settings.model` for `chat` must be on it when it is saved (400 otherwise).
   - A stored choice the list later loses is still shown as the current one and refused (400) at the send that would start a conversation on it.
 - **`MODEL_PRICES_JSON` must price every model the deployment runs on its own** — `PARSE_MODEL`, `CHECK_MODEL`, `PARSE_FALLBACK_MODEL`, `SUMMARY_MODEL` — and is what makes a catalog model a chat model.
-  - Its shape is `{"<model>": {"input": <USD per 1M>, "cache_read": …, "cache_write": …, "output": …, "context": <tokens, optional>}}`.
+  - Its shape is `{"<model>": {"input": <USD per 1M>, "cache_read": …, "cache_write": …, "output": …, "context": <tokens, optional>, "efforts": [<levels>, optional]}}`.
   - `context` is the model's context window, which the chat panel's ring measures a conversation against. A model without one is measured against `CHAT_CONTEXT_WINDOW_TOKENS` ([chat.md](./chat.md) § Compaction).
+  - `efforts` are the effort levels the model takes, a non-empty list of `low`, `medium`, `high`, `xhigh`, `max` in that order, each once. A model whose upstream is fixed at one level (a Kano Proxy target such as `…-high`) names only it. A model without `efforts` takes every level.
+  - A request to a model with `efforts` asks for the agent's effort when the model takes it, else for the model's first level ([chat.md](./chat.md) § Request). The reader's saved effort is not changed.
   - The API and the worker **refuse to start** with an offered model unpriced, and the console's Settings page refuses a change that would leave one so ([admin.md](./admin.md) § Settings): a model nobody priced must never run for free.
   - A chat turn whose model has no price (the list changed under a queued turn) fails with `turn_error` `model_unpriced` before its first call.
   - A subagent whose own `model` has no price answers an error result before its first call instead of running, because its calls would otherwise be charged as nothing.
@@ -567,6 +585,7 @@ The screens are specified in [web.md](./web.md) and the design in the project's 
 | `PARSE_CREDITS_PER_PAGE` | credits per parsed page (1); from 0 to 2,147,483,647, or the API and the worker refuse to start — the ledger's credits are 32-bit integers |
 | `CHAT_MIN_CREDITS` | the balance a chat send needs (1), the worker's idle compaction included; from 0 to 2,147,483,647 |
 | `CHAT_IDLE_COMPACT_MIN_TOKENS`, `CHAT_IDLE_COMPACT_LEAD_SECONDS`, `CHAT_IDLE_COMPACT_SWEEP_SECONDS` | idle compaction ([chat.md](./chat.md) § Compaction): the context a conversation must have reached for the worker to compact it before its cache expires (100000), how long before the expiry it is enqueued (360), how often the worker looks (60) |
+| `CHAT_AUTO_COMPACT_RATIO` | the share of a conversation's window at which a turn's end queues a compaction (0.9; above 0, at most 1) ([chat.md](./chat.md) § Compaction, *Compaction at the window*) |
 | `CHAT_COMPACT_MAX_TOOL_CALLS` | the tool calls a compaction turn may make before it must answer (8) — enough to bring `memory.md` up to date, not enough to go on working |
 | `CHAT_CONTEXT_WINDOW_TOKENS` | the context window the chat panel's ring measures a conversation against when `MODEL_PRICES_JSON` names no `context` for its model (200000) |
 | `WEB_SEARCH_CREDITS` | credits per answered `web_search` call (3), on top of the turn's tokens (§ A chat turn) |
@@ -574,6 +593,7 @@ The screens are specified in [web.md](./web.md) and the design in the project's 
 | `WEB_SEARCH_MAX_PER_TURN`, `WEB_SEARCH_MAX_PER_DAY`, `PAPER_SEARCH_MAX_PER_TURN`, `PAPER_SEARCH_MAX_PER_DAY`, `READ_URL_MAX_PER_TURN`, `DOWNLOAD_MAX_PER_DAY` | the web tools' caps (10, 2000, 10, 1000, 30, 20): per turn, per UTC day for the whole deployment (the two searches — the operator's bill and OpenAlex budget), and per user per UTC day (downloads) |
 | `READ_URL_MAX_BYTES`, `DOWNLOAD_MAX_BYTES`, `WEB_TOOL_TIMEOUT_SECONDS`, `DOWNLOAD_TIMEOUT_SECONDS` | how much of a page is read (5 MiB), the largest download (100 MB, under `FILE_MAX_BYTES` too), and how long a search or read (30) and a download (120) may take |
 | `FREE_CREDITS_PER_PERIOD`, `FREE_STORAGE_BYTES`, `FREE_MAX_JOBS` | the Free plan (150, 512000000, 1); each at least 0, and `FREE_CREDITS_PER_PERIOD` at most 2,147,483,647, or the API and the worker refuse to start |
+| `FREE_CHAT_MODELS`, `FREE_CONTEXT_TOKENS` | the chat models the Free plan runs, comma-separated, the first its default (empty = every offered, as on a paid plan), and its chat context cap in tokens (96000; 0 = none). `.env`'s alone. A name the chat agent does not offer is no error: Free runs the others (§ Plans, *Chat models*) |
 | `KANO_PAY_URL`, `KANO_PAY_APP_ID`, `KANO_PAY_API_KEY`, `KANO_PAY_WEBHOOK_SECRET` | the Pay registration; all four set = Pay configured, otherwise every user is on Free and the billing section says checkout is not available |
 | `KANO_PAY_PLANS_JSON` | `[{"planId": "pro", "credits": 5000, "storageBytes": 10000000000, "sandbox": true, "maxJobs": 3}]` — what a paid plan grants, its `credits` at most 2,147,483,647; the price is Pay's |
 | `KANO_PAY_PACKS_JSON` | `[{"packId": "credits", "credits": 2000, "validDays": 365}]` — what a top-up pack grants and how long it is valid, Pro only. Its `credits` at most 2,147,483,647, its `validDays` at most 36,500 — a century, so an expiry it reaches stays a date. The price is Pay's (§ Top-up packs). Empty = no pack is sold |

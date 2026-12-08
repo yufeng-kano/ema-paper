@@ -23,6 +23,9 @@ export function useApiError() {
       if (error.isOffline) {
         return t('errors.network')
       }
+      if (error.type === 'context_full') {
+        return t('errors.contextFull')
+      }
       const refusal = PAYMENT_REFUSALS[error.type]
       if (refusal) {
         return t(refusal)
