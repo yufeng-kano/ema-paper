@@ -1,0 +1,19 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Nothing from the network: the bundled files, and pictures the app's scheme handler
+     answers. No script but the bundled ones (docs/ios.md § The document view). KaTeX sets
+     inline styles on what it typesets, hence 'unsafe-inline' for styles alone. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src emapaper-doc://reader; style-src emapaper-doc://reader 'unsafe-inline'; font-src emapaper-doc://reader; img-src emapaper-doc:; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="katex.min.css">
+<link rel="stylesheet" href="reader.css">
+<script src="markdown-it.min.js"></script>
+<script src="katex.min.js"></script>
+<script src="reader.js"></script>
+</head>
+<body>
+<article id="content"></article>
+</body>
+</html>
