@@ -10,7 +10,7 @@ from __future__ import annotations
 
 # Part of the dedup cache key; bumped whenever results for the same input would change
 # (docs/jobs.md; docs/parsing.md says what moved each version).
-PIPELINE_VERSION = 11
+PIPELINE_VERSION = 12
 
 # A job queued under an earlier version runs without the figure check: its result answers
 # a dedup key that promised none (docs/parsing.md § Figure check).
@@ -32,6 +32,7 @@ PROMPT_TOKENS: tuple[str, ...] = ("{page}", "{bbox_format}", "{bbox_instructions
 DEFAULT_PROMPT_TEMPLATE = """Transcribe this page image into GitHub-flavoured Markdown.
 Reproduce the text verbatim and in reading order, keeping headings, lists, tables and
 formulas. Do not summarise, do not comment, and do not wrap your answer in a code fence.
+Write no HTML tags other than <sup>, <sub> and <br>.
 
 Leave out the page's furniture: the page or slide number, and any running header or footer
 that repeats across pages. A number that belongs to the content is not furniture and must be
@@ -44,7 +45,9 @@ axes, tick labels, axis titles, legends, colour bars, panel titles and labels, a
 annotations. A figure made of several panels is one figure with one placeholder, unless
 each panel has a caption of its own. The box must exclude the figure's caption and any
 surrounding body text: the caption is the text on the next line, never part of the box.
-Emit no other Markdown images.
+Do not transcribe any text drawn inside a figure — the labels of a diagram's boxes and
+arrows, a chart's axes and legend, the words in a screenshot: the placeholder already shows
+them. Emit no other Markdown images.
 """
 
 # The figure check's question about a transcribed page whose boxes the rules flagged

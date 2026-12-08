@@ -201,6 +201,8 @@ What the default template asks for beyond the markdown itself:
 - The page's **furniture is left out**: a page or slide number, and a running header or footer that repeats across pages. A deck numbers every slide and a paper numbers every page; neither is what a reader of a transcription came for, and the viewer already knows which page a passage came from ([web.md](./web.md) § Result viewer).
 - A number inside a sentence, a figure or table label, a citation marker, a numbered heading or a table **is** content, and the instruction says so explicitly: a model told to drop numbers will otherwise drop the ones that carry meaning.
 - Its figure paragraph, after `{bbox_instructions}`, asks for the whole figure in one box and names what belongs to it (§ Coordinate contract).
+- **Text drawn inside a figure is not transcribed**: the labels of a diagram's boxes, a chart's axes, the words in a screenshot. They are part of the picture its placeholder already shows, so writing them again after it repeats the figure as loose lines. From `PIPELINE_VERSION` 12; before, a model could transcribe a diagram's labels under its placeholder, as centred lines or a column of short paragraphs.
+- **No HTML** but `<sup>`, `<sub>` and `<br>`, the only tags the readers draw ([web.md](./web.md) § Result viewer): any other tag, a `<center>` around a label say, reaches the reader as its own source text.
 
 Changing the template changes results, so `PIPELINE_VERSION` (`agents/parse.py`) moves with it, and cached results parsed under the old wording stop answering new uploads.
 
