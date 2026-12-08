@@ -275,6 +275,7 @@ The PDF viewer's data files under `/pdfjs/<version>/` ([pdf-viewer.md](./pdf-vie
 | Var | Notes |
 |-----|-------|
 | `CREDIT_USD`, `PARSE_CREDITS_PER_PAGE`, `CHAT_MIN_CREDITS`, `FREE_CREDITS_PER_PERIOD`, `FREE_STORAGE_BYTES`, `FREE_MAX_JOBS` | credits and the Free plan ([billing.md](./billing.md) § Credits, § Plans); overridable in the database |
+| `FREE_CHAT_MODELS`, `FREE_CONTEXT_TOKENS` | the chat models the Free plan runs, comma-separated, the first its default (empty = every offered) and chat context cap (96000; 0 = none) ([billing.md](./billing.md) § Plans); `.env`'s alone |
 | `KANO_PAY_URL`, `KANO_PAY_APP_ID`, `KANO_PAY_API_KEY`, `KANO_PAY_WEBHOOK_SECRET`, `KANO_PAY_PLANS_JSON`, `KANO_PAY_PACKS_JSON`, `BILLING_REFRESH_SECONDS` | the Kano Pay registration, the paid plans and the top-up packs ([billing.md](./billing.md) § Kano Pay, § Top-up packs) |
 | `REDEEM_CODE_PREFIX`, `REDEEM_CODE_CHARS`, `GRANT_PERIOD_DAYS`, `REDEEM_MAX_FAILURES`, `REDEEM_FAILURE_WINDOW_SECONDS` | redeem codes ([billing.md](./billing.md) § Redeem codes) |
 | `REDEEM_CODES_MAX_COUNT` | the most redeem codes one create makes, on the console's page and with `python -m sightread.codes` (1000; from 1 to 10,000) ([admin.md](./admin.md) § Redeem codes) |

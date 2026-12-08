@@ -106,8 +106,9 @@ docker compose -f docker-compose.production.yaml -f docker-compose.only-containe
 ## Plans, credits and the sandbox
 
 - **Every account is on Free** until it buys a paid plan.
-  - Free grants `FREE_CREDITS_PER_PERIOD` credits each UTC month, `FREE_STORAGE_BYTES` of storage and `FREE_MAX_JOBS` parses at once.
+  - Free grants `FREE_CREDITS_PER_PERIOD` credits each UTC month, `FREE_STORAGE_BYTES` of storage and `FREE_MAX_JOBS` parses at once. 
   - Raise them for a private deployment, in `.env` or on the console's Settings page (§ The operator console).
+  - Free's chat runs only the models `FREE_CHAT_MODELS` names, the first its default, and holds a conversation to `FREE_CONTEXT_TOKENS` (0 = no cap). Both are set in `.env` only.
   - `FREE_STORAGE_BYTES` must stay within `WORKSPACE_QUOTA_BYTES` and `FREE_MAX_JOBS` within `MAX_JOBS_PER_USER`, or the API refuses to start.
 - **Paid plans go through Kano Pay**, a separate payment service ([billing.md](./billing.md) § Kano Pay). With the four `KANO_PAY_*` values empty, nobody can check out and Free keeps working.
 - **The sandbox comes with a paid plan.**
