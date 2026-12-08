@@ -252,7 +252,7 @@ extension ReaderPageTests {
     @Test @MainActor func drawsLatexDelimitedMath() async throws {
         let (session, config) = StubURLProtocol.session { _, _ in .json("{}", status: 404) }
         let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")))
-        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), mode: .document)
+        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), caches: AccountCaches(), userID: nil, mode: .document)
         page.show(#"""
             The dimension \(d_{\text{model}}\) and \(W_i^Q \in \mathbb{R}^{d_k}\) are _given_, with $\text{a $x_1$ b}$.
 
@@ -301,7 +301,7 @@ extension ReaderPageTests {
     @Test @MainActor func aPageWhoseProcessWasEndedIsDrawnAgain() async throws {
         let (session, config) = StubURLProtocol.session { _, _ in .json("{}", status: 404) }
         let tokens = TokenStore(oauth: OAuthClient(config: config, session: session), secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")))
-        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), mode: .document)
+        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), caches: AccountCaches(), userID: nil, mode: .document)
         page.show("# Drawn again")
         let script = "return document.getElementById('content')?.innerText ?? ''"
         var text = ""
@@ -342,7 +342,7 @@ extension ReaderPageTests {
             oauth: OAuthClient(config: config, session: session),
             secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "the-token", refreshToken: "r"))
         )
-        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), mode: .document)
+        let page = ReaderPage(api: APIClient(config: config, session: session, tokens: tokens), caches: AccountCaches(), userID: nil, mode: .document)
         let markdown = ReaderURL.rewrite("""
             <!-- page: 2 -->
             ## Loss

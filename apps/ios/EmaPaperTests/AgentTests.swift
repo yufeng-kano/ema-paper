@@ -333,4 +333,113 @@ private func json(_ text: String) -> JSONValue {
         #expect(model.liveTurnID == nil)
         #expect(model.live.isEmpty)
     }
+
+    // MARK: Caches
+
+    @MainActor private static func cachedModel(
+        scope: AgentScope = .library(folderID: nil), caches: AccountCaches, userID: Int = 7,
+        _ handler: @escaping StubURLProtocol.Handler
+    ) -> AgentModel {
+        let (session, config) = StubURLProtocol.session(handler)
+        let tokens = TokenStore(
+            oauth: OAuthClient(config: config, session: session),
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))
+        )
+        return AgentModel(scope: scope, api: APIClient(config: config, session: session, tokens: tokens), caches: caches, userID: userID)
+    }
+
+    private static func list(_ ids: [Int]) -> String {
+        let rows = ids.map { #"{"id": \#($0), "title": "c\#($0)", "model": null, "updated_at": "2026-12-06T08:05:00Z"}"# }
+        return #"{"conversations": [\#(rows.joined(separator: ", "))]}"#
+    }
+
+    private static func detail(_ id: Int, text: String, finished: Bool = true) -> String {
+        #"""
+        {"conversation": {"id": \#(id), "title": "c\#(id)", "model": null, "updated_at": "2026-12-06T08:05:00Z"},
+         "messages": [{"id": 1, "role": "user", "turn_id": "t1", "content": [{"type": "text", "text": "\#(text)"}]}],
+         "turns": [{"id": "t1", "kind": "message", "status": "\#(finished ? "succeeded" : "running")", "error": null, "finished_at": \#(finished ? #""2026-12-06T08:00:04Z""# : "null")}]}
+        """#
+    }
+
+    private static func freshCaches() -> AccountCaches {
+        AccountCaches(cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString), originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString))
+    }
+
+    /// The tab opens on the conversation opened last, not the newest, and what was kept
+    /// shows before the fresh answer replaces it; another account's copy never shows.
+    @Test @MainActor func theLastOpenedConversationShowsFromTheCacheThenFresh() async throws {
+        let caches = Self.freshCaches()
+        let first = Self.cachedModel(caches: caches) { request, _ in
+            switch request.url!.path() {
+            case "/api/library/conversations": .json(Self.list([4, 3]))
+            case "/api/conversations/4": .json(Self.detail(4, text: "newest"))
+            case "/api/conversations/3": .json(Self.detail(3, text: "kept"))
+            default: .json(#"{"data": []}"#)
+            }
+        }
+        await first.load()
+        #expect(first.detail?.conversation.id == 4)
+        await first.open(3)
+
+        // The server is gone: the next launch draws from the cache alone.
+        let offline = Self.cachedModel(caches: caches) { _, _ in .json(#"{"error": {"type": "invalid_request", "message": "down"}}"#, status: 503) }
+        await offline.load()
+        #expect(offline.conversations.map(\.id) == [4, 3])
+        #expect(offline.detail?.conversation.id == 3)
+        #expect(offline.items.first?.kind == .user(messageID: 1, text: "kept", selection: nil, files: []))
+
+        // Back online, the fresh copy replaces the kept one; the draft stays.
+        let fresh = Self.cachedModel(caches: caches) { request, _ in
+            switch request.url!.path() {
+            case "/api/library/conversations": .json(Self.list([4, 3]))
+            case "/api/conversations/3": .json(Self.detail(3, text: "edited since"))
+            default: .json(#"{"data": []}"#)
+            }
+        }
+        fresh.draft = "typed"
+        await fresh.load()
+        #expect(fresh.items.first?.kind == .user(messageID: 1, text: "edited since", selection: nil, files: []))
+        #expect(fresh.draft == "typed")
+
+        let otherAccount = Self.cachedModel(caches: caches, userID: 8) { _, _ in .json("{}", status: 503) }
+        await otherAccount.load()
+        #expect(otherAccount.conversations.isEmpty && otherAccount.detail == nil)
+        caches.deleteAll()
+        let signedOut = Self.cachedModel(caches: caches) { _, _ in .json("{}", status: 503) }
+        await signedOut.load()
+        #expect(signedOut.conversations.isEmpty && signedOut.detail == nil)
+    }
+
+    /// A conversation read mid-turn is not kept: a later launch would show Stop for it.
+    @Test @MainActor func aConversationMidTurnIsNotKept() async {
+        let caches = Self.freshCaches()
+        let running = Self.cachedModel(caches: caches) { request, _ in
+            switch request.url!.path() {
+            case "/api/library/conversations": .json(Self.list([3]))
+            case "/api/conversations/3": .json(Self.detail(3, text: "hi", finished: false))
+            default: .json(#"{"data": []}"#)
+            }
+        }
+        await running.load()
+        #expect(running.liveTurnID == "t1")
+        let offline = Self.cachedModel(caches: caches) { _, _ in .json("{}", status: 503) }
+        await offline.load()
+        #expect(offline.detail == nil)
+    }
+
+    /// A new conversation asked for stays new when the tab comes back and reads again.
+    @Test @MainActor func aNewConversationIsNotReplacedOnReload() async {
+        let model = Self.cachedModel(caches: Self.freshCaches()) { request, _ in
+            switch request.url!.path() {
+            case "/api/library/conversations": .json(Self.list([3]))
+            case "/api/conversations/3": .json(Self.detail(3, text: "hi"))
+            default: .json(#"{"data": []}"#)
+            }
+        }
+        await model.load()
+        model.startNew()
+        await model.load()
+        #expect(model.detail == nil)
+    }
 }
+

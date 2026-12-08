@@ -14,6 +14,7 @@ struct PickedFile: Sendable {
 @Observable
 final class LibraryModel {
     private static let cacheName = "library.json"
+    private static let trashCacheName = "trash.json"
 
     /// An organizing answer's undo record, offered once.
     struct UndoOffer: Identifiable {
@@ -56,6 +57,10 @@ final class LibraryModel {
         if let cachedUserID, let data = caches.read(Self.cacheName, userID: cachedUserID) {
             library = try? JSONDecoder().decode(Library.self, from: data)
         }
+        if let cachedUserID, let data = caches.read(Self.trashCacheName, userID: cachedUserID),
+           let answer = try? APIClient.decoder.decode(Trash.self, from: data) {
+            trash = answer.trash.sorted { $0.trashedAt > $1.trashedAt }
+        }
     }
 
     var isParsing: Bool {
@@ -91,9 +96,13 @@ final class LibraryModel {
 
     func loadTrash() async {
         do {
-            let answer: Trash = try await api.get("/v1/library/trash")
+            let (data, _) = try await api.data(for: api.request("GET", "/v1/library/trash"))
+            let answer = try APIClient.decoder.decode(Trash.self, from: data)
             // Newest first, as the web's Trash lists it.
             trash = answer.trash.sorted { $0.trashedAt > $1.trashedAt }
+            if let userID {
+                caches.write(data, Self.trashCacheName, userID: userID)
+            }
         } catch {
             self.error = error.localizedDescription
         }

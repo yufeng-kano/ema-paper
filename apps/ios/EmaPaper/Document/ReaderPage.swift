@@ -25,10 +25,10 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
     var onSelection: (String) -> Void = { _ in }
     var onLink: (URL) -> Void = { _ in }
 
-    init(api: APIClient, mode: Mode) {
+    init(api: APIClient, caches: AccountCaches, userID: Int?, mode: Mode) {
         self.mode = mode
         let configuration = WKWebViewConfiguration()
-        configuration.setURLSchemeHandler(ReaderSchemeHandler(api: api), forURLScheme: ReaderURL.scheme)
+        configuration.setURLSchemeHandler(ReaderSchemeHandler(api: api, caches: caches, userID: userID), forURLScheme: ReaderURL.scheme)
         configuration.websiteDataStore = .nonPersistent()
         let messages = MessageReceiver()
         configuration.userContentController.add(messages, name: "ema")
@@ -118,11 +118,34 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
     private static let mediaTypes = ["html": "text/html", "css": "text/css", "js": "text/javascript", "woff2": "font/woff2"]
 
     private let api: APIClient
+    private let caches: AccountCaches
+    private let userID: Int?
     /// The requests still wanted. A task the web view stopped must never be answered.
     private var running: [ObjectIdentifier: Task<Void, Never>] = [:]
 
-    init(api: APIClient) {
+    init(api: APIClient, caches: AccountCaches, userID: Int?) {
         self.api = api
+        self.caches = caches
+        self.userID = userID
+    }
+
+    /// Where a document's figure or inserted image is kept: in the document's own folder,
+    /// which a changed text drops (docs/ios.md § Caches).
+    static func cacheName(_ path: String) -> String? {
+        let parts = path.split(separator: "/")
+        guard let at = parts.firstIndex(of: "documents"), at + 2 < parts.count else { return nil }
+        return "\(mediaFolder(String(parts[at + 1])))/\(parts[(at + 2)...].joined(separator: "_"))"
+    }
+
+    static func mediaFolder(_ documentID: String) -> String { "media/\(documentID)" }
+
+    private static func mediaType(_ path: String) -> String {
+        switch (path as NSString).pathExtension.lowercased() {
+        case "jpg", "jpeg": "image/jpeg"
+        case "gif": "image/gif"
+        case "webp": "image/webp"
+        default: "image/png"
+        }
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -142,10 +165,18 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             answer(task, url: url, data: data, mediaType: mediaType)
         case .api(let path):
+            let name = Self.cacheName(path)
+            if let userID, let name, let data = caches.read(name, userID: userID) {
+                answer(task, url: url, data: data, mediaType: Self.mediaType(path))
+                return
+            }
             let id = ObjectIdentifier(task)
             running[id] = Task {
                 do {
                     let (data, response) = try await api.data(for: api.request("GET", path))
+                    if let userID, let name {
+                        caches.write(data, name, userID: userID)
+                    }
                     if running.removeValue(forKey: id) != nil {
                         answer(task, url: url, data: data, mediaType: response.value(forHTTPHeaderField: "Content-Type") ?? "image/png")
                     }
@@ -184,7 +215,7 @@ struct ReaderView: UIViewRepresentable {
     @Environment(AppModel.self) private var app
 
     func makeCoordinator() -> ReaderPage {
-        ReaderPage(api: app.api, mode: mode)
+        ReaderPage(api: app.api, caches: app.caches, userID: app.library?.userID, mode: mode)
     }
 
     func makeUIView(context: Context) -> WKWebView {

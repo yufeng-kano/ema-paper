@@ -15,13 +15,11 @@ struct AgentView: View {
     var onSent: () -> Void = {}
     let onClose: () -> Void
     var isSheet = true
-    /// The conversation it opens on. One named or new is a screen pushed in the Agent tab:
-    /// its bar is the stack's, and the list it came from is the thread list.
-    var opening = AgentOpening.latest
+    /// The Agent tab's own screen: its bar is the tab's stack's, with the history at its
+    /// left and a new conversation at its right, and the tab bar stays.
+    var isTab = false
     @Environment(AppModel.self) private var app
     @State private var model: AgentModel?
-
-    private var isPushed: Bool { opening != .latest }
 
     var body: some View {
         Group {
@@ -36,23 +34,27 @@ struct AgentView: View {
                             }
                         }
                 }
-            } else if isPushed {
+            } else if isTab {
                 conversation
-                    .navigationTitle(model?.detail?.conversation.title.flatMap { $0.isEmpty ? nil : Text($0) } ?? Text("agent.new"))
+                    .navigationTitle(model?.detail?.conversation.title.flatMap { $0.isEmpty ? nil : Text($0) } ?? Text("agent.title"))
                     .navigationBarTitleDisplayMode(.inline)
-                    // The composer has the bottom of the screen, as in Messages.
-                    .toolbarVisibility(.hidden, for: .tabBar)
             } else {
                 // A column has no bar of its own: its controls join its host's, which
                 // keeps its title and closes the column with the button that opened it.
                 conversation
             }
         }
+        // Made once: a tab switch away and back reads the lists again and keeps the
+        // conversation and the draft.
         .task(id: scope) {
-            let made = AgentModel(scope: scope, api: app.api)
+            if let model, model.scope == scope {
+                await model.load()
+                return
+            }
+            let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: app.library?.userID)
             made.onChange = onChange
             model = made
-            await made.load(opening: opening)
+            await made.load()
         }
     }
 }
@@ -60,7 +62,7 @@ struct AgentView: View {
 extension AgentView {
     @ViewBuilder private var conversation: some View {
         if let model {
-            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent, showsModelName: isSheet || isPushed, showsThreads: !isPushed)
+            ConversationView(model: model, scope: scope, selection: selection, onOpen: onOpen, onSent: onSent, isTab: isTab)
         } else {
             ProgressView()
         }
@@ -73,22 +75,12 @@ private struct ConversationView: View {
     let selection: String?
     let onOpen: (FilesRoute) -> Void
     let onSent: () -> Void
-    /// Under the bar's title, where the bar is the conversation's own.
-    let showsModelName: Bool
-    let showsThreads: Bool
+    /// The history is a sheet from the bar's left, rather than the bar's menu.
+    let isTab: Bool
     @Environment(AppModel.self) private var app
     @State private var source: FileSource?
     @State private var link: URL?
-
-    /// The model the next turn runs on, by the catalog's name for it where it gives one:
-    /// the conversation's, or the reader's pick. With neither the server chooses, and the
-    /// bar says so rather than guess which.
-    private var modelName: String {
-        guard let id = model.modelID else {
-            return model.models.isEmpty ? "" : String(localized: "agent.model.default")
-        }
-        return model.models.first { $0.id == id }?.name ?? id
-    }
+    @State private var showsHistory = false
 
     /// The selection as a message may carry it: a document's, and within the server's cap.
     private var passage: String? {
@@ -98,18 +90,47 @@ private struct ConversationView: View {
         return selection
     }
 
+    /// The rows that close a finished turn's answer: an agent's message with no other after
+    /// it before the reader's next one. Copy and Share go under them, as in Claude's app.
+    private var answerEnds: Set<String> {
+        let items = model.items
+        var ends: Set<String> = []
+        var lastAnswer: String?
+        for item in items {
+            switch item.kind {
+            case .assistant: lastAnswer = item.id
+            case .user:
+                if let lastAnswer { ends.insert(lastAnswer) }
+                lastAnswer = nil
+            default: break
+            }
+        }
+        if let lastAnswer, model.liveTurnID == nil, !model.isSending {
+            ends.insert(lastAnswer)
+        }
+        return ends
+    }
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
+            LazyVStack(alignment: .leading, spacing: 16) {
+                let ends = answerEnds
                 ForEach(model.items) { item in
-                    ThreadRow(item: item, model: model, scope: scope, onLink: open)
+                    ThreadRow(item: item, model: model, scope: scope, endsAnswer: ends.contains(item.id), onLink: open)
                 }
                 if model.liveTurnID != nil {
                     ProgressView()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if !model.items.isEmpty {
+                    Text("agent.disclaimer")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                }
             }
-            .padding()
+            .padding(.horizontal, 20)
+            .padding(.vertical)
         }
         .defaultScrollAnchor(.bottom)
         .scrollDismissesKeyboard(.interactively)
@@ -122,23 +143,17 @@ private struct ConversationView: View {
             }
         }
         .safeAreaBar(edge: .bottom) { Composer(model: model, passage: passage, source: $source, onSent: onSent) }
-        // A bar of the conversation's own names the model under its title; a column's bar
-        // is its host's.
-        .navigationSubtitle(showsModelName ? modelName : "")
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                if !model.models.isEmpty {
-                    Menu("agent.model", systemImage: "cpu") {
-                        Picker("agent.model", selection: Binding(get: { model.modelID ?? "" }, set: { id in Task { await model.pick(model: id) } })) {
-                            ForEach(model.models) { offered in
-                                Text(offered.name ?? offered.id).tag(offered.id)
-                            }
-                        }
-                    }
-                    // A move is refused while the conversation answers.
-                    .disabled(model.liveTurnID != nil)
+            if isTab {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("agent.history", systemImage: "line.3.horizontal") { showsHistory = true }
                 }
-                if showsThreads {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("agent.new", systemImage: "square.and.pencil") { model.startNew() }
+                        .disabled(model.detail == nil)
+                }
+            } else {
+                ToolbarItem(placement: .primaryAction) {
                     Menu("agent.threads", systemImage: "list.bullet") {
                         Button("agent.new", systemImage: "square.and.pencil") { model.startNew() }
                         Section {
@@ -156,6 +171,12 @@ private struct ConversationView: View {
                         }
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showsHistory) {
+            ConversationHistory(model: model) { id in
+                showsHistory = false
+                Task { await model.open(id) }
             }
         }
         .filePickers(
@@ -212,8 +233,9 @@ private struct ConversationView: View {
     }
 }
 
-/// The composer: the credits once they run low, the selection, the attachments, the draft,
-/// and Send or Stop. A view of its own, so typing redraws it and not the thread.
+/// The composer: the credits once they run low, the selection, the attachments, then one
+/// rounded field holding the draft, Attach, the model chip and Send or Stop, as Claude's
+/// app has it. A view of its own, so typing redraws it and not the thread.
 private struct Composer: View {
     @Bindable var model: AgentModel
     let passage: String?
@@ -222,6 +244,16 @@ private struct Composer: View {
     @Environment(AppModel.self) private var app
     @State private var showsAIConsent = false
 
+    /// The model the next turn runs on, by the catalog's name for it where it gives one:
+    /// the conversation's, or the reader's pick. With neither the server chooses, and the
+    /// chip says so rather than guess which.
+    private var modelName: String {
+        guard let id = model.modelID else {
+            return String(localized: "agent.model.default")
+        }
+        return model.models.first { $0.id == id }?.name ?? id
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // The credits show once they are under what a message needs.
@@ -229,66 +261,92 @@ private struct Composer: View {
                 Label("agent.credits_low \(me.creditsRemaining.formatted(.number.precision(.fractionLength(0...2))))", systemImage: "exclamationmark.circle")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
             }
-            if let passage {
-                Label {
-                    Text(passage).lineLimit(2)
-                } icon: {
-                    Image(systemName: "text.quote")
+            VStack(alignment: .leading, spacing: 10) {
+                if let passage {
+                    Label {
+                        Text(passage).lineLimit(2)
+                    } icon: {
+                        Image(systemName: "text.quote")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("agent.selection"))
                 }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(Text("agent.selection"))
-            }
-            if !model.attachments.isEmpty || model.attaching > 0 {
-                ScrollView(.horizontal) {
-                    HStack {
-                        ForEach(model.attachments) { attachment in
-                            HStack(spacing: 4) {
-                                Image(systemName: attachment.kind == "image" ? "photo" : "doc")
-                                Text(attachment.name).lineLimit(1)
-                                Button("agent.attach.remove", systemImage: "xmark.circle.fill") {
-                                    Task { await model.remove(attachment) }
+                if !model.attachments.isEmpty || model.attaching > 0 {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(model.attachments) { attachment in
+                                HStack(spacing: 4) {
+                                    Image(systemName: attachment.kind == "image" ? "photo" : "doc")
+                                    Text(attachment.name).lineLimit(1)
+                                    Button("agent.attach.remove", systemImage: "xmark.circle.fill") {
+                                        Task { await model.remove(attachment) }
+                                    }
+                                    .labelStyle(.iconOnly)
                                 }
-                                .labelStyle(.iconOnly)
+                                .font(.footnote)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(.fill.tertiary, in: Capsule())
                             }
-                            .font(.footnote)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(.quaternary, in: Capsule())
-                        }
-                        if model.attaching > 0 {
-                            ProgressView()
+                            if model.attaching > 0 {
+                                ProgressView()
+                            }
                         }
                     }
+                    .scrollIndicators(.hidden)
                 }
-            }
-            // The system's glass, as the bars above it are: no chrome of the app's own.
-            GlassEffectContainer(spacing: 8) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    Menu("agent.attach", systemImage: "paperclip") {
+                TextField("agent.placeholder", text: $model.draft, axis: .vertical)
+                    .lineLimit(1...6)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 4)
+                HStack(spacing: 8) {
+                    Menu {
                         FileSourceButtons(source: $source)
+                    } label: {
+                        Image(systemName: "plus")
+                            .font(.body.weight(.medium))
+                            .frame(width: 36, height: 36)
+                            .background(.fill.tertiary, in: Circle())
                     }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-                    .controlSize(.large)
+                    .accessibilityLabel(Text("agent.attach"))
                     .disabled(app.me == nil)
-                    TextField("agent.placeholder", text: $model.draft, axis: .vertical)
-                        .lineLimit(1...6)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
-                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 22))
-                    if model.liveTurnID != nil {
-                        Button("agent.stop", systemImage: "stop.fill") {
-                            Task { await model.stop() }
+                    if !model.models.isEmpty {
+                        Menu {
+                            Picker("agent.model", selection: Binding(get: { model.modelID ?? "" }, set: { id in Task { await model.pick(model: id) } })) {
+                                ForEach(model.models) { offered in
+                                    Text(offered.name ?? offered.id).tag(offered.id)
+                                }
+                            }
+                        } label: {
+                            Text(modelName)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .background(.fill.tertiary, in: Capsule())
                         }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.circle)
-                        .controlSize(.large)
+                        .accessibilityLabel(Text("agent.model"))
+                        .accessibilityValue(Text(modelName))
+                        // A move is refused while the conversation answers.
+                        .disabled(model.liveTurnID != nil)
+                    }
+                    Spacer(minLength: 0)
+                    if model.liveTurnID != nil {
+                        Button {
+                            Task { await model.stop() }
+                        } label: {
+                            Image(systemName: "stop.fill")
+                                .font(.body)
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                                .frame(width: 36, height: 36)
+                                .background(Color(uiColor: .label), in: Circle())
+                        }
+                        .accessibilityLabel(Text("agent.stop"))
                     } else {
-                        Button("agent.send", systemImage: "arrow.up") {
+                        Button {
                             // Nothing goes to a model before the reader agreed to it.
                             guard app.hasAIConsent else {
                                 showsAIConsent = true
@@ -299,19 +357,74 @@ private struct Composer: View {
                                     onSent()
                                 }
                             }
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(Color(uiColor: .systemBackground))
+                                .frame(width: 36, height: 36)
+                                .background(Color(uiColor: .label), in: Circle())
                         }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.circle)
-                        .controlSize(.large)
+                        .accessibilityLabel(Text("agent.send"))
                         .disabled(!model.canSend)
+                        .opacity(model.canSend ? 1 : 0.3)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(10)
+            // The system's glass, as the bars above it are: no chrome of the app's own.
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .sheet(isPresented: $showsAIConsent) { AIConsentSheet() }
+    }
+}
+
+/// The history of the scope's conversations, the newest first: a row opens its conversation
+/// in the view the history came from.
+private struct ConversationHistory: View {
+    let model: AgentModel
+    let onPick: (Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List(model.conversations) { conversation in
+                Button {
+                    onPick(conversation.id)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            (conversation.title.flatMap { $0.isEmpty ? nil : Text($0) } ?? Text("agent.untitled"))
+                                .lineLimit(2)
+                                .foregroundStyle(.primary)
+                            Text(conversation.updatedAt, format: .relative(presentation: .named))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if conversation.id == model.detail?.conversation.id {
+                            Image(systemName: "checkmark").foregroundStyle(.tint)
+                        }
                     }
                 }
             }
+            .listStyle(.plain)
+            .overlay {
+                if model.conversations.isEmpty {
+                    ContentUnavailableView("agent.history.empty", systemImage: "bubble.left.and.bubble.right")
+                }
+            }
+            .navigationTitle("agent.history")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.close", systemImage: "xmark") { dismiss() }
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .sheet(isPresented: $showsAIConsent) { AIConsentSheet() }
+        .presentationDetents([.medium, .large])
     }
 }
 
@@ -325,8 +438,20 @@ private struct ThreadRow: View {
     let item: ThreadItem
     let model: AgentModel
     let scope: AgentScope
+    /// The last agent message of a finished turn's answer: Copy and Share go under it.
+    let endsAnswer: Bool
     let onLink: (URL) -> Void
-    @State private var height: CGFloat = 24
+    @State private var height: CGFloat
+    @State private var copied = false
+
+    init(item: ThreadItem, model: AgentModel, scope: AgentScope, endsAnswer: Bool, onLink: @escaping (URL) -> Void) {
+        self.item = item
+        self.model = model
+        self.scope = scope
+        self.endsAnswer = endsAnswer
+        self.onLink = onLink
+        _height = State(initialValue: model.heights[item.id] ?? 24)
+    }
 
     var body: some View {
         switch item.kind {
@@ -351,23 +476,47 @@ private struct ThreadRow: View {
                 if !text.isEmpty {
                     Text(text)
                         .textSelection(.enabled)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        // The reader's own message, as Messages draws one.
-                        .background(.blue, in: RoundedRectangle(cornerRadius: 18))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        // The reader's own message, as Claude's app draws one.
+                        .background(.fill.secondary, in: RoundedRectangle(cornerRadius: 20))
                 }
             }
+            .padding(.leading, 48)
             .frame(maxWidth: .infinity, alignment: .trailing)
         case .assistant(let markdown):
-            // Drawn by the document view's renderer, as tall as its text.
-            ReaderView(
-                markdown: documentID.map { ReaderURL.rewrite(markdown, documentID: $0) } ?? markdown,
-                mode: .message,
-                onHeight: { height = max($0, 1) },
-                onLink: onLink
-            )
-            .frame(height: height)
+            VStack(alignment: .leading, spacing: 8) {
+                // Drawn by the document view's renderer, as tall as its text.
+                ReaderView(
+                    markdown: documentID.map { ReaderURL.rewrite(markdown, documentID: $0) } ?? markdown,
+                    mode: .message,
+                    onHeight: {
+                        height = max($0, 1)
+                        model.heights[item.id] = height
+                    },
+                    onLink: onLink
+                )
+                .frame(height: height)
+                if endsAnswer {
+                    HStack(spacing: 20) {
+                        Button("agent.copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                            UIPasteboard.general.string = markdown
+                            copied = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(1.5))
+                                copied = false
+                            }
+                        }
+                        ShareLink(item: markdown) {
+                            Label("agent.share", systemImage: "square.and.arrow.up")
+                        }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                }
+            }
         case .tool(let tool):
             HStack(spacing: 8) {
                 switch tool.status {

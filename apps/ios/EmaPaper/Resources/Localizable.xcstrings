@@ -581,6 +581,23 @@
         }
       }
     },
+    "agent.copy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拷貝"
+          }
+        }
+      }
+    },
     "agent.credits_low %@": {
       "extractionState": "manual",
       "localizations": {
@@ -594,6 +611,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "剩下 %@ 點"
+          }
+        }
+      }
+    },
+    "agent.disclaimer": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The agent is AI and can make mistakes."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent 是 AI，可能會出錯。"
           }
         }
       }
@@ -666,6 +700,40 @@
         }
       }
     },
+    "agent.history": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "History"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歷史紀錄"
+          }
+        }
+      }
+    },
+    "agent.history.empty": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No conversations yet"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "還沒有對話"
+          }
+        }
+      }
+    },
     "agent.model": {
       "extractionState": "manual",
       "localizations": {
@@ -723,13 +791,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Message"
+            "value": "Ask the agent"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "訊息"
+            "value": "詢問 Agent"
           }
         }
       }
@@ -764,6 +832,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "送出"
+          }
+        }
+      }
+    },
+    "agent.share": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享"
           }
         }
       }

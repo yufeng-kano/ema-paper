@@ -115,10 +115,13 @@ What each screen calls:
   - The Agent is built only while it shows. In the column its controls join the host's bar, which keeps its own title, and the button that opened it closes it.
   - The column is the app's own layout, not `inspector`: inside the split view's detail an inspector leaves the detail's bar empty.
   - It opens on `default_view` of `GET /api/me` the first time, and on the view last shown after that.
-- **Agent.** On an iPhone the tab lists the library's conversations, the newest first, each by its title and when it last changed; a button in the bar starts a new one, and a row opens its conversation, over which the tab bar is hidden. A link of the agent's to a folder or a document opens it there. Inside a folder or a document the Agent button opens the same conversation view as a sheet, with that folder or document as its scope.
+- **Agent.** On an iPhone the tab opens on the conversation read last, as Claude's app does: the one this account last opened on this device, else the newest, else a new one. The history is a button at the bar's left: the library's conversations, the newest first, each by its title and when it last changed, and a row opens its conversation in place. *New chat* is at the bar's right. The tab bar stays. A link of the agent's to a folder or a document opens it there. Inside a folder or a document the Agent button opens the same conversation view as a sheet, with that folder or document as its scope. On an iPad the sidebar's Agent row is the same tab.
+  - The last opened conversation is kept per scope (the library, or each document) in the account's cache folder, so another account never reopens it.
   - The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model menu and, in the sheet and the column, the thread list.
+  - The look is Claude's app's: the reader's message is a rounded bubble on the system's secondary fill, at the right; the agent's is plain text across the width, with *Copy* and *Share* under the last one of a finished turn; and a line under the thread says the agent is AI and can make mistakes. There is no retry, rating or voice: the API has none of them.
+  - The composer is one rounded glass field: the draft on top, and under it *Attach*, the model menu as a chip with the current model's name, and Send, or Stop while a turn runs.
   - A tool call's line says what the tool does, from the String Catalog (`agent.tool.<name>` for the tools of [chat.md](./chat.md) § Tools). A tool the app does not know shows the name the server gave it.
-  - The model menu lists `GET /api/agents/chat/models` in its order, each by its `name`, else its `id`, with the current one ticked. The sheet's bar names the current model under its title: the conversation's, or the reader's pick for one not started. With neither it says *Default model*, since only the server knows which that is.
+  - The model menu lists `GET /api/agents/chat/models` in its order, each by its `name`, else its `id`, with the current one ticked. Its chip names the current model: the conversation's, or the reader's pick for one not started. With neither it says *Default model*, since only the server knows which that is.
   - The composer and the bars are the system's glass controls.
   - A document's conversations and the library's are the same view over the two lists.
   - The reader's credits show above the composer once they are under `chat_min_credits`.
@@ -188,7 +191,13 @@ Every other original, and that fallback, is downloaded to a file. The download s
 
 ## Caches
 
-- The library's last answer and each opened document's text are kept on disk under the app's caches directory, in a folder named by the user's id, and shown at once while the fresh answer loads. An answer for another account is never shown.
+- Kept on disk under the app's caches directory, in a folder named by the user's id, and shown at once while the fresh answer loads; an answer for another account is never shown:
+  - the library's last answer and the Trash;
+  - each opened document's text, and its figures and inserted images, which are dropped when a fresh read of the text differs from the copy kept, as a re-convert's crops may sit at the same box;
+  - each list of conversations (the library's, a document's), each conversation as last read with no turn unfinished, and the catalog of models;
+  - the images attached to a sent message, which never change.
+- A fresh answer replaces the cached one, and never what the reader typed: the draft stays.
+- `GET /api/me` is not cached: uploads and attachments wait for its answer.
 - Originals are kept in the temporary directory.
 - Signing out, and a `GET /api/me` that answers another user id, delete all of it.
 - A cache never decides what the reader may do: every action goes to the server.

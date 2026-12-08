@@ -1,9 +1,9 @@
 import Foundation
 
-/// What the app keeps on disk of an account (docs/ios.md § Caches): the library's last
-/// answer and each opened document's text under the caches directory, in a folder named by
-/// the user's id, and the originals in the temporary directory. A cache is only ever shown
-/// while the fresh answer loads; it decides nothing.
+/// What the app keeps on disk of an account (docs/ios.md § Caches): the last answers it read
+/// under the caches directory, in a folder named by the user's id, and the originals in the
+/// temporary directory. A cache is only ever shown while the fresh answer loads; it decides
+/// nothing. A name may hold folders (`media/34/…`).
 struct AccountCaches: Sendable {
     var cachesRoot = URL.cachesDirectory.appending(path: "accounts")
     var originalsRoot = URL.temporaryDirectory.appending(path: "originals")
@@ -13,9 +13,14 @@ struct AccountCaches: Sendable {
     }
 
     func write(_ data: Data, _ name: String, userID: Int) {
-        let folder = cachesRoot.appending(path: String(userID))
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? data.write(to: folder.appending(path: name), options: .atomic)
+        let file = cachesRoot.appending(path: "\(userID)/\(name)")
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: .atomic)
+    }
+
+    /// Deletes one cached file, or a folder of them.
+    func remove(_ name: String, userID: Int) {
+        try? FileManager.default.removeItem(at: cachesRoot.appending(path: "\(userID)/\(name)"))
     }
 
     /// Where an original is kept once downloaded, with the extension its viewer needs.

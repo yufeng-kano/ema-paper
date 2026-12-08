@@ -9,7 +9,7 @@ enum AgentScope: Hashable {
 
 /// The conversation an Agent view opens on.
 enum AgentOpening: Hashable {
-    /// The one continued last, as the sheet and the column do.
+    /// The one this device opened last in the scope, else the newest.
     case latest
     case conversation(Int)
     case new
@@ -22,6 +22,9 @@ enum AgentOpening: Hashable {
 final class AgentModel {
     let scope: AgentScope
     private let api: APIClient
+    private let caches: AccountCaches
+    /// The account the caches are read and written for; nil keeps nothing.
+    private let userID: Int?
     /// Called when the agent changed something the screen behind shows: an `edit` event, or
     /// a library tool's result that carries an undo record.
     var onChange: () -> Void = {}
@@ -40,20 +43,91 @@ final class AgentModel {
     private(set) var attaching = 0
     private(set) var isSending = false
     private(set) var isLoading = false
+    /// The reader asked for a new conversation: a reload does not open another under it.
+    private var startedNew = false
     /// The library steps the reader took back, by tool call.
     private(set) var undone: Set<String> = []
     var draft = ""
     var error: String?
+    /// Each agent message's measured height, so a row the list makes again draws at its
+    /// height at once rather than growing into it. Not observed: it redraws nothing.
+    @ObservationIgnored var heights: [String: CGFloat] = [:]
 
-    init(scope: AgentScope, api: APIClient) {
+    init(scope: AgentScope, api: APIClient, caches: AccountCaches = AccountCaches(), userID: Int? = nil) {
         self.scope = scope
         self.api = api
+        self.caches = caches
+        self.userID = userID
     }
 
     private var listPath: String {
         switch scope {
         case .document(let id): "/api/library/documents/\(id)/conversations"
         case .library: "/api/library/conversations"
+        }
+    }
+
+    // MARK: Caches (docs/ios.md § Caches)
+
+    private var scopeName: String {
+        switch scope {
+        case .document(let id): "document-\(id)"
+        case .library: "library"
+        }
+    }
+
+    private var listCacheName: String { "chat/conversations-\(scopeName).json" }
+    private var lastOpenedCacheName: String { "chat/last-\(scopeName)" }
+    private static let modelsCacheName = "chat/models.json"
+    private static func detailCacheName(_ id: Int) -> String { "chat/conversation-\(id).json" }
+
+    private func cached<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
+        guard let userID, let data = caches.read(name, userID: userID) else { return nil }
+        return try? APIClient.decoder.decode(type, from: data)
+    }
+
+    private func keep(_ data: Data, _ name: String) {
+        if let userID {
+            caches.write(data, name, userID: userID)
+        }
+    }
+
+    /// Reads `path`, keeps its bytes under `name` and decodes them.
+    private func read<T: Decodable>(_ type: T.Type, _ path: String, keepingAs name: String?) async throws -> T {
+        let (data, _) = try await api.data(for: api.request("GET", path))
+        let answer = try APIClient.decoder.decode(type, from: data)
+        if let name {
+            keep(data, name)
+        }
+        return answer
+    }
+
+    /// The conversation this device opened last in the scope.
+    private var lastOpenedID: Int? {
+        get {
+            guard let userID, let data = caches.read(lastOpenedCacheName, userID: userID) else { return nil }
+            return Int(String(decoding: data, as: UTF8.self))
+        }
+        set {
+            guard let userID else { return }
+            if let newValue {
+                caches.write(Data(String(newValue).utf8), lastOpenedCacheName, userID: userID)
+            } else {
+                caches.remove(lastOpenedCacheName, userID: userID)
+            }
+        }
+    }
+
+    /// The conversation `opening` names, from the list as it stands.
+    private func target(_ opening: AgentOpening) -> Int? {
+        switch opening {
+        case .latest:
+            if let last = lastOpenedID, conversations.contains(where: { $0.id == last }) {
+                return last
+            }
+            return conversations.first?.id
+        case .conversation(let id): return id
+        case .new: return nil
         }
     }
 
@@ -75,35 +149,57 @@ final class AgentModel {
             && (!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
     }
 
-    /// The lists, and the conversation `opening` names when none is open.
+    /// The lists, and the conversation `opening` names when none is open; the one open is
+    /// read again. What was kept shows first, while the fresh answers load.
     func load(opening: AgentOpening = .latest) async {
         isLoading = true
         defer { isLoading = false }
-        do {
-            let list: ConversationList = try await api.get(listPath)
+        if conversations.isEmpty, let list = cached(ConversationList.self, listCacheName) {
             conversations = list.conversations
-            if detail == nil {
-                switch opening {
-                case .latest:
-                    if let latest = conversations.first {
-                        await open(latest.id)
-                    }
-                case .conversation(let id): await open(id)
-                case .new: break
-                }
+        }
+        if models.isEmpty, let offered = cached(ChatModels.self, Self.modelsCacheName) {
+            models = offered.data
+        }
+        if detail == nil, !startedNew, let id = target(opening), let kept = cached(ConversationDetail.self, Self.detailCacheName(id)) {
+            detail = kept
+        }
+        do {
+            let list = try await read(ConversationList.self, listPath, keepingAs: listCacheName)
+            conversations = list.conversations
+            // A kept copy of a conversation deleted since gives way to the one `opening` names.
+            if let shown = detail?.conversation.id, !conversations.contains(where: { $0.id == shown }) {
+                startNew()
+                startedNew = false
+            }
+            if let id = detail?.conversation.id ?? (startedNew ? nil : target(opening)) {
+                await open(id)
             }
         } catch {
             self.error = error.localizedDescription
         }
         // The menu is hidden when the list cannot be read; a send still names no model.
-        if let offered: ChatModels = try? await api.get("/api/agents/chat/models") {
+        if let offered = try? await read(ChatModels.self, "/api/agents/chat/models", keepingAs: Self.modelsCacheName) {
             models = offered.data
         }
     }
 
     func open(_ id: Int) async {
+        // The copy kept shows at once when another conversation is picked.
+        if detail?.conversation.id != id, let kept = cached(ConversationDetail.self, Self.detailCacheName(id)) {
+            live = [:]
+            lastEventID = 0
+            undone = []
+            detail = kept
+        }
+        lastOpenedID = id
+        startedNew = false
         do {
-            let opened: ConversationDetail = try await api.get("/api/conversations/\(id)")
+            let (data, _) = try await api.data(for: api.request("GET", "/api/conversations/\(id)"))
+            let opened = try APIClient.decoder.decode(ConversationDetail.self, from: data)
+            // Kept only once no turn is unfinished: a copy mid-turn would show Stop later.
+            if opened.turns.allSatisfy({ $0.finishedAt != nil }) {
+                keep(data, Self.detailCacheName(id))
+            }
             if detail?.conversation.id != id {
                 live = [:]
                 lastEventID = 0
@@ -120,6 +216,7 @@ final class AgentModel {
     }
 
     func startNew() {
+        startedNew = true
         detail = nil
         live = [:]
         lastEventID = 0
@@ -165,7 +262,7 @@ final class AgentModel {
             madeConversationID = nil
             pickedModel = nil
             await open(id)
-            if let list: ConversationList = try? await api.get(listPath) {
+            if let list = try? await read(ConversationList.self, listPath, keepingAs: listCacheName) {
                 conversations = list.conversations
             }
             return true
@@ -294,9 +391,17 @@ final class AgentModel {
         _ = try? await api.data(for: api.request("DELETE", "/api/attachments/\(attachment.id)"))
     }
 
-    /// The bytes of an image attached to a stored message.
+    /// The bytes of an image attached to a stored message, which never change once sent.
     func attachedImage(messageID: Int, index: Int) async -> Data? {
         guard let id = detail?.conversation.id else { return nil }
-        return try? await api.data(for: api.request("GET", "/api/conversations/\(id)/messages/\(messageID)/attachments/\(index)")).0
+        let name = "chat/attachments/\(id)-\(messageID)-\(index)"
+        if let userID, let data = caches.read(name, userID: userID) {
+            return data
+        }
+        guard let data = try? await api.data(for: api.request("GET", "/api/conversations/\(id)/messages/\(messageID)/attachments/\(index)")).0 else {
+            return nil
+        }
+        keep(data, name)
+        return data
     }
 }

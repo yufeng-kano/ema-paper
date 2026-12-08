@@ -90,10 +90,11 @@ import UIKit
     }
 
     /// Shows `view` in a window of the test host, waits until `ready`, and writes the PNG.
-    @MainActor private static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 393, height: 852), until ready: () -> Bool) async throws {
+    @MainActor private static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 393, height: 852), dark: Bool = false, until ready: () -> Bool) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(origin: .zero, size: size)
+        window.overrideUserInterfaceStyle = dark ? .dark : .light
         // A bare hosting controller has no scene of SwiftUI's, so the phase is set here.
         window.rootViewController = UIHostingController(rootView: view.environment(app).environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
@@ -130,6 +131,7 @@ import UIKit
         try await Self.show("trash", NavigationStack { TrashView(library: library) }, app: app) { !library.trash.isEmpty }
         try await Self.show("account", NavigationStack { AccountView() }, app: app) { app.me != nil }
         try await Self.show("agent-list", AgentListView(library: library), app: app) { true }
+        try await Self.show("agent-list-dark", AgentListView(library: library), app: app, dark: true) { true }
         try await Self.show("sign-in", SignInView(), app: app) { true }
         #expect(app.error == nil && library.error == nil)
     }
