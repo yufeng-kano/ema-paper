@@ -30,6 +30,7 @@ Two plans. Free is a platform policy, never a product at the payment provider. A
   - `FREE_CHAT_MODELS` empty gives Free every offered model.
 - **Chat context**: on a plan with a cap, a conversation is held to it whatever its model.
   - The ring measures the conversation against the smaller of the model's window and the cap ([chat.md](./chat.md) § Compaction, *The cache clock and the context*).
+  - A turn that leaves the conversation at `CHAT_AUTO_COMPACT_RATIO` of that window queues a compaction ([chat.md](./chat.md) § Compaction, *Compaction at the window*), so the cap below is rarely met.
   - A turn whose call reached the cap makes its next call its last, with no tool, so it answers with what it has.
   - A send to a conversation whose `context_tokens` reached the cap is refused with **409** `context_full` while it has something to compact (§ Refusals). `/compact`, idle compaction and an edit are not: they are how the conversation gets under it again.
   - The cap is held as far as `context_tokens` knows. An edit or a version switch clears it, so the next send is taken, and that turn's first call that reaches the cap makes the following call its last. A conversation can so run one or two calls past the cap per send, each billed as any call.
@@ -584,6 +585,7 @@ The screens are specified in [web.md](./web.md) and the design in the project's 
 | `PARSE_CREDITS_PER_PAGE` | credits per parsed page (1); from 0 to 2,147,483,647, or the API and the worker refuse to start — the ledger's credits are 32-bit integers |
 | `CHAT_MIN_CREDITS` | the balance a chat send needs (1), the worker's idle compaction included; from 0 to 2,147,483,647 |
 | `CHAT_IDLE_COMPACT_MIN_TOKENS`, `CHAT_IDLE_COMPACT_LEAD_SECONDS`, `CHAT_IDLE_COMPACT_SWEEP_SECONDS` | idle compaction ([chat.md](./chat.md) § Compaction): the context a conversation must have reached for the worker to compact it before its cache expires (100000), how long before the expiry it is enqueued (360), how often the worker looks (60) |
+| `CHAT_AUTO_COMPACT_RATIO` | the share of a conversation's window at which a turn's end queues a compaction (0.9; above 0, at most 1) ([chat.md](./chat.md) § Compaction, *Compaction at the window*) |
 | `CHAT_COMPACT_MAX_TOOL_CALLS` | the tool calls a compaction turn may make before it must answer (8) — enough to bring `memory.md` up to date, not enough to go on working |
 | `CHAT_CONTEXT_WINDOW_TOKENS` | the context window the chat panel's ring measures a conversation against when `MODEL_PRICES_JSON` names no `context` for its model (200000) |
 | `WEB_SEARCH_CREDITS` | credits per answered `web_search` call (3), on top of the turn's tokens (§ A chat turn) |

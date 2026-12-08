@@ -283,7 +283,7 @@ A Free reader who was sent back from a checkout sees the plan the webhook or the
   - for *Chat*, **Effort**: a dropdown of the five levels, labelled through the catalog (`agents.effort.*`, the enum value kept as the option's value), default `medium`, saved on change;
   - for *Parse*, then **Prompt** (below).
 - For *Chat*, one line under the row (the cache line): a change of effort, prompt, instructions or memory rebuilds the next turn's cache. It is a summary: which changes of memory do, and that a save or a pin does not, is [chat.md](./chat.md) § Prompt caching.
-- For *Chat*, after the cache line, a switch: **Compact idle conversations** (`idle_compact`, on by default, saved on change and put back when the save fails), with one line saying that a long conversation is summarized before its cache expires so the next message does not re-read the whole history ([chat.md](./chat.md) § Compaction).
+- For *Chat*, after the cache line, a switch: **Compact idle conversations** (`idle_compact`, on by default, saved on change and put back when the save fails), with one line saying that a long conversation is summarized before its cache expires or as it nears its window so the next message does not re-read the whole history ([chat.md](./chat.md) § Compaction).
 - For *Parse*, then the **Failed pages** and **Format check** sections (below).
 - For *Chat*, then:
   - the **Instructions** and **Memory** sections (below), with **Memory file** under them;

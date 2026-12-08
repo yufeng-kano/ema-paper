@@ -66,7 +66,7 @@ The run loop belongs to the agent's runner, not to the registry: `jobs/runner.py
 - **Memory** — `memory_auto` (on: the agent saves memories on its own) and `memory_paused` (on: memories are neither read nor saved) ([chat.md](./chat.md) § Memory).
   - The memories themselves are the user's, not an agent setting: the `memories` table.
   - So is the memory file, `memory.md` in the user's workspace, which the Agent page edits through `GET`/`PUT /api/agents/chat/memory-file` ([chat.md](./chat.md) § Memory, *The memory file*).
-- **Idle compaction** — `idle_compact`: whether the worker compacts the user's long conversations before their prompt cache expires ([chat.md](./chat.md) § Compaction). Off, only the reader's `/compact` compacts.
+- **Idle compaction** — `idle_compact`: whether the worker compacts the user's long conversations before their prompt cache expires, and as they near their window ([chat.md](./chat.md) § Compaction). Off, only the reader's `/compact` compacts.
 - **Fallback** — `auto_fallback`: whether a page the job's model blocked is sent to the deployment's `PARSE_FALLBACK_MODEL` on its own ([parsing.md](./parsing.md) § Fallback model).
   - Nothing to switch on while the deployment names no fallback.
   - The fallback is also the model the retry dialog offers first ([web.md](./web.md) § Files), whatever the switch says.

@@ -266,6 +266,18 @@ The worker compacts a conversation before its cache expires, when the context is
 - A conversation whose model has no cache — one reached through Kano Proxy's conversion (§ Upstream) — has no `cache_warm_until` and is never compacted on its own. The reader's `/compact` still works on it.
 - A pass that fails is logged, and the next runs on schedule, as the sweep's are ([jobs.md](./jobs.md) § Chat turns).
 
+#### Compaction at the window
+
+The worker also compacts a conversation as it nears its window, whatever that window is, so a reader rarely meets the plan's cap (§ *The cache clock and the context* below).
+
+- A `message` turn that ends `succeeded` with `context_tokens` at or past `CHAT_AUTO_COMPACT_RATIO` (0.9) of the conversation's window queues a compaction.
+  - The window is `context_window` as the payload has it: the model's `context`, else `CHAT_CONTEXT_WINDOW_TOKENS`, never past the reader's plan's cap. So on Free it is about 86K of a 96K cap, on a paid plan about 940K of a 1M model.
+  - Only a window it knows counts: the model's `context` or the plan's cap. A model with neither is measured against the 200K fallback for the ring alone, never compacted at it.
+  - It is queued in the commit that ends the turn, so the conversation's stream, which ends only once no turn is queued or running, never sees the conversation idle between the two: the panel's open stream carries the compaction on ([web.md](./web.md) § The agent panel).
+- It is an `idle_compact` turn, the worker's own, taken as *Idle compaction* takes one: the same checks but the clock, the idle switch included, the same locale, `updated_at` kept.
+- Not after a turn that follows a compaction directly: one turn that brought the conversation back to the window would bring it back again, and each send would pay a compaction.
+- One refused or skipped is skipped without a word, and the plan's cap still holds the conversation (§ *The cache clock and the context*).
+
 #### The cache clock and the context
 
 - After each model call of the conversation's own (not a subagent's), the runner records on the conversation what the next call will replay:

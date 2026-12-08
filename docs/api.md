@@ -426,7 +426,7 @@ A partial update: only the fields present change; `null` restores the default. *
 | `instructions` | `chat`, `check` | text, cleaned and capped (below) |
 | `answer_language`, `translate_language` | `chat` | a language tag, or `null` to follow the reader's locale |
 | `memory_auto`, `memory_paused` | `chat` | booleans, `null` refused |
-| `idle_compact` | `chat` | a boolean, `null` refused: whether the worker compacts the caller's long conversations before their cache expires; on by default ([chat.md](./chat.md) § Compaction) |
+| `idle_compact` | `chat` | a boolean, `null` refused: whether the worker compacts the caller's long conversations before their cache expires and as they near their window; on by default ([chat.md](./chat.md) § Compaction) |
 | `auto_check` | `check` | a boolean, `null` refused ([parsing.md](./parsing.md) § Format check) |
 
 - The `parse` and `check` agents' models are the deployment's.
