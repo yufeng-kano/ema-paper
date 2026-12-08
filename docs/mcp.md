@@ -170,7 +170,7 @@ The connector also reads the Files library and saves a document's text and notes
 
 ### `read_document`
 
-Input: `document_id`. Output: a `read` document ticket ([auth.md](./auth.md) § 6), `expires_at`, `document` (the row `GET /v1/library/documents/{id}` answers: `{id, folder_id, name, path, kind, status, media_type, page_count, size_bytes, created_at, finished_at, original}`) and the commands:
+Input: `document_id`. Output: a `read` document ticket ([auth.md](./auth.md) § 6), `expires_at`, `document` (the row `GET /v1/library/documents/{id}` answers: `{id, folder_id, name, path, kind, status, media_type, page_count, pages_done, size_bytes, created_at, finished_at, original}`) and the commands:
 
 - **download**, for a parse or a markdown document:
   - `d=` names a local directory. By default it is the directory name the workspace gives the document — no separator, never `.`, `..` or a hidden name — behind `./` when it starts with `-`, quoted as one shell word. Every name the command writes is quoted the same way.

@@ -60,7 +60,14 @@ async def _seed_parse(client: AsyncClient, user_id: int, name: str = "paper.pdf"
         year = Folder(user_id=user_id, parent_id=papers.id, name="2024")
         db.add(year)
         await db.flush()
-        job = job_row(user_id, filename=name, size_bytes=10, sha256="c" * 64, finished_at=utcnow())
+        job = job_row(
+            user_id,
+            filename=name,
+            size_bytes=10,
+            sha256="c" * 64,
+            pages_done=1,
+            finished_at=utcnow(),
+        )
         db.add(job)
         await db.flush()
         db.add(Result(job_id=job.id, markdown=MARKDOWN, pages=[], figures=[], errors=[], meta={}))
@@ -117,6 +124,7 @@ async def test_the_library_lists_live_rows_with_their_paths(reader: AsyncClient)
     assert by_id[paper]["path"] == "Papers/2024/paper.pdf"
     assert by_id[paper]["kind"] == "pdf"
     assert by_id[paper]["status"] == "succeeded"
+    assert (by_id[paper]["page_count"], by_id[paper]["pages_done"]) == (1, 1)
     assert by_id[draft] | {"created_at": None} == {
         "id": draft,
         "folder_id": None,
@@ -126,6 +134,7 @@ async def test_the_library_lists_live_rows_with_their_paths(reader: AsyncClient)
         "status": None,
         "media_type": None,
         "page_count": None,
+        "pages_done": None,
         "size_bytes": None,
         "created_at": None,
         "finished_at": None,

@@ -258,10 +258,11 @@ Credentials: an API key, an OAuth access token, or — on the routes of its own 
 
 Every route answers for the caller's live rows only: a document in the Trash, or in a folder that is, is **404** as on the control plane.
 
-- `GET /v1/library` — `{folders: [{id, parent_id, name, path}], documents: [{id, folder_id, name, path, kind, status, media_type, page_count, size_bytes, created_at, finished_at}]}`: the live library from the one snapshot `GET /api/library` reads, without the Trash.
+- `GET /v1/library` — `{folders: [{id, parent_id, name, path}], documents: [{id, folder_id, name, path, kind, status, media_type, page_count, pages_done, size_bytes, created_at, finished_at}]}`: the live library from the one snapshot `GET /api/library` reads, without the Trash.
   - `path` is the folder names and the name joined with `/`, as the Files page shows them (not the directory names on disk).
   - `kind` is `pdf` or `image` for a parse, `markdown`, or `file`.
   - `status` is the parse's, null for the other two.
+  - `pages_done` is how many of the parse's pages are done, null for the other two: with `page_count`, the progress an app shows while the parse is `queued` or `running` (a parse in Files covers every page, `pages` above).
   - A document ticket is refused (**401**).
 - `GET /v1/library/documents/{id}` — that one row in the same shape, plus `original` (whether `…/original` answers).
 - `GET /v1/library/documents/{id}/doc.md` and `…/notes.md` — the file as `text/markdown; charset=utf-8` with `ETag: "<revision>"`.

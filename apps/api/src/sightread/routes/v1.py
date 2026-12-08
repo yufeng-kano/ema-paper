@@ -432,8 +432,8 @@ async def job_events(
 
 
 def library_entry(row: Document, job: Job | None, path: str) -> dict:
-    """One document as the data plane lists it: what a caller picks a document by, not
-    the Files page's progress state."""
+    """One document as the data plane lists it: what a caller picks a document by, and
+    `pages_done` for an app's progress bar, not the Files page's whole progress state."""
     kind = FILE_KIND if row.kind == FILE_KIND else (MARKDOWN_KIND if job is None else job.kind)
     return {
         "id": row.id,
@@ -444,6 +444,7 @@ def library_entry(row: Document, job: Job | None, path: str) -> dict:
         "status": None if job is None else job.status,
         "media_type": row.media_type if row.kind == FILE_KIND else None,
         "page_count": None if job is None else job.page_count,
+        "pages_done": None if job is None else job.pages_done,
         "size_bytes": (
             row.size_bytes if row.kind == FILE_KIND else (None if job is None else job.size_bytes)
         ),

@@ -443,6 +443,7 @@ export default {
     uploading: '上傳中',
     waiting: '等待中',
     progress: '{total} 頁中的 {done} 頁',
+    progressShort: '{done}/{total}',
     converting: '轉換中',
     tooLarge: '「{name}」超過 {limit} 的上傳上限。',
     tooLargeFile: '「{name}」超過單檔上限 {limit}，沒有上傳。',
