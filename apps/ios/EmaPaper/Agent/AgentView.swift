@@ -253,28 +253,16 @@ private struct Composer: View {
     let onSent: () -> Void
     @Environment(AppModel.self) private var app
     @State private var showsAIConsent = false
+    @State private var showsModels = false
 
     /// The model the next turn runs on, by the catalog's name for it where it gives one:
-    /// the conversation's, or the reader's pick. With neither the server chooses, and the
-    /// chip says so rather than guess which.
+    /// the conversation's, the reader's pick, or the agent's saved model. With none the
+    /// server chooses, and the chip says so rather than guess which.
     private var modelName: String {
         guard let id = model.modelID else {
             return String(localized: "agent.model.default")
         }
         return model.models.first { $0.id == id }?.name ?? id
-    }
-
-    /// A level's name from the String Catalog; a level the app does not know shows as the
-    /// server wrote it.
-    private func effortName(_ level: String) -> String {
-        switch level {
-        case "low": String(localized: "agent.effort.low")
-        case "medium": String(localized: "agent.effort.medium")
-        case "high": String(localized: "agent.effort.high")
-        case "xhigh": String(localized: "agent.effort.xhigh")
-        case "max": String(localized: "agent.effort.max")
-        default: level
-        }
     }
 
     var body: some View {
@@ -337,28 +325,10 @@ private struct Composer: View {
                     .accessibilityLabel(Text("agent.attach"))
                     .disabled(app.me == nil)
                     if !model.models.isEmpty || model.effort != nil {
-                        Menu {
-                            if !model.models.isEmpty {
-                                Picker("agent.model", selection: Binding(get: { model.modelID ?? "" }, set: { id in Task { await model.pick(model: id) } })) {
-                                    ForEach(model.models) { offered in
-                                        Text(offered.name ?? offered.id).tag(offered.id)
-                                    }
-                                }
-                                // A move is refused while the conversation answers; the
-                                // effort is read at the next turn, so it stays open.
-                                .disabled(model.liveTurnID != nil)
-                            }
-                            if let effort = model.effort {
-                                Picker(selection: Binding(get: { effort }, set: { level in Task { await model.pick(effort: level) } })) {
-                                    ForEach(AgentModel.effortLevels.contains(effort) ? AgentModel.effortLevels : AgentModel.effortLevels + [effort], id: \.self) { level in
-                                        Text(effortName(level)).tag(level)
-                                    }
-                                } label: {
-                                    Label("agent.effort", systemImage: "gauge.with.dots.needle.50percent")
-                                    Text(effortName(effort))
-                                }
-                                .pickerStyle(.menu)
-                            }
+                        // A sheet, as Claude's app has, not a menu: a menu over the keyboard
+                        // loses the taps on its rows that overlap the composer.
+                        Button {
+                            showsModels = true
                         } label: {
                             HStack(spacing: 4) {
                                 Text(modelName)
@@ -368,6 +338,7 @@ private struct Composer: View {
                                 }
                             }
                             .font(.subheadline)
+                            .foregroundStyle(.primary)
                             .lineLimit(1)
                             .padding(.horizontal, 12)
                             .frame(height: 36)
@@ -421,6 +392,107 @@ private struct Composer: View {
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
         .sheet(isPresented: $showsAIConsent) { AIConsentSheet() }
+        .sheet(isPresented: $showsModels) { ModelSheet(model: model) }
+    }
+}
+
+/// The models and the effort, as Claude's app's model sheet has them: the offered models,
+/// the current one ticked, and an *Effort* row that opens the five levels.
+private struct ModelSheet: View {
+    let model: AgentModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !model.models.isEmpty {
+                    Section {
+                        ForEach(model.models) { offered in
+                            Button {
+                                Task { await model.pick(model: offered.id) }
+                                dismiss()
+                            } label: {
+                                HStack {
+                                    Text(offered.name ?? offered.id)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    if offered.id == model.modelID {
+                                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    }
+                                }
+                            }
+                            .tint(.primary)
+                            // A move is refused while the conversation answers; the effort
+                            // is read at the next turn, so it stays open.
+                            .disabled(model.liveTurnID != nil)
+                        }
+                    }
+                }
+                if let effort = model.effort {
+                    Section {
+                        NavigationLink {
+                            EffortList(model: model)
+                        } label: {
+                            LabeledContent {
+                                Text(effortName(effort))
+                            } label: {
+                                Label("agent.effort", systemImage: "gauge.with.dots.needle.50percent")
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("agent.model")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.close", systemImage: "xmark") { dismiss() }
+                }
+            }
+        }
+        // Tall enough that the effort row shows under a catalog of six or seven models.
+        .presentationDetents([.fraction(0.75), .large])
+    }
+}
+
+/// The five levels, the current one ticked; a pick goes back to the models.
+private struct EffortList: View {
+    let model: AgentModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let current = model.effort ?? ""
+        List(AgentModel.effortLevels.contains(current) || current.isEmpty ? AgentModel.effortLevels : AgentModel.effortLevels + [current], id: \.self) { level in
+            Button {
+                Task { await model.pick(effort: level) }
+                dismiss()
+            } label: {
+                HStack {
+                    Text(effortName(level))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if level == current {
+                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                    }
+                }
+            }
+            .tint(.primary)
+        }
+        .navigationTitle("agent.effort")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A level's name from the String Catalog; a level the app does not know shows as the
+/// server wrote it.
+private func effortName(_ level: String) -> String {
+    switch level {
+    case "low": String(localized: "agent.effort.low")
+    case "medium": String(localized: "agent.effort.medium")
+    case "high": String(localized: "agent.effort.high")
+    case "xhigh": String(localized: "agent.effort.xhigh")
+    case "max": String(localized: "agent.effort.max")
+    default: level
     }
 }
 

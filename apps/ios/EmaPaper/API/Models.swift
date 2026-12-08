@@ -213,6 +213,9 @@ struct AgentRegistry: Decodable, Sendable {
 
     struct Settings: Decodable, Sendable {
         let effort: String?
+        /// The chat agent's saved model, which a conversation made with none runs on; null
+        /// for the first of `GET /api/agents/chat/models`.
+        let model: String?
     }
 
     let agents: [Agent]

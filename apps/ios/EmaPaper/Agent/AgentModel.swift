@@ -45,6 +45,10 @@ final class AgentModel {
     private var savedEffort: String?
     /// Counts the picks: a read or a save answered after a later pick is dropped.
     private var effortPicks = 0
+    /// The model a conversation made with none runs on: the chat agent's saved model (the
+    /// web's pick), or with none saved the catalog's first (docs/api.md, the agent settings).
+    /// Nil until the agents are read, and when the saved one is no longer offered.
+    private(set) var agentModel: String?
     /// The model picked for a conversation not made yet.
     private(set) var pickedModel: String?
     /// A conversation made for a first message the server then refused: the retry goes to it.
@@ -165,7 +169,7 @@ final class AgentModel {
     }
 
     var modelID: String? {
-        detail?.conversation.model ?? pickedModel
+        detail?.conversation.model ?? pickedModel ?? agentModel
     }
 
     var canSend: Bool {
@@ -189,6 +193,7 @@ final class AgentModel {
             effortUserID = account
             effort = account.flatMap { caches.read(Self.effortCacheName, userID: $0) }.map { String(decoding: $0, as: UTF8.self) }
             savedEffort = effort
+            agentModel = nil
         }
         if detail == nil, !startedNew, let id = target(opening), let kept = cached(ConversationDetail.self, Self.detailCacheName(id)) {
             detail = kept
@@ -215,9 +220,12 @@ final class AgentModel {
             models = offered.data
         }
         let picks = effortPicks
-        if let registry = try? await read(AgentRegistry.self, "/api/agents", keepingAs: nil),
-           let saved = registry.agents.first(where: { $0.name == "chat" })?.settings.effort,
-           picks == effortPicks, account == effortUserID {
+        let chat = (try? await read(AgentRegistry.self, "/api/agents", keepingAs: nil))?.agents.first { $0.name == "chat" }
+        if let chat, account == effortUserID {
+            let saved = chat.settings.model ?? models.first?.id
+            agentModel = models.contains { $0.id == saved } ? saved : nil
+        }
+        if let saved = chat?.settings.effort, picks == effortPicks, account == effortUserID {
             effort = saved
             savedEffort = saved
             if let account {
@@ -341,7 +349,8 @@ final class AgentModel {
     /// made yet.
     func pick(model: String) async {
         guard let id = detail?.conversation.id else {
-            pickedModel = model
+            // The model the agent runs anyway is no pick: the conversation keeps following it.
+            pickedModel = model == agentModel ? nil : model
             return
         }
         do {

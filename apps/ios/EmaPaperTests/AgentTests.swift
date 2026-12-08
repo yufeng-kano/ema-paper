@@ -451,7 +451,8 @@ private func json(_ text: String) -> JSONValue {
             switch (request.httpMethod, request.url!.path()) {
             case ("GET", "/api/library/conversations"): return .json(Self.list([]))
             case ("GET", "/api/agents"):
-                return .json(#"{"agents": [{"name": "parse", "settings": {"effort": "low"}}, {"name": "chat", "settings": {"effort": "high", "model": null}}]}"#)
+                return .json(#"{"agents": [{"name": "parse", "settings": {"effort": "low"}}, {"name": "chat", "settings": {"effort": "high", "model": "m-9"}}]}"#)
+            case ("GET", "/api/agents/chat/models"): return .json(#"{"data": [{"id": "m-1", "name": "One"}, {"id": "m-9", "name": "Nine"}]}"#)
             case ("PUT", "/api/agents/chat/settings"):
                 let count = saves.withLock { $0.append(body); return $0.count }
                 if count > 1 {
@@ -463,6 +464,11 @@ private func json(_ text: String) -> JSONValue {
         }
         await model.load()
         #expect(model.effort == "high")
+        // With no conversation open the chip names the agent's saved model.
+        #expect(model.modelID == "m-9")
+        // Picking it again is no pick: the first send does not pin the conversation to it.
+        await model.pick(model: "m-9")
+        #expect(model.pickedModel == nil)
 
         await model.pick(effort: "max")
         #expect(model.effort == "max")
@@ -478,5 +484,6 @@ private func json(_ text: String) -> JSONValue {
         let other = Self.cachedModel(caches: caches, userID: 8) { _, _ in .json("{}", status: 503) }
         await other.load()
         #expect(other.effort == nil)
+        #expect(other.modelID == nil)
     }
 }
