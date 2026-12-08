@@ -803,10 +803,11 @@ A file manager over everything the reader keeps — parse results, markdown docu
     - for any other file the name of its type, from its `media_type` and extension — *MPEG-4 video*, *Excel spreadsheet*, *PowerPoint presentation*, *ZIP archive*, else *<EXT> file*.
   - **A PDF or an image is one item whether it has been converted or not**: the row reads the same, its glyph is the same, and the column never says *converted*. What differs is which views its viewer offers (§ Result viewer, *Original and Markdown*).
   - The glyph before the name says the type at a glance: a folder's, a document's, and for a file a plain file, an image, a video, an audio file, a spreadsheet, a slide deck or an archive — a PDF or a Word file kept as a file takes the document's.
-  - A row's state is no column of its own. A document that is simply ready shows nothing beside its name; a row that is not shows one small glyph right after the name, inside the name cell:
-    - a muted `UiSpinner` while something is in flight: a parse or a re-convert `queued` or `running`, a format check under way (`checking`), or an upload still sending or waiting its turn;
+  - A row's state is no column of its own. A document that is simply ready shows nothing beside its name; a row that is not shows its state right after the name, inside the name cell:
+    - a progress bar and its count, *3/21*, while a parse or a re-convert is `running` with its pages counted: `pages_done / page_count`, a short accent bar that fills as pages finish, so how far a long document has got is seen without hovering. Below 440px of list the count goes and the bar stays, so the name keeps its room;
+    - a muted `UiSpinner` while something is in flight with no count to show: a parse or a re-convert `queued` or not yet counted, a format check under way (`checking`), or an upload still sending or waiting its turn;
     - the `circle-alert` glyph in the danger tone when the parse or the re-convert failed, the name keeping its failed styling.
-  - Each glyph says what it means in words, as its tooltip and its accessible name (`role="img"` with `aria-label`): *Queued*, *Converting · 3 of 21 pages*, *Checking format*, *Re-converting · 3 of 21 pages*, *N pages failed* or *Failed*, *Re-convert failed*, *Uploading*, *Waiting*.
+  - Each bar and glyph says what it means in words, as its tooltip and its accessible name (`aria-label`, on `role="progressbar"` with its values for a bar and `role="img"` for a glyph): *Queued*, *Converting · 3 of 21 pages*, *Checking format*, *Re-converting · 3 of 21 pages*, *N pages failed* or *Failed*, *Re-convert failed*, *Uploading*, *Waiting*.
   - The reason: a library is mostly finished files, so a column saying *Succeeded* on every row would say nothing; what the reader scans for is the exception.
 - **A narrow list drops columns; it never scrolls sideways.**
   - *Name* takes whatever the other columns leave and is cut with an ellipsis, its full text the row's tooltip.
@@ -939,7 +940,7 @@ A file manager over everything the reader keeps — parse results, markdown docu
   - A failed re-convert is the row's alert glyph, *Re-convert failed*. Its menu carries **Retry failed pages…** (**Retry…** when no page is missing) — the retry dialog on the re-convert's pages, error and model — **Dismiss re-convert**, and *Re-convert…* again, which replaces it. Opening the document still opens the version it has.
 - **Reading it is the point — once there is all of it.** Opening a document opens the result viewer below.
   - A parse opens only once every page has succeeded, as a reader never opens a document with a page missing ([parsing.md](./parsing.md) § Vision-only conversion).
-  - A queued or running row is not opened: its spinner's words, *Queued* or *Converting · 3 of 21 pages*, are what there is to see. A running parse past its last page that is being checked says *Checking format* (`checking`, [parsing.md](./parsing.md) § Format check).
+  - A queued or running row is not opened: its state, *Queued* or the bar of *Converting · 3 of 21 pages*, is what there is to see. A running parse past its last page that is being checked says *Checking format* (`checking`, [parsing.md](./parsing.md) § Format check).
   - Its menu's *Open* is disabled, and a double click, ⌘↓ or a link to it only says, in the status note, that it opens once every page is done (once its format is checked, while it is *Checking format*).
   - A failed one opens on its original (above).
   - A *single* upload that finishes while its folder is still open opens itself, because "upload it and read it" is the whole flow; a batch does not — five dialogs racing each other is not a feature.

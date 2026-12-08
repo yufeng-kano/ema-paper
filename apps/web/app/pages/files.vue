@@ -392,33 +392,43 @@ const trashColumns = computed<TableColumn<TrashRow>[]>(() => [
   { key: 'trashed', header: t('files.columnTrashed'), numeric: true, width: '168px' },
 ])
 
+/** A row's state after its name: `progress` while a counted parse runs, drawn as a bar. */
+interface DocumentState {
+  failed: boolean
+  label: string
+  progress?: { done: number; total: number }
+}
+
 /**
- * What a document that is not simply ready says after its name: a spinner while its parse is
- * in flight, the alert glyph when it failed, each with the words its tooltip and accessible
- * name carry; a ready document, and a markdown document, say nothing (docs/web.md § Files).
+ * What a document that is not simply ready says after its name: a progress bar while its parse
+ * runs with its pages counted, a spinner while it is otherwise in flight, the alert glyph when
+ * it failed, each with the words its tooltip and accessible name carry; a ready document, and
+ * a markdown document, say nothing (docs/web.md § Files).
  * A re-convert is what a parsed row says while it is on its way or failed: the version the
  * document has opens all the same.
  */
-function documentState(document: LibraryDocument): { failed: boolean; label: string } | null {
+function documentState(document: LibraryDocument): DocumentState | null {
   const { reconvert } = document
   if (reconvert) {
     if (reconvert.status === 'failed') {
       return { failed: true, label: t('files.reconvertFailed') }
     }
-    return {
-      failed: false,
-      label: reconvert.checking ? t('files.checking') : withProgress(t('files.reconverting'), reconvert),
+    // Only a running re-convert has progress to draw: a queued one waits under the spinner.
+    if (reconvert.checking) {
+      return { failed: false, label: t('files.checking') }
     }
+    return reconvert.status === 'running'
+      ? withProgress(t('files.reconverting'), reconvert)
+      : { failed: false, label: t('files.reconverting') }
   }
   switch (document.status) {
     case 'queued':
       return { failed: false, label: t('status.queued') }
     case 'running':
       // A running parse past its last page is being checked before it opens.
-      return {
-        failed: false,
-        label: document.checking ? t('files.checking') : withProgress(t('files.converting'), document),
-      }
+      return document.checking
+        ? { failed: false, label: t('files.checking') }
+        : withProgress(t('files.converting'), document)
     case 'failed':
       // A failed parse says what a retry would send: its pages without a result.
       return {
@@ -435,7 +445,7 @@ function documentState(document: LibraryDocument): { failed: boolean; label: str
 /** Each listed file's state by row key, worked out once per change of the list rather than
  *  in each of its cell's bindings on every render; a file that says nothing has no entry. */
 const rowStates = computed(() => {
-  const states = new Map<string, { failed: boolean; label: string }>()
+  const states = new Map<string, DocumentState>()
   for (const row of rows.value) {
     if (row.kind === 'file') {
       const state = documentState(row.document)
@@ -447,11 +457,20 @@ const rowStates = computed(() => {
   return states
 })
 
-/** *Converting · 3 of 21 pages* — the pages once the parse has counted them. */
-function withProgress(state: string, job: Pick<LibraryDocument, 'page_count' | 'pages_done'>): string {
-  return job.page_count
-    ? `${state} · ${t('files.progress', { done: job.pages_done ?? 0, total: job.page_count })}`
-    : state
+/** *Converting · 3 of 21 pages* and its bar — the pages once the parse has counted them. */
+function withProgress(
+  state: string,
+  job: Pick<LibraryDocument, 'page_count' | 'pages_done'>,
+): DocumentState {
+  if (!job.page_count) {
+    return { failed: false, label: state }
+  }
+  const done = Math.min(job.pages_done ?? 0, job.page_count)
+  return {
+    failed: false,
+    label: `${state} · ${t('files.progress', { done, total: job.page_count })}`,
+    progress: { done, total: job.page_count },
+  }
 }
 
 /** Where Put Back returns an item, as the column says it: the folder's name, or Home. */
@@ -3024,7 +3043,29 @@ useBuildHold(
                   <!-- Only a document that is not simply ready says anything: what is in
                        flight, or what failed. -->
                   <span
-                    v-if="rowStates.has(row.key)"
+                    v-if="rowStates.get(row.key)?.progress"
+                    class="entry-progress"
+                    role="progressbar"
+                    aria-valuemin="0"
+                    :aria-valuemax="rowStates.get(row.key)!.progress!.total"
+                    :aria-valuenow="rowStates.get(row.key)!.progress!.done"
+                    :title="rowStates.get(row.key)!.label"
+                    :aria-label="rowStates.get(row.key)!.label"
+                  >
+                    <span class="track">
+                      <span
+                        class="fill"
+                        :style="{
+                          width: `${(rowStates.get(row.key)!.progress!.done / rowStates.get(row.key)!.progress!.total) * 100}%`,
+                        }"
+                      />
+                    </span>
+                    <span class="count" aria-hidden="true">{{
+                      t('files.progressShort', rowStates.get(row.key)!.progress!)
+                    }}</span>
+                  </span>
+                  <span
+                    v-else-if="rowStates.has(row.key)"
                     class="entry-state"
                     :class="{ failed: rowStates.get(row.key)!.failed }"
                     role="img"
@@ -3435,6 +3476,35 @@ useBuildHold(
   color: var(--danger);
 }
 
+/* A counted parse's progress in place of the spinner: a short accent bar and its count, kept
+   to the name cell so the narrow list's column rules still hold. */
+.entry-progress {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-progress .track {
+  width: 56px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.entry-progress .fill {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width var(--duration-slow) var(--ease);
+}
+
 .muted {
   color: var(--muted);
 }
@@ -3561,6 +3631,13 @@ useBuildHold(
 
 @container files-list (max-width: 590px) {
   .trash-table :deep(.column-origin) {
+    display: none;
+  }
+}
+
+/* A bar's count goes before the name gets short: the bar and its tooltip still say it. */
+@container files-list (max-width: 440px) {
+  .entry-progress .count {
     display: none;
   }
 }

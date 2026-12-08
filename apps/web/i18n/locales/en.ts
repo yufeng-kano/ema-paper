@@ -455,6 +455,7 @@ export default {
     uploading: 'Uploading',
     waiting: 'Waiting',
     progress: '{done} of {total} pages',
+    progressShort: '{done}/{total}',
     converting: 'Converting',
     tooLarge: '“{name}” is bigger than the {limit} upload limit.',
     tooLargeFile: '“{name}” is over the {limit} limit and was not uploaded.',
