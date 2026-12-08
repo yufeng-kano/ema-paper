@@ -106,9 +106,11 @@ async def test_the_chat_models_are_the_offered_ones_the_catalog_still_lists(sign
 
     assert models.status_code == 200, models.text
     assert models.json()["data"] == [
-        {"id": "claude-code/claude-opus-5-5", "name": None},
-        {"id": "vendor/chat-model", "name": "Chat"},
+        {"id": "claude-code/claude-opus-5-5", "name": None, "efforts": None},
+        {"id": "vendor/chat-model", "name": "Chat", "efforts": None},
     ]
+    # Every model for a Free reader while `FREE_CHAT_MODELS` names none, the first the default.
+    assert models.json()["default"] == "claude-code/claude-opus-5-5"
     assert route.calls[-1].request.headers["authorization"] == f"Bearer {KANO_API_KEY}"
     assert KANO_API_KEY not in models.text
     assert KANO_API_KEY not in (await signed_in.get("/api/agents")).text

@@ -9,6 +9,7 @@ import {
   deleteAccount,
   deleteAdminGroup,
   disableAdminCode,
+  effortFor,
   getLibrary,
   getMe,
   isDevLoginAvailable,
@@ -432,5 +433,14 @@ describe('the operator console', () => {
     for (const [, init] of fetchMock.mock.calls) {
       expect((init?.headers as Record<string, string>)['X-Requested-With']).toBe('fetch')
     }
+  })
+})
+
+describe('effortFor', () => {
+  it('keeps the agent effort a model takes and falls back to its first level otherwise', () => {
+    expect(effortFor(undefined, 'low')).toBe('low')
+    expect(effortFor({ id: 'm', name: null, efforts: null }, 'low')).toBe('low')
+    expect(effortFor({ id: 'm', name: null, efforts: ['high', 'max'] }, 'max')).toBe('max')
+    expect(effortFor({ id: 'm', name: null, efforts: ['high', 'max'] }, 'medium')).toBe('high')
   })
 })

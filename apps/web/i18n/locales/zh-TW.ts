@@ -117,6 +117,7 @@ export default {
     checkoutUnavailable: '目前無法結帳。',
     portalUnavailable: 'Kano Pay 沒有這個帳號的訂閱，無法開啟客戶入口。',
     planRequired: '加購點數只限付費方案。',
+    contextFull: '這段對話已達你的方案可用的 context 上限。請用「立即壓縮」或 /compact 壓縮，或開新對話。',
   },
   errorPage: {
     notFoundTitle: '找不到頁面',

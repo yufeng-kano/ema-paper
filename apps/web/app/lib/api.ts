@@ -16,6 +16,7 @@ export type ApiErrorType =
   | 'invalid_request'
   | 'nothing_to_rename'
   | 'nothing_to_compact'
+  | 'context_full'
   | 'storage_full'
   | 'auth'
   | 'rate_limit'
@@ -160,6 +161,16 @@ export type SavedAgentSettings = AgentSettings & { bbox: BboxConvention }
 export interface AgentModel {
   id: string
   name: string | null
+  /** The chat agent's only: the effort levels the model takes; null or absent for every
+   *  level (docs/billing.md § Models). */
+  efforts?: AgentEffort[] | null
+}
+
+/** The level a turn on `model` asks for: the agent's `effort` when the model takes it, else
+ *  the model's first (docs/billing.md § Models). */
+export function effortFor(model: AgentModel | undefined, effort: AgentEffort): AgentEffort {
+  const efforts = model?.efforts
+  return !efforts || efforts.includes(effort) ? effort : (efforts[0] ?? effort)
 }
 
 /** The server's own limits, so the file picker, the prompt dialog and the composer enforce
@@ -1057,8 +1068,9 @@ export function putAgentSettings(
   return request('PUT', `/api/agents/${encodeURIComponent(agent)}/settings`, settings)
 }
 
-/** The models the agent may run — what a model picker lists (docs/billing.md § Models). */
-export function listAgentModels(agent: string): Promise<{ data: AgentModel[] }> {
+/** The models the agent may run — what a model picker lists — and for the chat agent the
+ *  caller's default, which their plan decides (docs/billing.md § Models, § Plans). */
+export function listAgentModels(agent: string): Promise<{ data: AgentModel[]; default?: string | null }> {
   return request('GET', `/api/agents/${encodeURIComponent(agent)}/models`)
 }
 

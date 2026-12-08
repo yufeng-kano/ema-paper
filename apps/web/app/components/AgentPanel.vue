@@ -56,6 +56,7 @@ const isChat = computed(() => props.agent.name === CHAT_AGENT)
 /** The chat agent's offered models (docs/billing.md § Models); the parse agent's model is
  *  a fact of the deployment and loads nothing. */
 const models = ref<AgentModel[] | null>(null)
+const defaultModel = ref<string | null>(null)
 const modelsError = ref<string | null>(null)
 const modelPending = ref(false)
 
@@ -63,7 +64,9 @@ const modelPending = ref(false)
     what reloads it. */
 async function loadModels() {
   try {
-    models.value = (await listAgentModels(props.agent.name)).data
+    const answer = await listAgentModels(props.agent.name)
+    models.value = answer.data
+    defaultModel.value = answer.default ?? null
   } catch (error) {
     modelsError.value = await resolve(error)
   }
@@ -73,9 +76,9 @@ if (isChat.value) {
   void loadModels()
 }
 
-/** The chat agent's current model: the reader's pick, or with none the list's first —
-    the default only the live list can name (docs/billing.md § Models). */
-const modelChoice = computed(() => settings.value.model ?? models.value?.[0]?.id ?? '')
+/** The chat agent's current model: the reader's pick, or with none the default the server
+    names for the reader's plan (docs/billing.md § Models, § Plans). */
+const modelChoice = computed(() => settings.value.model ?? defaultModel.value ?? '')
 
 async function applyModel(value: string) {
   modelPending.value = true

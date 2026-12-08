@@ -132,6 +132,11 @@ class Settings(BaseSettings):
     free_credits_per_period: int = 150
     free_storage_bytes: int = 512_000_000
     free_max_jobs: int = 1
+    # The chat models the Free plan runs, comma-separated, the first its default (empty =
+    # every offered), and the context it holds a conversation to, in tokens (0 = none) —
+    # `.env`'s alone (docs/billing.md § Plans).
+    free_chat_models: str = ""
+    free_context_tokens: int = 96_000
     # How long the API, the worker and the CLI keep the settings the database overrides
     # before reading its rows again (docs/admin.md § Settings).
     runtime_settings_cache_seconds: int = 30
@@ -467,6 +472,7 @@ class Settings(BaseSettings):
             "free_credits_per_period",
             "free_storage_bytes",
             "free_max_jobs",
+            "free_context_tokens",
             "trash_retention_days",
             "parse_retention_days",
             "web_search_credits",
@@ -570,6 +576,12 @@ class Settings(BaseSettings):
     def egress_hosts(self) -> tuple[str, ...]:
         """The sites the sandbox may reach (docs/sandbox.md § Network)."""
         return parse_egress_hosts(self.sandbox_egress_hosts)
+
+    @property
+    def free_chat_model_ids(self) -> tuple[str, ...]:
+        """`FREE_CHAT_MODELS` as ids, in the order named."""
+        names = (name.strip() for name in self.free_chat_models.split(","))
+        return tuple(dict.fromkeys(name for name in names if name))
 
     @property
     def free_plan(self) -> Plan:

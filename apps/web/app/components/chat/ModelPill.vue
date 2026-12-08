@@ -14,6 +14,7 @@ import {
   AGENT_EFFORTS,
   CHAT_AGENT,
   DEFAULT_EFFORT,
+  effortFor,
   listAgentModels,
   putAgentSettings,
   updateConversation,
@@ -52,6 +53,7 @@ const button = ref<HTMLButtonElement | null>(null)
 // --- the offered models --------------------------------------------------------------------
 
 const models = ref<AgentModel[] | null>(null)
+const defaultModel = ref<string | null>(null)
 const modelsError = ref<string | null>(null)
 let modelsSeq = 0
 
@@ -60,9 +62,10 @@ async function loadModels() {
   const seq = ++modelsSeq
   modelsError.value = null
   try {
-    const data = (await listAgentModels(CHAT_AGENT)).data
+    const answer = await listAgentModels(CHAT_AGENT)
     if (seq === modelsSeq) {
-      models.value = data
+      models.value = answer.data
+      defaultModel.value = answer.default ?? null
     }
   } catch (error) {
     if (seq === modelsSeq) {
@@ -73,19 +76,26 @@ async function loadModels() {
 
 onMounted(loadModels)
 
-/** The model the pill names: the conversation's, else the agent's, else the first
- *  offered — the default only the live list can name (docs/billing.md § Models). */
-const currentModel = computed(
-  () => props.conversation?.model ?? props.settings?.model ?? models.value?.[0]?.id ?? null,
-)
+/** The model the pill names: the conversation's, else the agent's while the plan's list
+ *  holds it, else the default the server names for the reader's plan — what a first send
+ *  starts on (docs/billing.md § Models, § Plans). */
+const currentModel = computed(() => {
+  const saved = props.settings?.model
+  const listed = saved && (models.value === null || models.value.some((model) => model.id === saved))
+  return props.conversation?.model ?? (listed ? saved : null) ?? defaultModel.value ?? null
+})
+const currentEntry = computed(() => models.value?.find((model) => model.id === currentModel.value))
 const modelName = computed(() => {
   const id = currentModel.value
   if (!id) {
     return t('chat.pill.noModel')
   }
-  return models.value?.find((model) => model.id === id)?.name ?? id
+  return currentEntry.value?.name ?? id
 })
-const currentEffort = computed<AgentEffort>(() => props.settings?.effort ?? DEFAULT_EFFORT)
+/** The level a turn would ask for: the agent's, or the model's first when it takes fewer. */
+const currentEffort = computed<AgentEffort>(() =>
+  effortFor(currentEntry.value, props.settings?.effort ?? DEFAULT_EFFORT),
+)
 
 const pending = ref(false)
 
@@ -110,7 +120,7 @@ const items = computed<MenuItem[]>(() => {
     key: 'effort',
     label: t('agents.effortLabel'),
     separated: true,
-    children: AGENT_EFFORTS.map((effort) => ({
+    children: (currentEntry.value?.efforts ?? AGENT_EFFORTS).map((effort) => ({
       key: `${EFFORT_KEY}${effort}`,
       label: t(`agents.effort.${effort}`),
       checked: effort === currentEffort.value,
@@ -151,7 +161,12 @@ async function onSelect(key: string) {
         emit('moved', await updateConversation(target.id, { model: id }))
       }
     } else if (key.startsWith(EFFORT_KEY)) {
-      emit('saved', await putAgentSettings(CHAT_AGENT, { effort: key.slice(EFFORT_KEY.length) as AgentEffort }))
+      const effort = key.slice(EFFORT_KEY.length) as AgentEffort
+      // The level ticked is the one turns already ask for: picking it again saves nothing,
+      // so a model that takes fewer levels does not rewrite the reader's for the others.
+      if (effort !== currentEffort.value) {
+        emit('saved', await putAgentSettings(CHAT_AGENT, { effort }))
+      }
     }
   } catch (error) {
     emit('error', await resolve(error))

@@ -23,6 +23,7 @@ from ..upstream.client import (
     PaymentRequired,
     RateLimited,
     UpstreamError,
+    effort_for,
     with_retries,
 )
 
@@ -145,7 +146,7 @@ async def run_check(
             "tools": list(check_agent.TOOLS),
             "messages": messages,
             "thinking": {"type": "adaptive"},
-            "output_config": {"effort": effort},
+            "output_config": {"effort": effort_for(settings, model, effort)},
             "cache_control": {"type": "ephemeral"},
         }
         try:

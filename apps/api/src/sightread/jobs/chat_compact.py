@@ -200,6 +200,11 @@ async def _enqueue_idle_compaction(db: AsyncSession, settings: Settings, row: Co
         return False
     if row.model not in settings.model_prices:
         return False
+    # Nor on a model the reader's plan no longer runs (docs/billing.md § Plans, *Chat models*).
+    if not ledger.runs_chat_model(
+        settings, await ledger.plan_of(db, settings, row.user_id), row.model
+    ):
+        return False
     setting = (
         await db.execute(
             select(AgentSetting).where(

@@ -816,6 +816,10 @@ async def put_agent_settings(
         }:
             # The offered list, read live (docs/billing.md § Models).
             raise ApiError(400, "invalid_request", "That model is not one the chat agent offers")
+        if model is not None and not ledger.runs_chat_model(
+            settings, await ledger.plan_of(db, settings, user.id), model
+        ):
+            raise ApiError(400, "invalid_request", "That model is not on your plan")
     if body.effort is not None and body.effort not in EFFORT_LEVELS:
         raise ApiError(400, "invalid_request", "effort must be one of " + ", ".join(EFFORT_LEVELS))
 
@@ -1001,7 +1005,13 @@ async def put_memory_file(
 
 
 @router.get("/agents/{agent_name}/models")
-async def list_agent_models(agent_name: str, user: AppUser, settings: AppSettings):
-    """The models the agent may run — the Agent page's model picker (docs/api.md)."""
+async def list_agent_models(agent_name: str, user: AppUser, db: DbSession, settings: AppSettings):
+    """The models the agent may run — the Agent page's model picker — and, for the chat
+    agent, the one the caller's conversations start on when they picked none (docs/api.md)."""
     agent = _known_agent(agent_name)
-    return {"data": await agent_models(settings, agent.name)}
+    models = await agent_models(settings, agent.name)
+    if agent.name != CHAT.name:
+        return {"data": models}
+    plan = await ledger.plan_of(db, settings, user.id)
+    allowed, default = ledger.plan_chat_models(settings, plan, [entry["id"] for entry in models])
+    return {"data": [entry for entry in models if entry["id"] in allowed], "default": default}

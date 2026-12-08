@@ -118,6 +118,7 @@ export default {
     checkoutUnavailable: 'Checkout is not available right now.',
     portalUnavailable: 'Kano Pay has no subscription for this account, so the customer portal cannot open.',
     planRequired: 'Top-up packs are for paid plans.',
+    contextFull: 'This conversation reached the context your plan allows. Compact it with Compact now or /compact, or start a new conversation.',
   },
   errorPage: {
     notFoundTitle: 'Page not found',

@@ -30,6 +30,7 @@ from ..agents import chat as chat_agent
 from ..agents import skills as skill_defs
 from ..agents import subagents as subagent_defs
 from ..billing import ledger
+from ..billing.plans import Plan
 from ..config import Settings
 from ..db.models import (
     COMPACTION_TURNS,
@@ -65,6 +66,7 @@ from ..upstream.client import (
     PaymentRequired,
     RateLimited,
     UpstreamError,
+    effort_for,
     kano_connection,
 )
 from ..workspace import filing, git, safe_io
@@ -198,6 +200,14 @@ class TurnContext:
     instructions: bool = False
     memory_ids: list[int] = field(default_factory=list)
     tool_calls: int = 0
+    # The context the reader's plan holds the conversation to, read at the turn's start, and
+    # whether a call of the conversation's own reached it: the turn's next call is then its
+    # last (docs/chat.md § Compaction, *The cache clock and the context*).
+    context_cap: int | None = None
+    context_full: bool = False
+    # The reader's plan as the turn started: the chat models a subagent may run on
+    # (docs/billing.md § Plans, *Chat models*).
+    plan: Plan | None = None
     # The mutating tool calls in flight — the agent's own or a subagent's, and the `memory`
     # calls with what reports them — each with the tool it runs: every one is finished
     # before the turn is, whatever ended the turn, and a shell command past its grace is
@@ -449,6 +459,8 @@ async def _load(
         connection=connection,
         model=model,
         effort=effort,
+        context_cap=ledger.context_cap(settings, plan),
+        plan=plan,
         system=system,
         tools=tools,
         binding=hashlib.sha256(
@@ -705,7 +717,7 @@ def build_request(
             "display": "updates",
             "block_binding": {"prefix_mismatch_behavior": "drop_block"},
         },
-        "output_config": {"effort": ctx.effort},
+        "output_config": {"effort": effort_for(ctx.settings, ctx.model, ctx.effort)},
         "fallbacks": "default",
         "cache_control": {"type": "ephemeral", "ttl": chat_agent.CACHE_TTL},
     }
@@ -828,6 +840,8 @@ async def _record_usage(
                     + usage.output_tokens
                 )
                 warm_until = utcnow() + chat_agent.CACHE_TTL_DELTA if usage.cached else None
+                if ctx.context_cap is not None and context_tokens >= ctx.context_cap:
+                    ctx.context_full = True
                 await db.execute(
                     update(Conversation)
                     .where(Conversation.id == ctx.conversation.id)
@@ -2233,8 +2247,12 @@ async def _loop(ctx: TurnContext) -> None:
         # the turn's last, and answers with what the turn has (docs/billing.md § A chat turn).
         # A compaction turn's last call comes once its own allowance of tool calls is used:
         # it answers with the summary (docs/chat.md § Compaction).
-        final = ctx.overdraft_spent() or (
-            compaction and ctx.tool_calls >= ctx.settings.chat_compact_max_tool_calls
+        # A call that reached the plan's context cap makes this one the last too, save in a
+        # compaction, which must finish its summary (docs/chat.md § Compaction).
+        final = (
+            ctx.overdraft_spent()
+            or (compaction and ctx.tool_calls >= ctx.settings.chat_compact_max_tool_calls)
+            or (not compaction and ctx.context_full)
         )
         body = build_request(ctx, messages, since_marker=since_marker, final=final)
         if since_marker >= CACHE_GUARD_EVERY:
