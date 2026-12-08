@@ -63,9 +63,18 @@ private struct OpenDocumentView: View {
         var id: URL { url }
     }
 
+    /// The document's row as the library's poll last read it, else as it was opened.
+    private var row: Library.Document {
+        library.library?.documents.first { $0.id == model.documentID } ?? model.document
+    }
+
     /// The panes this document has: text and notes for a parse that succeeded and a
     /// markdown document, the original where the server keeps one, the bytes for a file.
+    /// None while the parse runs: it opens once every page is done, as on the web.
     private var panes: [DocumentPane] {
+        if row.isParsing {
+            return []
+        }
         var panes: [DocumentPane] = model.document.hasText ? [.document, .notes] : []
         if model.document.kind == "file" || model.document.original ?? (model.document.kind != "markdown") {
             panes.append(.original)
@@ -113,9 +122,25 @@ private struct OpenDocumentView: View {
                 OriginalView(model: model)
             case nil:
                 // A parse that has no text yet, or failed.
-                switch model.document.status {
-                case "failed": ContentUnavailableView("document.failed", systemImage: "exclamationmark.triangle", description: Text("document.failed.hint"))
-                default: ContentUnavailableView("document.converting", systemImage: "hourglass", description: Text("document.converting.hint"))
+                if !row.isParsing, model.document.status == "failed" {
+                    ContentUnavailableView("document.failed", systemImage: "exclamationmark.triangle", description: Text("document.failed.hint"))
+                } else {
+                    ContentUnavailableView {
+                        Label("document.converting", systemImage: "hourglass")
+                    } description: {
+                        Text("document.converting.hint")
+                    } actions: {
+                        if let progress = row.progress {
+                            ProgressView(value: Double(progress.done), total: Double(progress.total)) {
+                                if progress.done < progress.total {
+                                    Text("document.progress \(progress.done) \(progress.total)")
+                                } else {
+                                    Text("files.state.checking")
+                                }
+                            }
+                            .frame(maxWidth: 280)
+                        }
+                    }
                 }
             }
         }

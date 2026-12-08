@@ -232,8 +232,16 @@ struct FolderView: View {
                     .modifier(ItemActions(path: folder.path, name: folder.name, renaming: $renaming, placing: $placing, trash: trash))
                 }
                 ForEach(documents) { document in
-                    NavigationLink(value: FilesRoute.document(document.id)) {
-                        DocumentRow(document: document)
+                    // A parse opens once every page is done: until then its row and its
+                    // progress are what there is to see, as on the web (docs/ios.md § Screens).
+                    Group {
+                        if document.isParsing {
+                            DocumentRow(document: document)
+                        } else {
+                            NavigationLink(value: FilesRoute.document(document.id)) {
+                                DocumentRow(document: document)
+                            }
+                        }
                     }
                     .modifier(ItemActions(path: document.path, name: document.name, renaming: $renaming, placing: $placing, trash: trash))
                 }
@@ -418,13 +426,26 @@ private struct DocumentRow: View {
                     }
                     switch document.status {
                     case "queued": Text("files.state.queued")
-                    case "running": Text("files.state.running")
+                    case "running":
+                        if let progress = document.progress {
+                            if progress.done < progress.total {
+                                Text("files.state.progress \(progress.done) \(progress.total)")
+                            } else {
+                                Text("files.state.checking")
+                            }
+                        } else {
+                            Text("files.state.running")
+                        }
                     case "failed": Text("files.state.failed").foregroundStyle(.red)
                     default: EmptyView()
                     }
                 }
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                if let progress = document.progress {
+                    ProgressView(value: Double(progress.done), total: Double(progress.total))
+                        .padding(.top, 4)
+                }
             }
         } icon: {
             if document.isParsing {

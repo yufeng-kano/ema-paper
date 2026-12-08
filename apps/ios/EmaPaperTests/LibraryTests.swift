@@ -43,6 +43,23 @@ import Testing
         #expect(!file.hasText && !file.isParsing)
     }
 
+    /// A running parse's progress, once it has counted its pages; every page done is its
+    /// format check. A row cached before `pages_done` was listed still decodes.
+    @Test func aRunningParseReportsItsProgress() throws {
+        func row(_ fields: String) throws -> Library.Document {
+            try APIClient.decoder.decode(Library.Document.self, from: Data(#"{"id": 1, "folder_id": null, "name": "a.pdf", "path": "a.pdf", "kind": "pdf", \#(fields)}"#.utf8))
+        }
+        let running = try row(#""status": "running", "page_count": 21, "pages_done": 8"#)
+        #expect(running.progress?.done == 8 && running.progress?.total == 21)
+        let checking = try row(#""status": "running", "page_count": 21, "pages_done": 21"#)
+        #expect(checking.progress?.done == 21)
+        #expect(try row(#""status": "running", "page_count": null, "pages_done": 0"#).progress == nil)
+        #expect(try row(#""status": "queued", "page_count": 21, "pages_done": 0"#).progress == nil)
+        #expect(try row(#""status": "succeeded", "page_count": 21, "pages_done": 21"#).progress == nil)
+        let cached = try row(#""status": "running", "page_count": 21"#)
+        #expect(cached.pagesDone == nil && cached.progress?.done == 0)
+    }
+
     @Test func theCachedCopyReadsBackTheSame() throws {
         let library = try APIClient.decoder.decode(Library.self, from: Self.payload)
         let cached = try JSONDecoder().decode(Library.self, from: JSONEncoder().encode(library))

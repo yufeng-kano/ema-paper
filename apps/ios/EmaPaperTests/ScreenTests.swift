@@ -26,7 +26,9 @@ import UIKit
            {"id": 35, "folder_id": null, "name": "Whiteboard.png", "path": "Whiteboard.png", "kind": "image", "status": "failed",
             "media_type": null, "page_count": 1, "size_bytes": 1024, "created_at": "2026-12-06T08:00:00Z", "finished_at": null},
            {"id": 36, "folder_id": null, "name": "Reading list.md", "path": "Reading list.md", "kind": "markdown", "status": null,
-            "media_type": null, "page_count": null, "size_bytes": null, "created_at": "2026-12-06T08:00:00Z", "finished_at": null}]}
+            "media_type": null, "page_count": null, "size_bytes": null, "created_at": "2026-12-06T08:00:00Z", "finished_at": null},
+           {"id": 37, "folder_id": null, "name": "Survey.pdf", "path": "Survey.pdf", "kind": "pdf", "status": "running",
+            "media_type": null, "page_count": 21, "pages_done": 8, "size_bytes": 2048, "created_at": "2026-12-08T08:00:00Z", "finished_at": null}]}
         """
 
     private static let document = #"{"id": 34, "folder_id": null, "name": "iBOT.pdf", "path": "iBOT.pdf", "kind": "pdf", "status": "succeeded", "media_type": null, "page_count": 21, "size_bytes": 4194304, "original": true}"#
@@ -61,6 +63,8 @@ import UIKit
             case "/v1/library": return .json(library)
             case "/v1/library/trash": return .json(#"{"trash": [{"id": 9, "kind": "folder", "name": "old", "path": "Deep learning/old", "trashed_at": "2026-12-05T08:00:00Z"}]}"#)
             case "/v1/library/documents/34": return .json(document)
+            case "/v1/library/documents/37":
+                return .json(#"{"id": 37, "folder_id": null, "name": "Survey.pdf", "path": "Survey.pdf", "kind": "pdf", "status": "running", "media_type": null, "page_count": 21, "pages_done": 8, "size_bytes": 2048, "original": true}"#)
             case "/v1/library/documents/34/doc.md":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(markdown.utf8))
             case "/v1/library/documents/34/notes.md":
@@ -115,6 +119,7 @@ import UIKit
         try await Self.show("files-iphone", FilesView(library: library), app: app) { library.library != nil }
         #expect(library.error == nil)
         #expect(library.folders(in: nil).map(\.name) == ["Deep learning"])
+        #expect(library.documents(in: nil).first { $0.id == 37 }?.progress ?? (0, 0) == (8, 21))
         try await Self.show("files-ipad", FilesView(library: library), app: app, size: CGSize(width: 1024, height: 768)) { library.library != nil }
     }
 
@@ -136,6 +141,16 @@ import UIKit
         await library.load()
         try await Self.show("document", NavigationStack { DocumentView(library: library, documentID: 34) }, app: app) { true }
         try await Self.show("document-ipad", NavigationStack { DocumentView(library: library, documentID: 34) }, app: app, size: CGSize(width: 1024, height: 768)) { true }
+        #expect(library.error == nil)
+    }
+
+    /// A parse still running: no pane, so its original is never asked for, and its progress.
+    @Test @MainActor func convertingDocument() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        try await Self.show("document-converting", NavigationStack { DocumentView(library: library, documentID: 37) }, app: app) { true }
         #expect(library.error == nil)
     }
 

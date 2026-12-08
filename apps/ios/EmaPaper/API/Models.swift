@@ -76,6 +76,8 @@ struct Library: Codable, Sendable, Equatable {
         let status: String?
         let mediaType: String?
         let pageCount: Int?
+        /// How many of the parse's pages are done; nil for the other kinds.
+        let pagesDone: Int?
         let sizeBytes: Int?
         let createdAt: Date?
         /// On `GET /v1/library/documents/{id}` only: whether `…/original` answers.
@@ -86,11 +88,18 @@ struct Library: Codable, Sendable, Equatable {
             case folderID = "folder_id"
             case mediaType = "media_type"
             case pageCount = "page_count"
+            case pagesDone = "pages_done"
             case sizeBytes = "size_bytes"
             case createdAt = "created_at"
         }
 
         var isParsing: Bool { status == "queued" || status == "running" }
+        /// A running parse's pages done and its total, once it has counted them. Every page
+        /// done while still running is its format check (docs/parsing.md § Format check).
+        var progress: (done: Int, total: Int)? {
+            guard status == "running", let pageCount, pageCount > 0 else { return nil }
+            return (min(pagesDone ?? 0, pageCount), pageCount)
+        }
         /// Whether `doc.md` answers: a parse that succeeded, or a markdown document.
         var hasText: Bool { kind == "markdown" || status == "succeeded" }
     }
