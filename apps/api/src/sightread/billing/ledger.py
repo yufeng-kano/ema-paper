@@ -312,6 +312,14 @@ def context_cap(settings: Settings, plan: Plan) -> int | None:
     return None
 
 
+def context_window(settings: Settings, model: str | None, cap: int | None) -> int:
+    """A conversation's window in tokens: its model's `context`, else
+    `CHAT_CONTEXT_WINDOW_TOKENS`, never past the plan's cap (docs/chat.md § Compaction)."""
+    price = settings.model_prices.get(model) if model else None
+    window = (price.context if price is not None else None) or settings.chat_context_window_tokens
+    return min(window, cap) if cap is not None else window
+
+
 def storage_limit(settings: Settings, plan: Plan) -> int:
     """The plan's storage, never past the deployment's ceiling."""
     return min(plan.storage_bytes, settings.workspace_quota_bytes)

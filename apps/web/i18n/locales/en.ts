@@ -357,7 +357,7 @@ export default {
     },
     idleCompact: {
       label: 'Compact idle conversations',
-      note: 'A long conversation is summarized before its cache expires, so the next message does not re-read the whole history.',
+      note: 'A long conversation is summarized before its cache expires or as it nears its context window, so the next message does not re-read the whole history.',
     },
     fallback: {
       label: 'Failed pages',

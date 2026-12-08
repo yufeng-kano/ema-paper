@@ -37,6 +37,7 @@ from ..db.models import (
     EFFORT_DEFAULT,
     FILE_KIND,
     IDLE_COMPACT_TURN,
+    MESSAGE_TURN,
     AgentSetting,
     ChatToolCall,
     ChatTurn,
@@ -104,7 +105,9 @@ from ..workspace.locks import (
 )
 from ..workspace.memory_file import memory_file_text
 from ..workspace.reconcile import meta_document_id, reconcile_locked, reconcile_user
+from ..workspace.trash import lock_user
 from . import (
+    chat_compact,
     chat_events,
     chat_library,
     chat_memory,
@@ -2394,16 +2397,31 @@ async def _finish(
     status: str,
     error: str | None = None,
     compacted: Compacted | None = None,
+    settings: Settings | None = None,
 ) -> None:
     """The terminal state and its event in one commit, so a stream that sees the turn
     stop always finds the event that says how. A turn the user cancelled stays
     cancelled whatever the loop concluded. A compaction's boundary (`compacted`) is set
     in the same commit, and only by a turn that ends succeeded: one that ends any other
-    way set nothing, whatever it stored (docs/chat.md § Compaction)."""
+    way set nothing, whatever it stored (docs/chat.md § Compaction). With `settings`, a
+    message turn that succeeded and left the conversation near its window queues the
+    worker's compaction in the same commit (docs/chat.md § Compaction, *Compaction at the
+    window*)."""
     async with sessionmaker() as db:
         turn = await db.get(ChatTurn, turn_id)
         if turn is None:
             return
+        # Read before any lock: most turns end far from the window and take no user lock.
+        at_window = (
+            settings is not None
+            and status == "succeeded"
+            and turn.kind == MESSAGE_TURN
+            and await chat_compact.near_window(db, settings, turn.conversation_id)
+        )
+        if at_window:
+            # The user's row before the conversation's, the send's order: the compaction
+            # takes the send's checks under its locks.
+            await lock_user(db, turn.user_id)
         # The conversation's lock first, then the turn — the order the cancel route takes
         # — so the two cannot deadlock, and a cancel committed a moment ago is seen.
         await db.execute(
@@ -2447,6 +2465,13 @@ async def _finish(
         )
         if status == "succeeded":
             await chat_events.append(db, turn.conversation_id, turn.id, chat_events.TURN_DONE, {})
+            if at_window and turn.status == "succeeded" and settings is not None:
+                await db.flush()
+                try:
+                    async with db.begin_nested():
+                        await chat_compact.compact_at_window(db, settings, turn)
+                except Exception:  # the turn's end stands whatever this does
+                    logger.exception("compaction at the window after turn %s failed", turn.id)
         else:
             await chat_events.append(
                 db,
@@ -2566,7 +2591,9 @@ async def run_turn(
         await _settle_writers(ctx)
         await _finish(sessionmaker, turn_id, status="failed", error=error)
     else:
-        await _finish(sessionmaker, turn_id, status="succeeded", compacted=ctx.compacted)
+        await _finish(
+            sessionmaker, turn_id, status="succeeded", compacted=ctx.compacted, settings=settings
+        )
     finally:
         # The shell may have moved things: bring the library in line (docs/workspace.md).
         try:

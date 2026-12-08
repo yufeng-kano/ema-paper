@@ -333,6 +333,9 @@ class Settings(BaseSettings):
     chat_idle_compact_lead_seconds: int = 360
     chat_idle_compact_sweep_seconds: float = 60.0
     chat_compact_max_tool_calls: int = 8
+    # The share of a conversation's window at which a turn's end queues a compaction
+    # (docs/chat.md § Compaction, *Compaction at the window*).
+    chat_auto_compact_ratio: float = 0.9
     # The summary model's one call: the most it may write — room for a model that reasons
     # before it answers — how long it may take, and how much of each message of the two
     # exchanges a title is written from (docs/chat.md § Conversations, turns, events).
@@ -466,6 +469,8 @@ class Settings(BaseSettings):
         self.openalex_works_url = self.openalex_works_url.strip()
         if self.credit_usd <= 0:
             raise ValueError("CREDIT_USD must be positive")
+        if not 0 < self.chat_auto_compact_ratio <= 1:
+            raise ValueError("CHAT_AUTO_COMPACT_RATIO must be above 0 and at most 1")
         for name in (
             "parse_credits_per_page",
             "chat_min_credits",

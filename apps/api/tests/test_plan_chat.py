@@ -11,7 +11,13 @@ import respx
 from sqlalchemy import update
 
 from sightread.billing.credits import parse_model_prices
-from sightread.db.models import AgentSetting, Conversation, Message
+from sightread.db.models import (
+    IDLE_COMPACT_TURN,
+    MESSAGE_TURN,
+    AgentSetting,
+    Conversation,
+    Message,
+)
 from sightread.jobs import chat_compact
 from tests.chat_helpers import (
     DONE,
@@ -26,6 +32,7 @@ from tests.chat_helpers import (
     send,
     set_clock,
     stub_messages,
+    turns_of,
 )
 from tests.conftest import CSRF_HEADERS, PAY_SETTINGS, TEST_MODEL_PRICES, grant_plan, sign_in
 
@@ -142,10 +149,10 @@ async def test_a_model_is_asked_only_for_a_level_it_takes(make_client) -> None:
 
 
 @respx.mock
-async def test_free_holds_a_conversation_to_its_context_cap(make_client) -> None:
-    """A call that reached the cap makes the next the turn's last, with no tool; the ring
-    measures against the cap; a send past it is refused while `/compact` is taken, and a
-    paid plan has no cap (docs/billing.md § Plans, *Chat context*)."""
+async def test_a_turn_at_the_cap_answers_and_the_worker_compacts(make_client) -> None:
+    """A call that reached the cap makes the next the turn's last, with no tool, and the
+    turn's end queues the worker's compaction in its own commit; the ring measures against
+    the cap, and a paid plan has none (docs/chat.md § Compaction)."""
     # Every stubbed call reports 100 input and 5 output tokens: 105 of context.
     client = await chatting_client(make_client(**PAY_SETTINGS, free_context_tokens=100))
     requests, _ = stub_messages(
@@ -153,6 +160,7 @@ async def test_free_holds_a_conversation_to_its_context_cap(make_client) -> None
             one_call("v1", "str_replace_based_edit_tool", {"command": "view", "path": "/x"}),
             DONE,
             SUMMARY,
+            DONE,
         ]
     )
     conversation_id = await new_conversation(client)
@@ -163,19 +171,83 @@ async def test_free_holds_a_conversation_to_its_context_cap(make_client) -> None
     payload = (await detail(client, conversation_id))["conversation"]
     assert payload["context_tokens"] == 105
     assert payload["context_window"] == 100
-
-    refused = await send(client, conversation_id, text="two")
-    assert refused.status_code == 409
-    assert refused.json()["error"]["type"] == "context_full"
-    compacted = await send(client, conversation_id, text="", command="compact")
-    assert compacted.status_code == 202, compacted.text
+    turns = await turns_of(client, conversation_id)
+    assert [(turn.kind, turn.status) for turn in turns] == [
+        (MESSAGE_TURN, "succeeded"),
+        (IDLE_COMPACT_TURN, "queued"),
+    ]
     await run_queued_turn(client)
     assert "tool_choice" not in requests[2]
+    assert (await conversation_row(client, conversation_id)).context_tokens is None
+    # The turn right after a compaction is back at the window: another would not help.
+    await send(client, conversation_id, text="two")
+    await run_queued_turn(client)
+    turns = await turns_of(client, conversation_id)
+    assert [turn.kind for turn in turns][-1] == MESSAGE_TURN
 
     await grant_plan(client.app.state.sessionmaker, client.user_id)
     other = await new_conversation(client)
     payload = (await detail(client, other))["conversation"]
     assert payload["context_window"] == client.app.state.settings.chat_context_window_tokens
+
+
+@respx.mock
+async def test_a_turn_under_the_window_queues_no_compaction(make_client) -> None:
+    client = await chatting_client(make_client(free_context_tokens=1000))
+    stub_messages([DONE])
+    conversation_id = await new_conversation(client)
+    await send(client, conversation_id, text="one")
+    await run_queued_turn(client)
+    assert [turn.kind for turn in await turns_of(client, conversation_id)] == [MESSAGE_TURN]
+
+
+@pytest.mark.parametrize(
+    ("settings", "idle_compact", "compacts"),
+    [
+        # Every stubbed call reports 105 of context; the test settings set no plan cap.
+        ({"chat_context_window_tokens": 100}, True, False),
+        ({"model_prices_json": prices_with(FIRST, context=100)}, True, True),
+        ({"model_prices_json": prices_with(FIRST, context=100)}, False, False),
+    ],
+    ids=["fallback-window", "model-window", "switch-off"],
+)
+@respx.mock
+async def test_the_window_compacts_where_it_is_known_and_the_switch_is_on(
+    make_client, settings, idle_compact, compacts
+) -> None:
+    """The 200K fallback draws the ring alone, and the idle switch off stops this one too."""
+    client = await chatting_client(make_client(**settings))
+    switched = await client.put(
+        "/api/agents/chat/settings", json={"idle_compact": idle_compact}, headers=CSRF_HEADERS
+    )
+    assert switched.status_code == 200, switched.text
+    stub_messages([DONE])
+    conversation_id = await new_conversation(client)
+    await send(client, conversation_id, text="one")
+    await run_queued_turn(client)
+    kinds = [turn.kind for turn in await turns_of(client, conversation_id)]
+    assert kinds == [MESSAGE_TURN, IDLE_COMPACT_TURN] if compacts else [MESSAGE_TURN]
+
+
+@respx.mock
+async def test_a_send_past_the_cap_is_refused_while_compact_is_taken(make_client) -> None:
+    client = await chatting_client(make_client(free_context_tokens=1000))
+    stub_messages([DONE, SUMMARY])
+    conversation_id = await new_conversation(client)
+    await send(client, conversation_id, text="one")
+    await run_queued_turn(client)
+    async with client.app.state.sessionmaker() as db:
+        await db.execute(
+            update(Conversation)
+            .where(Conversation.id == conversation_id)
+            .values(context_tokens=2000)
+        )
+        await db.commit()
+    refused = await send(client, conversation_id, text="two")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["type"] == "context_full"
+    compacted = await send(client, conversation_id, text="", command="compact")
+    assert compacted.status_code == 202, compacted.text
 
 
 @respx.mock

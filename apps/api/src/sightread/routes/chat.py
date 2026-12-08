@@ -93,15 +93,13 @@ def conversation_payload(
             price.usd(prompt_tokens=0, completion_tokens=0, cache_write_tokens=row.context_tokens),
             settings.credit_usd,
         )
-    window = price.context if price is not None and price.context else None
-    window = window or settings.chat_context_window_tokens
     return {
         "id": row.id,
         "title": row.title,
         "model": row.model,
         "compactable": compactable,
         "context_tokens": row.context_tokens,
-        "context_window": min(window, cap) if cap is not None else window,
+        "context_window": ledger.context_window(settings, row.model, cap),
         "cache_warm_until": row.cache_warm_until,
         "recache_credits": recache,
         "created_at": row.created_at,
