@@ -35,6 +35,14 @@ struct Me: Decodable, Sendable {
         var idleCompactLeadSeconds: Int? = nil
         /// The cap on a picture inserted into a document's text; nil an answer without it.
         var imageMaxBytes: Int? = nil
+        /// The caps of an upload that is not converted (docs/web.md § Uploading): markdown's,
+        /// and any other file's. Nil in an answer without them: the server is the judge.
+        var markdownMaxBytes: Int? = nil
+        var fileMaxBytes: Int? = nil
+        /// What intake converts or files as markdown by extension, when the system names no
+        /// type for a file.
+        var acceptedExtensions: [String]? = nil
+        var markdownExtensions: [String]? = nil
 
         enum CodingKeys: String, CodingKey {
             case uploadMaxBytes = "upload_max_bytes"
@@ -53,6 +61,10 @@ struct Me: Decodable, Sendable {
             case conversationTitleMaxChars = "conversation_title_max_chars"
             case idleCompactLeadSeconds = "idle_compact_lead_seconds"
             case imageMaxBytes = "image_max_bytes"
+            case markdownMaxBytes = "markdown_max_bytes"
+            case fileMaxBytes = "file_max_bytes"
+            case acceptedExtensions = "accepted_extensions"
+            case markdownExtensions = "markdown_extensions"
         }
     }
 
@@ -61,9 +73,10 @@ struct Me: Decodable, Sendable {
     let creditsRemaining: Double
     let chatMinCredits: Double
     let defaultView: String
-    /// The parse agent's switch: whether an uploaded PDF or image is converted on arrival.
-    let autoConvert: Bool?
     let limits: Limits
+    /// The parse agent's switch: whether an uploaded PDF or image is converted on arrival
+    /// or kept as a file. Nil in an answer without it, read as off, the server's default.
+    var autoConvert: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case user, plan, limits
@@ -104,8 +117,21 @@ struct Library: Codable, Sendable, Equatable {
         let pagesDone: Int?
         let sizeBytes: Int?
         let createdAt: Date?
-        /// On `GET /v1/library/documents/{id}` only: whether `…/original` answers.
+        /// On `GET /v1/library/documents/{id}` and `GET /api/library`: whether `…/original`
+        /// answers.
         let original: Bool?
+        // What `GET /api/library` adds (docs/api.md § The library); nil on the data plane.
+        /// For a failed parse, how many pages a retry sends.
+        var failedPages: Int? = nil
+        /// A running parse whose every page is done, waiting for its format check.
+        var checking: Bool? = nil
+        /// The document's re-convert while it is queued, running, or after it failed.
+        var reconvert: Reconvert? = nil
+        /// The model the parse ran on, and its error when it failed.
+        var model: String? = nil
+        var error: String? = nil
+        /// Its share of the storage; nil while the workspace cannot be measured.
+        var storageBytes: Int? = nil
 
         enum CodingKeys: String, CodingKey {
             case id, name, path, kind, status, original
@@ -115,6 +141,9 @@ struct Library: Codable, Sendable, Equatable {
             case pagesDone = "pages_done"
             case sizeBytes = "size_bytes"
             case createdAt = "created_at"
+            case failedPages = "failed_pages"
+            case checking, reconvert, model, error
+            case storageBytes = "storage_bytes"
         }
 
         var isParsing: Bool { status == "queued" || status == "running" }
@@ -126,6 +155,24 @@ struct Library: Codable, Sendable, Equatable {
         }
         /// Whether `doc.md` answers: a parse that succeeded, or a markdown document.
         var hasText: Bool { kind == "markdown" || status == "succeeded" }
+    }
+
+    /// A document's re-convert, the same fields read from the new parse.
+    struct Reconvert: Codable, Sendable, Equatable {
+        let status: String
+        let model: String?
+        let pageCount: Int?
+        let pagesDone: Int?
+        let error: String?
+        let failedPages: Int?
+        let checking: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case status, model, error, checking
+            case pageCount = "page_count"
+            case pagesDone = "pages_done"
+            case failedPages = "failed_pages"
+        }
     }
 
     var folders: [Folder]
@@ -140,10 +187,16 @@ struct Trash: Decodable, Sendable {
         /// Where Put Back returns the item, then its name: what `put_back` takes.
         let path: String
         let trashedAt: Date
+        // What `GET /api/library`'s Trash adds; nil on the data plane.
+        /// A folder's count of the documents inside it.
+        var items: Int? = nil
+        /// A document's share of the storage.
+        var storageBytes: Int? = nil
 
         enum CodingKeys: String, CodingKey {
-            case id, kind, name, path
+            case id, kind, name, path, items
             case trashedAt = "trashed_at"
+            case storageBytes = "storage_bytes"
         }
     }
 

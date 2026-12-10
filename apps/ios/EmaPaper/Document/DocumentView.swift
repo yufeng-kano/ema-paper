@@ -1,4 +1,6 @@
+#if !targetEnvironment(macCatalyst)
 import SafariServices
+#endif
 import SwiftUI
 
 /// A document: a switch between *Document*, *Notes* and *Original*, and the Agent as a sheet
@@ -235,6 +237,24 @@ private struct OpenDocumentView: View {
 }
 
 /// A link opens here, never in the document's view.
+#if targetEnvironment(macCatalyst)
+/// The Mac has no Safari view (docs/mac.md § Platform): the link opens in the default
+/// browser, and the sheet that asked for this view closes at once.
+struct SafariView: View {
+    let url: URL
+    @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .onAppear {
+                openURL(url)
+                dismiss()
+            }
+    }
+}
+#else
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 
@@ -244,4 +264,5 @@ struct SafariView: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
+#endif
 
