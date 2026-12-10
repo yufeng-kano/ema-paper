@@ -562,6 +562,37 @@ private func tool(_ step: StepItem) -> ToolStep? {
         #expect(model.liveTurnID == nil)
     }
 
+    /// A New Chat pressed while the replay arrives stays the draft: the turn's end does not
+    /// read the conversation left back onto the screen.
+    @Test @MainActor func aNewChatDuringTheReplayIsNotReplacedByTheConversationLeft() async throws {
+        let reads = Locked(0)
+        let model = Self.model(scope: .document(id: 34)) { request, _ in
+            switch request.url!.path() {
+            case "/api/conversations/3/events":
+                // The replay takes a moment, long enough for New Chat.
+                Thread.sleep(forTimeInterval: 0.3)
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/event-stream"], body: Data("""
+                    id: 20\nevent: text_delta\ndata: {"text": "Live ", "turn_id": "t3"}\n\n\
+                    id: 22\nevent: turn_done\ndata: {"turn_id": "t3"}\n\n
+                    """.utf8))
+            case "/api/conversations/3":
+                reads.withLock { $0 += 1 }
+                return .json(ChatThreadTests.detail)
+            default:
+                return .json("{}", status: 404)
+            }
+        }
+        await model.open(3)
+        #expect(model.liveTurnID == "t3")
+        let streaming = Task { await model.stream() }
+        try await Task.sleep(for: .milliseconds(100))
+        model.startNew()
+        await streaming.value
+
+        #expect(model.detail == nil)
+        #expect(reads.withLock { $0 } == 1)
+    }
+
     /// `/compact` with a focus, typed or picked, goes as the command with nothing else.
     @Test @MainActor func aCompactDraftIsSentAsTheCommandAlone() async throws {
         let message = Locked(Data())

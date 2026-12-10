@@ -778,6 +778,9 @@ final class AgentModel {
                     }
                     wait = 1
                 }
+                // A New Chat or another conversation opened while the replay arrived: the
+                // record read now would put the conversation left back on the screen.
+                guard !Task.isCancelled, detail?.conversation.id == id else { return }
                 // The server ends the stream once no turn is unfinished: the record has it.
                 if ended || liveTurnID != nil {
                     await open(id)
@@ -831,7 +834,8 @@ final class AgentModel {
             break
         }
         if frame.isTurnEnd, let turnID = frame.turnID {
-            return detail?.turns.contains { $0.id == turnID && $0.finishedAt == nil } ?? true
+            // No record open, after a New Chat: there is nothing to read again.
+            return detail?.turns.contains { $0.id == turnID && $0.finishedAt == nil } ?? false
         }
         return false
     }

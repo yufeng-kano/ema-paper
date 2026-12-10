@@ -86,6 +86,12 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - More holds the facts, *Convert to Markdown…* on a file kept as a file, and Export Original…; retry and re-convert are the Files list's, as on the web.
   - A document's own window publishes no window state, so Go, New Chat and the Files items are disabled while it is in front.
 - **The Agent** is a trailing column (`inspector`) beside the Files list or the document, resizable, remembered per window.
+  - Its conversations are the open document's on a document and the library's on a folder; the Trash keeps the last folder's. The column's models outlive its closing, and a New Chat made while it is closed holds.
+  - The head's title opens the conversation list as a popover: rename inline, delete with a confirmation, New.
+  - Answers are drawn natively from the editor's markdown parser and SwiftMath: text, formulas, tables, code and quotes; a figure shows its caption. A library link moves the window, a web link opens the browser.
+  - The composer is a text view of two to eight lines: Return and ⌘↩ send, ⇧↩ breaks the line, a Return that confirms an input method's composition is the input method's, ⌘. stops. Files attach by the picker, a paste or a drop on the column.
+  - A send asks the AI notice first, as the Files list's convert does. Errors are a line above the composer.
+  - Not yet: the document's selection and a section's text sent with the question, and a section link scrolling the document.
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
   - Each tab is a grouped form 680 pt wide. Usage, Account and the Agent's account row open their tab in an open window too; the tab open is not kept across launches.
   - *Language* opens System Settings › Language & Region, which sets a Mac app's language.
