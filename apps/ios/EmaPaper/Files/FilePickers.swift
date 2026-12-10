@@ -1,10 +1,13 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+#if !targetEnvironment(macCatalyst)
 import VisionKit
+#endif
 
 /// Where a file comes from: Files, Photos, or the document scanner, whose pages become one
 /// PDF (docs/ios.md § Screens, *Upload*). An upload and a chat attachment share the three.
+/// The Mac has no document scanner (docs/mac.md § Platform): it is never offered there.
 enum FileSource: Identifiable {
     case files, photos, scanner
     var id: Self { self }
@@ -17,24 +20,32 @@ struct FileSourceButtons: View {
     var body: some View {
         Button("pick.files", systemImage: "folder") { source = .files }
         Button("pick.photos", systemImage: "photo") { source = .photos }
+        #if !targetEnvironment(macCatalyst)
         if VNDocumentCameraViewController.isSupported {
             Button("pick.scan", systemImage: "doc.viewfinder") { source = .scanner }
         }
+        #endif
     }
 }
 
 extension View {
     /// Presents the picker `source` names and hands each picked file, copied to the
-    /// temporary directory, to `onPick`.
+    /// temporary directory, to `onPick`. With `onPicks`, Files may pick several at once and
+    /// they come together, as one batch.
     func filePickers(source: Binding<FileSource?>, contentTypes: [UTType], onPick: @escaping (PickedFile) -> Void, onError: @escaping (String) -> Void) -> some View {
-        modifier(FilePickers(source: source, contentTypes: contentTypes, onPick: onPick, onError: onError))
+        modifier(FilePickers(source: source, contentTypes: contentTypes, onPicks: { $0.forEach(onPick) }, allowsMultiple: false, onError: onError))
+    }
+
+    func filePickers(source: Binding<FileSource?>, contentTypes: [UTType], onPicks: @escaping ([PickedFile]) -> Void, onError: @escaping (String) -> Void) -> some View {
+        modifier(FilePickers(source: source, contentTypes: contentTypes, onPicks: onPicks, allowsMultiple: true, onError: onError))
     }
 }
 
 private struct FilePickers: ViewModifier {
     @Binding var source: FileSource?
     let contentTypes: [UTType]
-    let onPick: (PickedFile) -> Void
+    let onPicks: ([PickedFile]) -> Void
+    let allowsMultiple: Bool
     let onError: (String) -> Void
     @State private var photo: PhotosPickerItem?
 
@@ -42,19 +53,26 @@ private struct FilePickers: ViewModifier {
         content
             .fileImporter(
                 isPresented: Binding(get: { source == .files }, set: { if !$0 { source = nil } }),
-                allowedContentTypes: contentTypes
+                allowedContentTypes: contentTypes,
+                allowsMultipleSelection: allowsMultiple
             ) { result in
-                guard case .success(let url) = result else { return }
-                // A copy, made while the security scope is open: the pick outlives neither.
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(url.lastPathComponent)")
-                do {
-                    try FileManager.default.copyItem(at: url, to: copy)
-                    let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
-                    onPick(PickedFile(url: copy, name: url.lastPathComponent, mediaType: type?.preferredMIMEType ?? "application/octet-stream"))
-                } catch {
-                    onError(error.localizedDescription)
+                guard case .success(let urls) = result else { return }
+                var picked: [PickedFile] = []
+                for url in urls {
+                    // A copy, made while the security scope is open: the pick outlives neither.
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(url.lastPathComponent)")
+                    do {
+                        try FileManager.default.copyItem(at: url, to: copy)
+                        let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
+                        picked.append(PickedFile(url: copy, name: url.lastPathComponent, mediaType: type?.preferredMIMEType ?? "application/octet-stream"))
+                    } catch {
+                        onError(error.localizedDescription)
+                    }
+                }
+                if !picked.isEmpty {
+                    onPicks(picked)
                 }
             }
             .photosPicker(
@@ -68,22 +86,37 @@ private struct FilePickers: ViewModifier {
                     do {
                         guard let image = try await item.loadTransferable(type: PickedImage.self) else { return }
                         let type = UTType(filenameExtension: image.url.pathExtension)
-                        onPick(PickedFile(
+                        onPicks([PickedFile(
                             url: image.url,
                             name: "\(String(localized: "pick.photo_name")).\(image.url.pathExtension)",
                             mediaType: type?.preferredMIMEType ?? "application/octet-stream"
-                        ))
+                        )])
                     } catch {
                         onError(error.localizedDescription)
                     }
                 }
             }
+            .modifier(ScannerCover(source: $source, onPicks: onPicks, onError: onError))
+    }
+}
+
+/// The document scanner, full screen; nothing on the Mac, which has none.
+private struct ScannerCover: ViewModifier {
+    @Binding var source: FileSource?
+    let onPicks: ([PickedFile]) -> Void
+    let onError: (String) -> Void
+
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content
+        #else
+        content
             .fullScreenCover(isPresented: Binding(get: { source == .scanner }, set: { if !$0 { source = nil } })) {
                 DocumentScanner { result in
                     source = nil
                     switch result {
                     case .success(let url?):
-                        onPick(PickedFile(url: url, name: "\(String(localized: "pick.scan_name")).pdf", mediaType: "application/pdf"))
+                        onPicks([PickedFile(url: url, name: "\(String(localized: "pick.scan_name")).pdf", mediaType: "application/pdf")])
                     case .success(nil):
                         break
                     case .failure(let error):
@@ -92,6 +125,7 @@ private struct FilePickers: ViewModifier {
                 }
                 .ignoresSafeArea()
             }
+        #endif
     }
 }
 
@@ -108,6 +142,7 @@ private struct PickedImage: Transferable {
     }
 }
 
+#if !targetEnvironment(macCatalyst)
 /// VisionKit's document scanner. Answers the scan as one PDF in the temporary directory,
 /// nil when the reader cancelled.
 private struct DocumentScanner: UIViewControllerRepresentable {
@@ -157,3 +192,4 @@ private struct DocumentScanner: UIViewControllerRepresentable {
         }
     }
 }
+#endif

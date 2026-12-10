@@ -75,9 +75,13 @@ import Testing
     }
 
     @Test @MainActor func theModelListsAFoldersRowsAndKnowsWhenToPoll() async throws {
+        // A server whose control plane does not take the app's token: the data plane's read.
         let (session, config) = StubURLProtocol.session { request, _ in
-            #expect(request.url?.path() == "/v1/library")
-            return StubURLProtocol.Answer(body: Self.payload)
+            switch request.url?.path() {
+            case "/v1/library": StubURLProtocol.Answer(body: Self.payload)
+            case "/v1/library/trash": .json(#"{"trash": []}"#)
+            default: .json(#"{"error": {"type": "invalid_request", "message": "No such route"}}"#, status: 404)
+            }
         }
         let tokens = TokenStore(
             oauth: OAuthClient(config: config, session: session),
@@ -114,33 +118,27 @@ import Testing
         """
 
     @Test @MainActor func theRecordGoesBackToUndoUnchanged() async throws {
-        let sent = Locked<[(String, Data)]>([])
-        let (session, config) = StubURLProtocol.session { request, body in
-            sent.withLock { $0.append((request.url!.path(), body)) }
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let model = FilesFixture.model(recording: sent) { request, _ in
             switch request.url!.path() {
-            case "/v1/library/move": return .json(Self.answer)
-            case "/v1/library/undo": return .json(#"{"result": "Moved it back.", "done": 1, "failed": 0, "undo": null}"#)
-            default: return .json(#"{"folders": [], "documents": [], "trash": []}"#)
+            case "/v1/library/move": .json(Self.answer)
+            case "/v1/library/undo": .json(#"{"result": "Moved it back.", "done": 1, "failed": 0, "undo": null}"#)
+            default: nil
             }
         }
-        let tokens = TokenStore(
-            oauth: OAuthClient(config: config, session: session),
-            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))
-        )
-        let model = LibraryModel(api: APIClient(config: config, session: session, tokens: tokens), caches: AccountCaches(), cachedUserID: nil)
 
         await model.organize("move", ["paths": .array([.string("DL/iBOT.pdf")]), "to": .string("DL/DINO")])
-        let offer = try #require(model.undoOffer)
-        #expect(offer.tool == "move")
-        await model.undo(offer.step)
-        #expect(model.undoOffer == nil)
+        let step = try #require(model.history.undoSteps.last)
+        #expect(step.tool == "move")
+        await model.undo()
+        #expect(model.history.undoSteps.isEmpty)
         #expect(model.error == nil)
 
         let requests = sent.withLock { $0 }
-        let move = try JSONDecoder().decode(JSONValue.self, from: #require(requests.first { $0.0 == "/v1/library/move" }).1)
+        let move = try JSONDecoder().decode(JSONValue.self, from: #require(requests.first { $0.path == "/v1/library/move" }).body)
         #expect(move == .object(["paths": .array([.string("DL/iBOT.pdf")]), "to": .string("DL/DINO")]))
         // What the server gets back is the record it sent, key for key.
-        let undo = try JSONDecoder().decode(JSONValue.self, from: #require(requests.first { $0.0 == "/v1/library/undo" }).1)
+        let undo = try JSONDecoder().decode(JSONValue.self, from: #require(requests.first { $0.path == "/v1/library/undo" }).body)
         let original = try JSONDecoder().decode(JSONValue.self, from: Data(Self.answer.utf8))
         #expect(undo == .object(["step": original["undo"]!]))
         #expect(undo["step"]?["moves"]?.array?[0]["fromName"] == .string("iBOT.pdf"))
@@ -148,18 +146,14 @@ import Testing
     }
 
     @Test @MainActor func anAnswerThatChangedNothingOffersNoUndo() async {
-        let (session, config) = StubURLProtocol.session { request, _ in
-            request.url!.path() == "/v1/library/new_folder"
-                ? .json(#"{"result": "DL is already there.", "done": 0, "failed": 0, "undo": null}"#)
-                : .json(#"{"folders": [], "documents": []}"#)
+        let model = FilesFixture.model { request, _ in
+            request.url!.path() == "/v1/library/move"
+                ? .json(#"{"result": "DL/x.pdf is already there.", "done": 0, "failed": 0, "undo": null}"#)
+                : nil
         }
-        let tokens = TokenStore(
-            oauth: OAuthClient(config: config, session: session),
-            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r"))
-        )
-        let model = LibraryModel(api: APIClient(config: config, session: session, tokens: tokens), caches: AccountCaches(), cachedUserID: nil)
-        await model.organize("new_folder", ["path": .string("DL")])
-        #expect(model.undoOffer == nil)
+        await model.organize("move", ["paths": .array([.string("DL/x.pdf")]), "to": .string("DL")])
+        #expect(model.history.undoSteps.isEmpty)
+        #expect(model.note == nil)
         #expect(model.error == nil)
     }
 }

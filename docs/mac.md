@@ -31,17 +31,22 @@ The Mac App Store's rules on top of the iOS app's ([ios.md](./ios.md) § Scope):
 
 ## The Mac shell
 
-- One window group; the window has a minimum size of 900 × 600 pt.
+- One window group; the window has a minimum size of 900 × 600 pt (the scene's `sizeRestrictions`, and the root's own minimum frame). The settings open in a window group of their own, `settings`, which is the one reason the Mac build supports multiple scenes (`UIApplicationSupportsMultipleScenes`, YES for the Mac SDK alone).
 - The layout is the iPad's split view: the sidebar (Files, the folder tree, the Agent, the Trash, Settings), the content and, beside a document, the Agent column.
-- The toolbar is the window's (`.toolbar` with the title in the window bar, `.windowToolbarStyle` unified).
+  - The sidebar's folders and its Trash are drop targets: rows dropped on a folder move there, on the Trash go to it.
+  - *Settings* in the sidebar opens the settings window on the Mac and a sheet on an iPad; on an iPhone it is the third tab. All three show `SettingsView` as it is, which brings its own navigation (§ Parts, *Settings*).
+- The toolbar is the window's: `.toolbar` with the title in the window bar, and the scene's titlebar set to the unified style (`UITitlebar.toolbarStyle`, the Catalyst spelling of `.windowToolbarStyle(.unified)`, which Catalyst does not have).
 - The menu bar (SwiftUI `.commands`):
-  - **File**: New Document ⌘N, New Folder ⌥⌘N, Upload… ⌘O, New Chat ⇧⌘N, Close ⌘W.
-  - **Edit**: the system's Undo/Redo, Cut/Copy/Paste, Select All, Find ⌘F, Rename ↩ (Files), Duplicate ⌘D, Move to Trash ⌘⌫.
+  - **File**: New Document ⌘N, New Folder ⌥⌘N, Upload… ⌘O, New Chat ⇧⌘N, and the system's Close ⌘W.
+  - **Edit**: the system's Undo/Redo; Cut, Copy, Paste and Select All, which go to the first responder (a text field, the reader) and reach the library's rows when nothing there takes them; then Find ⌘F, Rename, Duplicate ⌘D, Move to Trash ⌘⌫ and Move Items Here ⌥⌘V (Files).
   - **View**: Document ⌘1, Notes ⌘2, Original ⌘3, Show Outline ⌃⌘O, Show Agent ⌥⌘A, Refresh ⌘R.
   - **Go**: Enclosing Folder ⌘↑, Open ⌘↓, Back ⌘[, Forward ⌘].
-  - **Ema Paper**: Settings… ⌘, opens the settings window (§ Parts, *Settings*).
-- Drag and drop: files dragged from Finder onto a folder or the list upload there; rows dragged onto a folder move there; a row dragged out to Finder exports the original.
-- Keyboard selection in lists follows web.md § Files — the library, *The keyboard is Finder's*.
+  - **Ema Paper**: Settings… ⌘, opens the settings window.
+- **The command router.** Each window has one `CommandRouter`, published to the menu bar as a focused scene value. A screen claims the commands it answers while it shows (`.commandTarget`) and lets them go when it leaves; the last claim of a command wins, so a document pushed over a folder takes Find from it, and a menu item with no claim, or whose claim says it does not apply now, is disabled. The Files screen claims File, Edit's file items, Refresh and Go; the document, its views and the Agent claim theirs (§ Parts).
+- **Text keeps its keys.** While a text field or a text view is being edited, the commands whose keys text editing uses (Move to Trash ⌘⌫, Enclosing Folder ⌘↑, Open ⌘↓, Back and Forward, and the library's Copy, Paste and Select All) stand down, so ⌘⌫ deletes to the line's start in the composer and never trashes the rows still selected beside it. Rename is the bare Return key of a focused list, not a menu key equivalent, for the same reason.
+- Drag and drop: files dragged from Finder onto a folder or the list upload there; rows dragged onto a folder move there; a row dragged out to Finder exports the original (a kept file's bytes, a parse's original, a markdown document's text).
+- Keyboard selection in lists follows web.md § Files — the library, *The keyboard is Finder's*: a click selects, ⌘-click and ⇧-click add to it, a double click opens; ↑ and ↓ are the list's own; Return renames, Esc goes to the enclosing folder, and typing a name's first letters selects the first row starting with them.
+- Undo is the window's `UndoManager`, so the Edit menu's Undo and Redo, ⌘Z and ⇧⌘Z (and on an iPhone, shake) reach the library's own stack (ios.md § Screens, *Files*).
 
 ## Parts
 

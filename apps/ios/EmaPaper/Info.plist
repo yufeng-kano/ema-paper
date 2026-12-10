@@ -48,6 +48,8 @@
 	<string>$(EMA_WEB_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -57,6 +59,11 @@
 	<string>Ema Paper uses the camera to scan paper documents.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Ema Paper saves the pictures and videos you choose to your photo library.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<string>$(EMA_MULTIPLE_SCENES)</string>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
@@ -71,6 +78,19 @@
 		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Ema Paper library items</string>
+			<key>UTTypeIdentifier</key>
+			<string>app.emapaper.library-items</string>
+		</dict>
 	</array>
 </dict>
 </plist>

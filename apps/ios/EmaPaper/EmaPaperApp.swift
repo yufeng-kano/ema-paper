@@ -21,17 +21,44 @@ struct EmaPaperApp: App {
                     .task { await model.watchSignOut() }
             }
         }
+        // The menu bar on the Mac, the keyboard's shortcuts on an iPad (docs/mac.md § The Mac
+        // shell).
+        .commands { AppCommands() }
+        #if targetEnvironment(macCatalyst)
+        .defaultSize(width: 1200, height: 800)
+        .windowResizability(.contentMinSize)
+        #endif
+
+        #if targetEnvironment(macCatalyst)
+        // Settings… ⌘, opens its own window on the Mac.
+        WindowGroup("settings.title", id: "settings") {
+            if let model, model.isSignedIn {
+                SettingsView()
+                    .environment(model)
+                    .macWindow(minWidth: 640, minHeight: 480)
+            }
+        }
+        .defaultSize(width: 760, height: 600)
+        .windowResizability(.contentMinSize)
+        #endif
     }
 }
 
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    /// This window's commands: the screens claim them, the menu bar sends them.
+    @State private var router = CommandRouter()
 
     var body: some View {
-        if let library = model.library {
-            FilesView(library: library)
-        } else {
-            SignInView()
+        Group {
+            if let library = model.library {
+                FilesView(library: library)
+            } else {
+                SignInView()
+            }
         }
+        .environment(router)
+        .focusedSceneValue(\.commandRouter, router)
+        .macWindow()
     }
 }

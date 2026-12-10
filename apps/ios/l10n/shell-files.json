@@ -1,0 +1,358 @@
+{
+  "files.convert": {
+    "en": "Convert to Markdown…",
+    "zh-TW": "轉換成文件…"
+  },
+  "files.convert.note": {
+    "en": "It becomes a document you can read, mark and talk to, and stays here under its name. The parse Agent’s model converts it, and each page costs your plan’s credits, as an upload converted on arrival does.",
+    "zh-TW": "轉換後會成為可以閱讀、標記、對話的文件，仍留在原位置並沿用原檔名。由解析 Agent 的模型轉換，每一頁都會扣方案點數，跟上傳時直接轉換一樣。"
+  },
+  "files.convert.submit": {
+    "en": "Convert",
+    "zh-TW": "轉換"
+  },
+  "files.convert.title": {
+    "en": "Convert to Markdown",
+    "zh-TW": "轉換成文件"
+  },
+  "files.dismiss_reconvert": {
+    "en": "Dismiss Re-convert",
+    "zh-TW": "放棄重新轉換"
+  },
+  "files.download": {
+    "en": "Download…",
+    "zh-TW": "下載…"
+  },
+  "files.download_original": {
+    "en": "Download Original…",
+    "zh-TW": "下載原檔…"
+  },
+  "files.duplicate": {
+    "en": "Duplicate",
+    "zh-TW": "建立副本"
+  },
+  "files.empty_folder": {
+    "en": "This folder is empty",
+    "zh-TW": "這個資料夾是空的"
+  },
+  "files.export": {
+    "en": "Export…",
+    "zh-TW": "匯出…"
+  },
+  "files.kind": {
+    "en": "Kind",
+    "zh-TW": "種類"
+  },
+  "files.move": {
+    "en": "Move…",
+    "zh-TW": "搬移…"
+  },
+  "files.move_here": {
+    "en": "Move Items Here",
+    "zh-TW": "將項目搬移到這裡"
+  },
+  "files.move_here_count %lld": {
+    "en": "Move %lld items here",
+    "zh-TW": "將 %lld 個項目搬移到這裡"
+  },
+  "files.new_document": {
+    "en": "New Document",
+    "zh-TW": "新增文件"
+  },
+  "files.new_document.name": {
+    "en": "Untitled",
+    "zh-TW": "未命名"
+  },
+  "files.new_folder.name": {
+    "en": "New folder",
+    "zh-TW": "新資料夾"
+  },
+  "files.note.checking": {
+    "en": "It opens once its format is checked",
+    "zh-TW": "格式檢查完才能開啟"
+  },
+  "files.note.copied %lld": {
+    "en": "Copied %lld items",
+    "zh-TW": "已複製 %lld 個項目"
+  },
+  "files.note.deleted %lld": {
+    "en": "Deleted %lld items for good",
+    "zh-TW": "已永久刪除 %lld 個項目"
+  },
+  "files.note.emptied": {
+    "en": "Emptied the Trash",
+    "zh-TW": "已清空垃圾桶"
+  },
+  "files.note.in_trash": {
+    "en": "Put it back to open it",
+    "zh-TW": "放回原處後才能開啟"
+  },
+  "files.note.parsing": {
+    "en": "It opens once every page is done",
+    "zh-TW": "每一頁都轉換完才能開啟"
+  },
+  "files.note.put_back %lld": {
+    "en": "Put back %lld items",
+    "zh-TW": "已將 %lld 個項目放回原處"
+  },
+  "files.note.redone": {
+    "en": "Redone",
+    "zh-TW": "已重做"
+  },
+  "files.note.trashed %lld": {
+    "en": "Moved %lld items to the Trash",
+    "zh-TW": "已將 %lld 個項目丟到垃圾桶"
+  },
+  "files.note.undone": {
+    "en": "Undone",
+    "zh-TW": "已復原"
+  },
+  "files.open_original": {
+    "en": "Open Original",
+    "zh-TW": "開啟原檔"
+  },
+  "files.paste %lld": {
+    "en": "Paste %lld items",
+    "zh-TW": "貼上 %lld 個項目"
+  },
+  "files.reason.blocked": {
+    "en": "Blocked by the model",
+    "zh-TW": "被模型擋下"
+  },
+  "files.reason.cut_off": {
+    "en": "The output was cut off",
+    "zh-TW": "輸出被截斷"
+  },
+  "files.reason.image": {
+    "en": "The image could not be read",
+    "zh-TW": "無法讀取圖片"
+  },
+  "files.reason.payment": {
+    "en": "Payment required",
+    "zh-TW": "需要付款"
+  },
+  "files.reason.rate_limited": {
+    "en": "Rate limited",
+    "zh-TW": "被限流"
+  },
+  "files.reason.render": {
+    "en": "Could not be rendered as an image",
+    "zh-TW": "無法轉成圖片"
+  },
+  "files.reason.upstream": {
+    "en": "The upstream call failed",
+    "zh-TW": "上游呼叫失敗"
+  },
+  "files.reconvert": {
+    "en": "Re-convert…",
+    "zh-TW": "重新轉換…"
+  },
+  "files.reconvert.note": {
+    "en": "The original is converted again on this model, with the parse Agent’s prompt and the format check, as an upload would be. The version you have stays open until the new one is ready, then is replaced. Edits made meanwhile are replaced too and stay in the document’s revisions; the notes stay.",
+    "zh-TW": "用這個模型重新轉換原始檔，prompt 和格式檢查都跟上傳時一樣。新版完成前，目前這一版照常開啟，完成後才換掉。這段期間的修改也會被換掉，舊內容仍留在文件的修改歷史裡；筆記不受影響。"
+  },
+  "files.reconvert.submit": {
+    "en": "Re-convert",
+    "zh-TW": "重新轉換"
+  },
+  "files.reconvert.title": {
+    "en": "Re-convert",
+    "zh-TW": "重新轉換"
+  },
+  "files.retry.charge": {
+    "en": "A retry reserves the parse’s credits again and is charged only if it succeeds.",
+    "zh-TW": "重試會重新保留這份解析的點數，成功才扣點。"
+  },
+  "files.retry.model": {
+    "en": "Model",
+    "zh-TW": "模型"
+  },
+  "files.retry.more %lld": {
+    "en": "%lld more pages",
+    "zh-TW": "還有 %lld 頁"
+  },
+  "files.retry.not_reached": {
+    "en": "Not reached",
+    "zh-TW": "尚未處理"
+  },
+  "files.retry.note": {
+    "en": "Only these pages are sent; the rest are kept. The document opens once every page has succeeded.",
+    "zh-TW": "只會送出這幾頁，其餘頁面保留。每一頁都成功後，文件才會開啟。"
+  },
+  "files.retry.note_reconvert": {
+    "en": "Only these pages are sent; the rest are kept. Once every page has succeeded, the new version replaces the one you have.",
+    "zh-TW": "只會送出這幾頁，其餘頁面保留。每一頁都成功後，新版才會取代目前這一版。"
+  },
+  "files.retry.note_reconvert_whole": {
+    "en": "Every page is converted, so none is sent again. Once the retry succeeds, the new version replaces the one you have.",
+    "zh-TW": "每一頁都已轉換，不會再送出任何頁面。重試成功後，新版就會取代目前這一版。"
+  },
+  "files.retry.note_whole": {
+    "en": "Every page is converted, so none is sent again. The document opens once the retry succeeds.",
+    "zh-TW": "每一頁都已轉換，不會再送出任何頁面。重試成功後文件就會開啟。"
+  },
+  "files.retry.page %lld": {
+    "en": "Page %lld",
+    "zh-TW": "第 %lld 頁"
+  },
+  "files.retry.pages": {
+    "en": "Pages to retry",
+    "zh-TW": "要重試的頁面"
+  },
+  "files.retry.submit": {
+    "en": "Retry",
+    "zh-TW": "重試"
+  },
+  "files.retry.submit_many %lld": {
+    "en": "Retry %lld Pages",
+    "zh-TW": "重試 %lld 頁"
+  },
+  "files.retry.submit_one %lld": {
+    "en": "Retry Page %lld",
+    "zh-TW": "重試第 %lld 頁"
+  },
+  "files.retry.title": {
+    "en": "Retry failed pages",
+    "zh-TW": "重試失敗的頁面"
+  },
+  "files.retry.title_whole": {
+    "en": "Retry",
+    "zh-TW": "重試"
+  },
+  "files.retry_failed": {
+    "en": "Retry Failed Pages…",
+    "zh-TW": "重試失敗的頁面…"
+  },
+  "files.retry_whole": {
+    "en": "Retry…",
+    "zh-TW": "重試…"
+  },
+  "files.select": {
+    "en": "Select",
+    "zh-TW": "選取"
+  },
+  "files.selected_count %lld %lld": {
+    "en": "%1$lld of %2$lld selected",
+    "zh-TW": "已選取 %1$lld 個，共 %2$lld 個項目"
+  },
+  "files.size": {
+    "en": "Size",
+    "zh-TW": "大小"
+  },
+  "files.state.failed_pages %lld": {
+    "en": "%lld pages failed",
+    "zh-TW": "%lld 頁失敗"
+  },
+  "files.state.reconvert_failed": {
+    "en": "Re-convert failed",
+    "zh-TW": "重新轉換失敗"
+  },
+  "files.state.reconverting": {
+    "en": "Re-converting",
+    "zh-TW": "重新轉換中"
+  },
+  "files.state.uploading": {
+    "en": "Uploading",
+    "zh-TW": "上傳中"
+  },
+  "files.state.waiting": {
+    "en": "Waiting",
+    "zh-TW": "等待中"
+  },
+  "files.upload.too_large %@ %@": {
+    "en": "“%1$@” is over the %2$@ limit and was not uploaded.",
+    "zh-TW": "「%1$@」超過單檔上限 %2$@，沒有上傳。"
+  },
+  "menu.back": {
+    "en": "Back",
+    "zh-TW": "上一頁"
+  },
+  "menu.copy": {
+    "en": "Copy",
+    "zh-TW": "拷貝"
+  },
+  "menu.cut": {
+    "en": "Cut",
+    "zh-TW": "剪下"
+  },
+  "menu.enclosing_folder": {
+    "en": "Enclosing Folder",
+    "zh-TW": "上層資料夾"
+  },
+  "menu.find": {
+    "en": "Find…",
+    "zh-TW": "尋找…"
+  },
+  "menu.forward": {
+    "en": "Forward",
+    "zh-TW": "下一頁"
+  },
+  "menu.go": {
+    "en": "Go",
+    "zh-TW": "前往"
+  },
+  "menu.new_chat": {
+    "en": "New Chat",
+    "zh-TW": "新增對話"
+  },
+  "menu.open": {
+    "en": "Open",
+    "zh-TW": "開啟"
+  },
+  "menu.paste": {
+    "en": "Paste",
+    "zh-TW": "貼上"
+  },
+  "menu.refresh": {
+    "en": "Refresh",
+    "zh-TW": "重新整理"
+  },
+  "menu.select_all": {
+    "en": "Select All",
+    "zh-TW": "全選"
+  },
+  "menu.settings": {
+    "en": "Settings…",
+    "zh-TW": "設定…"
+  },
+  "menu.show_agent": {
+    "en": "Show Agent",
+    "zh-TW": "顯示 Agent"
+  },
+  "menu.show_outline": {
+    "en": "Show Outline",
+    "zh-TW": "顯示大綱"
+  },
+  "menu.upload": {
+    "en": "Upload…",
+    "zh-TW": "上傳…"
+  },
+  "settings.title": {
+    "en": "Settings",
+    "zh-TW": "設定"
+  },
+  "trash.cannot_undo": {
+    "en": "This can’t be undone.",
+    "zh-TW": "刪除後無法復原。"
+  },
+  "trash.confirm_delete %lld": {
+    "en": "Delete %lld items for good?",
+    "zh-TW": "永久刪除 %lld 個項目？"
+  },
+  "trash.confirm_empty %lld": {
+    "en": "Delete the %lld items in the Trash for good?",
+    "zh-TW": "永久刪除垃圾桶裡的 %lld 個項目？"
+  },
+  "trash.delete_for_good": {
+    "en": "Delete for Good",
+    "zh-TW": "永久刪除"
+  },
+  "trash.delete_now": {
+    "en": "Delete Immediately…",
+    "zh-TW": "立即刪除…"
+  },
+  "trash.empty_trash": {
+    "en": "Empty Trash",
+    "zh-TW": "清空垃圾桶"
+  }
+}
