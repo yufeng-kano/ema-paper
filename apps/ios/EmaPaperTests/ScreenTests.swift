@@ -67,6 +67,11 @@ import UIKit
                 return .json(#"{"id": 37, "folder_id": null, "name": "Survey.pdf", "path": "Survey.pdf", "kind": "pdf", "status": "running", "media_type": null, "page_count": 21, "pages_done": 8, "size_bytes": 2048, "original": true}"#)
             case "/v1/library/documents/34/doc.md":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(markdown.utf8))
+            // The native editor reads the text and the notes from the control plane
+            // (docs/ios-editor.md § Routes).
+            case "/api/library/documents/34/content":
+                let content: [String: String] = ["markdown": markdown, "revision": "r1", "notes": "- check eq. 1", "notes_revision": "n1"]
+                return StubURLProtocol.Answer(body: (try? JSONEncoder().encode(content)) ?? Data())
             case "/v1/library/documents/34/notes.md":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data("- check eq. 1".utf8))
             case "/api/library/documents/34/conversations", "/api/library/conversations":
@@ -93,13 +98,19 @@ import UIKit
     /// Shows `view` in a window of the test host, waits until `ready`, and writes the PNG.
     @MainActor private static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 393, height: 852), dark: Bool = false, until ready: () -> Bool) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
+        // The test host's own window, put back afterwards: on the Mac a second window of the
+        // scene would share its toolbar while drawn in another appearance than the scene's.
+        let window = try #require(scene.windows.first)
+        let host = (root: window.rootViewController, frame: window.frame, style: window.overrideUserInterfaceStyle)
         window.frame = CGRect(origin: .zero, size: size)
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         // A bare hosting controller has no scene of SwiftUI's, so the phase is set here.
         window.rootViewController = UIHostingController(rootView: view.environment(app).environment(\.scenePhase, .active))
-        window.makeKeyAndVisible()
-        defer { window.isHidden = true }
+        defer {
+            window.rootViewController = host.root
+            window.frame = host.frame
+            window.overrideUserInterfaceStyle = host.style
+        }
         for _ in 0..<100 where !ready() {
             try await Task.sleep(for: .milliseconds(50))
         }
