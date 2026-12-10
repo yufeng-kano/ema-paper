@@ -25,6 +25,10 @@ struct MacCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(state == nil)
         }
+        CommandGroup(replacing: .importExport) {
+            Button("menu.export_original") { document?.exportOriginal?() }
+                .disabled(document?.exportOriginal == nil)
+        }
         CommandGroup(after: .pasteboard) {
             Divider()
             Button("files.move_here") { files?.moveHere?() }
@@ -39,10 +43,62 @@ struct MacCommands: Commands {
                 .keyboardShortcut(.delete)
                 .disabled(files?.trash == nil)
         }
+        // A document's find: the toolbar's field over the text, or PDFKit's over the original.
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("menu.find") { document?.find?() }
+                .keyboardShortcut("f")
+                .disabled(document?.find == nil)
+            Button("menu.find_next") { document?.findNext?() }
+                .keyboardShortcut("g")
+                .disabled(document?.findNext == nil)
+            Button("menu.find_previous") { document?.findPrevious?() }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
+                .disabled(document?.findPrevious == nil)
+        }
+        // A document's panes, its outline and the notes beside it.
+        CommandGroup(before: .sidebar) {
+            Button("document.pane.document") { document?.show(.document) }
+                .keyboardShortcut("1")
+                .disabled(document?.panes.contains(.document) != true)
+            Button("document.pane.notes") { document?.show(.notes) }
+                .keyboardShortcut("2")
+                .disabled(document?.panes.contains(.notes) != true)
+            Button("document.pane.original") { document?.show(.original) }
+                .keyboardShortcut("3")
+                .disabled(document?.panes.contains(.original) != true)
+            Divider()
+            Button("menu.show_outline") { document?.showOutline?() }
+                .keyboardShortcut("o", modifiers: [.control, .command])
+                .disabled(document?.showOutline == nil)
+            Toggle("editor.notes.beside", isOn: Binding(get: { document?.notesBeside == true }, set: { _ in document?.toggleNotesBeside() }))
+                .keyboardShortcut("n", modifiers: [.control, .command])
+                .disabled(document?.notesBeside == nil)
+            Divider()
+        }
         CommandGroup(after: .sidebar) {
-            Button("menu.show_agent") { state?.showsAgent.toggle() }
+            // A document's own window publishes no window state: its Agent column is the
+            // document's to toggle.
+            Button("menu.show_agent") {
+                if let state {
+                    state.showsAgent.toggle()
+                } else {
+                    document?.toggleAgent()
+                }
+            }
                 .keyboardShortcut("a", modifiers: [.command, .option])
-                .disabled(state == nil)
+                .disabled(state == nil && document == nil)
+            Divider()
+            // The original's zoom (docs/ios-originals.md § The PDF view, *Zoom*).
+            Button("originals.zoom.in") { document?.zoom?(.zoomIn) }
+                .keyboardShortcut("+")
+                .disabled(document?.zoom == nil)
+            Button("originals.zoom.out") { document?.zoom?(.zoomOut) }
+                .keyboardShortcut("-")
+                .disabled(document?.zoom == nil)
+            Button("originals.zoom.actual_size") { document?.zoom?(.actualSize) }
+                .keyboardShortcut("0")
+                .disabled(document?.zoom == nil)
             Divider()
             Button("menu.refresh") { files?.refresh() }
                 .keyboardShortcut("r")
@@ -69,9 +125,26 @@ struct MacCommands: Commands {
     }
 }
 
-/// What the menu bar's View items do while a document shows (built with the document).
+/// What the menu bar's File, Edit and View items do while a document shows (docs/mac.md
+/// § Windows and menus): published by the document's screen in the main window and in a
+/// document's own window. An action that does not apply now is nil.
 struct DocumentCommands {
+    /// The panes the document has, and the one shown.
+    var panes: [DocumentPane] = []
+    var current: DocumentPane?
+    var show: (DocumentPane) -> Void = { _ in }
+    /// Show Outline: on *Document*, with two headings or more.
+    var showOutline: (() -> Void)?
+    /// Whether the notes stand beside the document; nil where the document has no notes.
+    var notesBeside: Bool?
+    var toggleNotesBeside: () -> Void = {}
+    /// Zoom In, Zoom Out and Actual Size, on a PDF or an image in *Original*.
+    var zoom: ((OriginalController.ZoomCommand) -> Void)?
     var find: (() -> Void)?
+    var findNext: (() -> Void)?
+    var findPrevious: (() -> Void)?
+    var exportOriginal: (() -> Void)?
+    var toggleAgent: () -> Void = {}
 }
 
 extension FocusedValues {
