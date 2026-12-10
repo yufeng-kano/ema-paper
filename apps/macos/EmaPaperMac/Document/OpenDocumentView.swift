@@ -37,6 +37,8 @@ struct OpenDocumentView: View {
     @State private var exportsWhenLoaded = false
     /// A markdown document's text under its name, for the save panel.
     @State private var exportFile: URL?
+    /// A markdown document's text is on its way to the save panel.
+    @State private var exportingText = false
 
     private var controller: OriginalController { .of(model) }
 
@@ -129,6 +131,7 @@ struct OpenDocumentView: View {
 
     var body: some View {
         paneContent
+            .safeAreaInset(edge: .top, spacing: 0) { exportDownload }
             .navigationTitle(model.document.name)
             .navigationSubtitle(isNotSaved ? Text("editor.not_saved") : Text(verbatim: ""))
             .toolbar { toolbar }
@@ -142,7 +145,10 @@ struct OpenDocumentView: View {
                     model.error = failure.localizedDescription
                 }
             }
-            .fileMover(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { finishExport() } }), file: exportFile) { _ in
+            .fileMover(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { finishExport() } }), file: exportFile) { result in
+                if case .failure(let failure) = result, (failure as? CocoaError)?.code != .userCancelled {
+                    model.error = failure.localizedDescription
+                }
                 finishExport()
             }
             .quickLookPreview($preview)
@@ -524,7 +530,7 @@ struct OpenDocumentView: View {
     @ViewBuilder
     private var fileItems: some View {
         Button("originals.export") { export() }
-            .disabled(loader?.isLoading == true || APIClient.downloadRoute(for: model.document) == nil)
+            .disabled(loader?.isLoading == true || exportingText || APIClient.downloadRoute(for: model.document) == nil)
         if let file = loader?.file {
             // Each under the document's name, not the cache's `<id>.<ext>`.
             ShareLink(item: namedFile ?? file) { Text("originals.share") }
@@ -564,11 +570,7 @@ struct OpenDocumentView: View {
     /// § Export).
     private func export() {
         guard let loader else {
-            Task {
-                if let file = await library.download(model.document) {
-                    exportFile = file
-                }
-            }
+            exportText()
             return
         }
         if loader.file != nil {
@@ -580,8 +582,46 @@ struct OpenDocumentView: View {
             await loader.load()
             if exportsWhenLoaded, loader.file != nil {
                 exporting = true
+            } else if exportsWhenLoaded, current != .original, case .failed(let failure) = loader.state {
+                // The Original pane shows a failure itself; another pane shows it here. A
+                // Cancel is the reader's own, and signing out has its own screen.
+                switch failure {
+                case .network: model.error = String(localized: "originals.failure.network")
+                case .gone: model.error = String(localized: "originals.failure.gone")
+                case .refused(let message): model.error = message
+                case .stopped, .signedOut: break
+                }
             }
             exportsWhenLoaded = false
+        }
+    }
+
+    /// A markdown document's text, downloaded under its name. A failure is this screen's
+    /// alert, not the Files list's banner, which `LibraryModel.download` would report to.
+    private func exportText() {
+        exportingText = true
+        Task {
+            defer { exportingText = false }
+            do {
+                exportFile = try await app.api.downloadNamed(model.document)
+            } catch {
+                // Signing out has its own screen, and a cancel is the reader's own.
+                switch error {
+                case is SignedOutError, is CancellationError: break
+                case let failure as URLError where failure.code == .cancelled: break
+                default: model.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Export… on the Document or the Notes pane downloads the original where its pane, which
+    /// shows the download, is not on screen: its progress and Cancel over this pane
+    /// (docs/ios-originals.md § Export).
+    @ViewBuilder
+    private var exportDownload: some View {
+        if exportsWhenLoaded, current != .original, let loader {
+            DownloadBanner(loader: loader)
         }
     }
 
@@ -642,7 +682,7 @@ struct OpenDocumentView: View {
         default:
             break
         }
-        if APIClient.downloadRoute(for: model.document) != nil, loader?.isLoading != true {
+        if APIClient.downloadRoute(for: model.document) != nil, loader?.isLoading != true, !exportingText {
             commands.exportOriginal = { export() }
         }
         return commands

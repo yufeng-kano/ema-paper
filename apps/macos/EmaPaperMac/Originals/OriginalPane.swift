@@ -73,31 +73,12 @@ struct OriginalPane: View {
             }
         case .player:
             MediaOriginalView(model: model, source: source, loader: loader, controller: controller, export: export, quickLook: quickLook)
-                .safeAreaInset(edge: .top, spacing: 0) { downloadBanner(loader) }
+                .safeAreaInset(edge: .top, spacing: 0) { DownloadBanner(loader: loader) }
         case .text:
             TextOriginalView(source: source)
-                .safeAreaInset(edge: .top, spacing: 0) { downloadBanner(loader) }
+                .safeAreaInset(edge: .top, spacing: 0) { DownloadBanner(loader: loader) }
         case .noPreview:
             noPreview(loader)
-        }
-    }
-
-    /// A download the reader asked for while the view shows something else: a streamed
-    /// video, a text file's first bytes.
-    @ViewBuilder
-    private func downloadBanner(_ loader: OriginalLoader) -> some View {
-        if case .loading(let fraction) = loader.state {
-            HStack(spacing: 12) {
-                if let fraction {
-                    ProgressView(value: fraction)
-                } else {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Button("action.cancel") { loader.cancel() }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color(nsColor: .windowBackgroundColor))
         }
     }
 
