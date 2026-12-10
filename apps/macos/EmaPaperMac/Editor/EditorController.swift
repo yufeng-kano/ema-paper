@@ -157,7 +157,8 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             scroll(to: request.ref.at, wash: request.wash)
         }
         dropStaleUndo()
-        gutter.refresh()
+        // The top block is known from the first layout on, not only once the reader scrolled.
+        didScroll()
     }
 
     /// The column's measure and the type for the pane's width now.
@@ -428,6 +429,9 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         guard let textRange = textRange(NSRange(location: 0, length: min(textView.textStorage!.length, NSMaxRange(range) + 1))) else { return nil }
         let clip = scrollView.contentView
         let origin = textView.textContainerOrigin
+        // Before its first viewport layout the text view shrinks any frame it is given back to
+        // its own estimate, which would clamp the scroll at the top.
+        layoutManager.textViewportLayoutController.layoutViewport()
         layoutManager.ensureLayout(for: textRange)
         guard let frame = fragmentFrames(NSRange(location: range.location, length: 1)).first else { return nil }
         var bottom = frame.maxY

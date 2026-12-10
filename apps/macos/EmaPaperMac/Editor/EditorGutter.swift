@@ -60,8 +60,8 @@ final class EditorGutter {
                 let collapsed = isHeading && model.isCollapsed(at)
                 let showsChevron = isHeading && (collapsed || (isHovered && (roomForTwo || !showsHandle)))
                 let marked = controller.file == .document && model.markers[at] != nil
-                guard showsHandle || showsChevron || marked, let lines = controller.lineCenters(index) else { continue }
-                let y = (lines.first - Self.size / 2).rounded()
+                guard showsHandle || showsChevron || marked, let center = controller.firstLineCenter(index) else { continue }
+                let y = (center - Self.size / 2).rounded()
                 var x = left - 4 - Self.size
                 if showsChevron {
                     let label = String(localized: collapsed ? "editor.fold.expand" : "editor.fold.collapse")
@@ -81,7 +81,7 @@ final class EditorGutter {
                     }
                 }
                 if marked {
-                    _ = button("quote.bubble", String(localized: "editor.menu.see_excerpt"), at: CGPoint(x: left + controller.columnWidth + 4, y: (lines.last - Self.size / 2).rounded()), tint: true) { _ in
+                    _ = button("quote.bubble", String(localized: "editor.menu.see_excerpt"), at: CGPoint(x: left + controller.columnWidth + 4, y: y), tint: true) { _ in
                         model.showExcerpt(for: at)
                         controller.hooks.showNotes()
                     }
@@ -134,7 +134,7 @@ final class GutterButton: NSView, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         guard isHovered else { return }
-        NSColor.quaternaryLabelColor.setFill()
+        NSColor.quaternaryLabelColor.withAlphaComponent(0.25).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 
@@ -197,30 +197,17 @@ extension EditorController {
         return segmentIndex(at: offset(fragment.rangeInElement.location))
     }
 
-    /// The middle of a segment's first and last line, where the gutter's controls centre.
-    func lineCenters(_ index: Int) -> (first: CGFloat, last: CGFloat)? {
+    /// The middle of a segment's first line, where the gutter's controls centre.
+    func firstLineCenter(_ index: Int) -> CGFloat? {
         let range = range(ofSegment: index)
         guard let textRange = textRange(NSRange(location: range.location, length: max(1, range.length))) else { return nil }
-        let origin = textView.textContainerOrigin
-        var first: CGFloat?
-        var last: CGFloat = 0
-        layoutManager.enumerateTextLayoutFragments(from: textRange.location, options: [.ensuresLayout]) { fragment in
-            guard fragment.rangeInElement.location.compare(textRange.endLocation) == .orderedAscending else { return false }
-            let frame = fragment.layoutFragmentFrame
-            for line in fragment.textLineFragments {
-                let bounds = line.typographicBounds
-                // A tall line keeps its glyphs at its foot: the centre of a 24 pt glyph box
-                // there, or of a box's top while it is a box.
-                let glyphs = min(bounds.height, 22)
-                let center = origin.y + frame.minY + bounds.maxY - glyphs / 2
-                if first == nil {
-                    first = bounds.height > 60 ? origin.y + frame.minY + bounds.minY + 16 : center
-                }
-                last = bounds.height > 60 ? origin.y + frame.minY + bounds.maxY - 16 : center
-            }
-            return true
-        }
-        return first.map { ($0, last) }
+        layoutManager.ensureLayout(for: textRange)
+        guard let fragment = layoutManager.textLayoutFragment(for: textRange.location), let line = fragment.textLineFragments.first else { return nil }
+        let top = textView.textContainerOrigin.y + fragment.layoutFragmentFrame.minY
+        let bounds = line.typographicBounds
+        // A tall line keeps its glyphs at its foot: the centre of a 24 pt glyph box there, or
+        // of a box's top while it is a box.
+        return bounds.height > 60 ? top + bounds.minY + 16 : top + bounds.maxY - min(bounds.height, 22) / 2
     }
 
     // MARK: Dragging blocks

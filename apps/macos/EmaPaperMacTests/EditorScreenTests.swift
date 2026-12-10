@@ -149,15 +149,16 @@ import Testing
         )
     }
 
-    @MainActor static func model(_ app: AppModel) -> EditorModel {
-        EditorModel(documentID: 34, api: app.api, caches: app.caches, userID: 7, defaults: UserDefaults(suiteName: UUID().uuidString)!, saveDelay: .milliseconds(50))
+    /// A model whose settings (the folds) go to a store of its own, `suite`.
+    @MainActor static func model(_ app: AppModel, suite: String = UUID().uuidString) -> EditorModel {
+        EditorModel(documentID: 34, api: app.api, caches: app.caches, userID: 7, defaults: UserDefaults(suiteName: suite)!, saveDelay: .milliseconds(50))
     }
 
     /// A model loaded and its text laid out in a window's scroll view, as the editor view
     /// hosts it, at the reading window's size.
-    @MainActor static func laidOut(_ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760), saved: Locked<[String]>? = nil) async throws -> (EditorModel, EditorController, NSWindow) {
+    @MainActor static func laidOut(_ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760), saved: Locked<[String]>? = nil, suite: String = UUID().uuidString) async throws -> (EditorModel, EditorController, NSWindow) {
         let app = app(saved: saved)
-        let model = model(app)
+        let model = model(app, suite: suite)
         await model.load()
         try #require(model.isLoaded)
         let controller = EditorController(model: model, file: file, hooks: EditorHooks())
@@ -183,21 +184,23 @@ import Testing
         }
     }
 
-    /// Further down, through the view's own path: a jump set on the model once it loaded,
-    /// landing on the lists, code, the rule, a picture that is not there and the CJK text.
+    /// Further down, through the view's own path: a washed jump made once the text loaded,
+    /// landing on the lists, code, the rule, a picture that is not there and the CJK text,
+    /// with the way back to the title.
     @Test @MainActor func documentScrolled() async throws {
         for dark in [false, true] {
             let app = Self.app()
             let model = Self.model(app)
             var target: BlockAt?
             try await ScreenTests.show("editor-document-scrolled\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) {
-                if target == nil, model.isLoaded, let results = model.placed.first(where: { $0.block.src == "## Results" }) {
+                if target == nil, model.isLoaded, model.topBlock != nil, let results = model.placed.first(where: { $0.block.src == "## Results" }) {
                     target = results.at
-                    model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: results.at), wash: false)
+                    model.jump(to: results.at, wash: true)
                 }
                 return target != nil && model.scrollRequest == nil && model.topBlock == target
             }
             #expect(model.topBlock == target)
+            #expect(model.wayBack?.at == model.placed[0].at)
             #expect(model.editing == nil)
         }
     }
@@ -228,7 +231,9 @@ import Testing
     @Test @MainActor func wideAndFound() async throws {
         let app = Self.app()
         let model = Self.model(app)
-        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         defaults.set(ReaderMargins.wide.rawValue, forKey: ReaderMargins.storageKey)
         model.findQuery = "masked"
         let view = EditorView(model: model, file: .document).defaultAppStorage(defaults)
@@ -350,6 +355,8 @@ import Testing
         let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
         model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: false)
         Self.update(controller, model)
+        // Landed at once, not only on a later pass.
+        #expect(controller.topBlock() == target)
         for _ in 0..<40 where !controller.picturesSettled {
             try await Task.sleep(for: .milliseconds(50))
         }
@@ -438,8 +445,27 @@ import Testing
         controller.gutter.refresh()
         let index = try #require(controller.drawnIndex(for: target))
         let block = try #require(controller.blockFrame(index))
+        let firstLine = try #require(controller.firstLineCenter(index))
         #expect(markers().count == 1)
-        #expect(markers().allSatisfy { block.minY <= $0.midY && $0.midY <= block.maxY })
+        #expect(markers().allSatisfy { block.minY <= $0.midY && $0.midY <= block.maxY && abs($0.midY - firstLine) <= 1 })
+    }
+
+    /// A jump keeps the way back to where the reader was; scrolling back there later drops it.
+    @Test @MainActor func wayBackGoesOnceReached() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let first = model.placed[0].at
+        #expect(model.topBlock == first)
+        let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        model.jump(to: target)
+        Self.update(controller, model)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.topBlock == target)
+        #expect(model.wayBack?.at == first)
+        try await Task.sleep(for: .milliseconds(1400))
+        controller.scrollView.contentView.scroll(to: .zero)
+        #expect(model.topBlock == first)
+        #expect(model.wayBack == nil)
     }
 
     // MARK: Editing
@@ -533,7 +559,10 @@ import Testing
     /// A collapsed section draws its heading and the fold's note; its blocks are not drawn,
     /// and a jump into it lands on the heading.
     @Test @MainActor func collapsedSection() async throws {
-        let (model, controller, window) = try await Self.laidOut(.document)
+        // Folds are remembered: in a store this test removes.
+        let suite = UUID().uuidString
+        defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let (model, controller, window) = try await Self.laidOut(.document, suite: suite)
         defer { window.close() }
         let heading = try #require(model.placed.first { $0.block.src == "## Discussion" }).at
         let inside = try #require(model.placed.first { $0.block.src == "### Limitations" }).at
