@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The document's *Document* or *Notes* view in the native editor (docs/ios-editor.md):
-/// the column of blocks, and on an iPad or a Mac the notes beside it; the outline, find, the
+/// the column of blocks, and on an iPad the notes beside it; the outline, find, the
 /// way back, the status note and the notes' conflict.
 struct EditorScreen: View {
     let model: EditorModel

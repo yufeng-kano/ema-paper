@@ -1,6 +1,6 @@
 # The app's agent
 
-The native app's agent panel ([ios.md](./ios.md) § Screens, *Agent*), brought to the web panel's behaviour ([web.md](./web.md) § The agent panel, § The Files page's Agent card) on the iPhone, the iPad and the Mac ([mac.md](./mac.md) § Parts, *Agent*). It is the same conversation over the same routes ([api.md](./api.md) § Chat); this doc says what the app draws and does, and where it differs from the web.
+The native app's agent panel ([ios.md](./ios.md) § Screens, *Agent*), brought to the web panel's behaviour ([web.md](./web.md) § The agent panel, § The Files page's Agent card) on the iPhone, the iPad and the Mac ([mac.md](./mac.md) § Screens, *Agent*). It is the same conversation over the same routes ([api.md](./api.md) § Chat); this doc says what the app draws and does, and where it differs from the web.
 
 Code: `apps/ios/EmaPaper/Agent/`, its routes and payloads in `API/AgentAPI.swift`, its strings in `apps/ios/l10n/agent.json`.
 
@@ -47,7 +47,7 @@ The thread is the record (`GET /api/conversations/{id}`) plus the conversation's
 
 **Memory lines.** A `memory` call is not a step: each is a quiet line under its turn's answer, *Saved to memory: Term · text*, with **View** and the action its state offers, read from the memories as they are (the web's `memoryLineState`): saved → **Undo** (`DELETE /api/memories/{id}`); updated → **Undo** (`PUT` back `previous`); reverted → **Apply again**; forgotten → **Undo** (`POST` again with the call's id as `source_ref`); restored → **Remove again**; removed or unsaved → **Save again**; elsewhere and changed → View alone. The memories are read when the panel opens, when a `memory` event arrives and after each action.
 
-**A failed turn** is said in the reader's words: the web's `turnErrorKey` table (`out_of_credits`, `storage_full`, `model_unpriced`, the timeout, the upstream's credits and rate limit, the output limit, a declined request, too many steps, a full history, a document gone, a restart, an internal error, no upstream, `compact_empty`), else *This turn did not finish. Try sending it again.* The backend's text is the line's accessibility hint. No line offers a purchase ([mac.md](./mac.md) § App Store).
+**A failed turn** is said in the reader's words: the web's `turnErrorKey` table (`out_of_credits`, `storage_full`, `model_unpriced`, the timeout, the upstream's credits and rate limit, the output limit, a declined request, too many steps, a full history, a document gone, a restart, an internal error, no upstream, `compact_empty`), else *This turn did not finish. Try sending it again.* The backend's text is the line's accessibility hint. No line offers a purchase ([mac.md](./mac.md) § Platform and App Store).
 
 **Compaction.** A compaction turn draws no bubble. While it runs the thread ends in *Compacting the conversation…* with its steps above. Done, it is a divider: a hairline, *Conversation compacted* and the focus the reader gave, **View summary** opening the summary as markdown under it, and its credits. Everything above the latest divider is dimmed. Failed or cancelled, it is the usual line.
 

@@ -232,11 +232,7 @@ struct OriginalPane: View {
     }
 
     private var thumbnailsShown: Bool {
-        #if targetEnvironment(macCatalyst)
-        controller.showsThumbnails ?? true
-        #else
         controller.showsThumbnails ?? false
-        #endif
     }
 
     /// The level, which opens fit and the presets with the current one ticked; a fit ticks
@@ -309,9 +305,6 @@ struct OriginalPane: View {
                 if let file = loader.file {
                     ShareLink(item: file) { Label("originals.share", systemImage: "square.and.arrow.up") }
                     Button("action.quick_look", systemImage: "eye") { preview = file }
-                    #if targetEnvironment(macCatalyst)
-                    Button("originals.open_default", systemImage: "arrow.up.forward.app") { openURL(file) }
-                    #endif
                 } else if !source.downloadsOnOpen {
                     Button("originals.download", systemImage: "arrow.down.circle") { Task { await loader.load() } }
                         .disabled(loader.isLoading)

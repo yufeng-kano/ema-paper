@@ -340,7 +340,6 @@ struct FolderView: View {
             Menu("files.add", systemImage: "plus") {
                 listMenu
             }
-            #if !targetEnvironment(macCatalyst)
             // Taps pick rows while selecting; a tap opens otherwise.
             Button(editMode.isEditing ? LocalizedStringKey("action.done") : LocalizedStringKey("files.select")) {
                 withAnimation { editMode = editMode.isEditing ? .inactive : .active }
@@ -348,7 +347,6 @@ struct FolderView: View {
                     state.selection.clear()
                 }
             }
-            #endif
         }
         if let folder = library.folder(folderID) {
             ToolbarTitleMenu {
@@ -723,21 +721,11 @@ private struct SwipeActions: ViewModifier {
     }
 }
 
-/// The library rows' labels, here and in the Trash. The Mac's list puts each icon in a column
-/// only as wide as a text-sized one, which the rows' title-sized icons fill to the text; there
-/// the icon has a column of its own and a gap before the text.
+/// The library rows' labels, here and in the Trash: the icon in a column of its own and a
+/// gap before the text, so a title-sized icon never reaches the text.
 struct RowLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        #if targetEnvironment(macCatalyst)
-        HStack(spacing: 10) {
-            configuration.icon.frame(width: 36)
-            configuration.title
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
-        }
-        .padding(.vertical, 4)
-        #else
         Label(configuration)
-        #endif
     }
 }
 

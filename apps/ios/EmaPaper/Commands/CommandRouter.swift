@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// What the menu bar (and an iPad's keyboard shortcuts) can ask of a window
-/// (docs/mac.md § The Mac shell).
+/// What an iPad's keyboard shortcuts can ask of a window (docs/ios.md § Keyboard and
+/// commands).
 enum AppCommand: Hashable, Sendable {
     // File
     case newDocument, newFolder, upload, newChat
@@ -26,7 +26,7 @@ enum AppCommand: Hashable, Sendable {
 }
 
 /// One window's commands: each screen claims the ones it answers while it shows, and the
-/// last claim of a command wins (docs/mac.md § The Mac shell, *The command router*).
+/// last claim of a command wins (docs/ios.md § Keyboard and commands, *The command router*).
 @MainActor
 @Observable
 final class CommandRouter {
@@ -67,8 +67,8 @@ final class CommandRouter {
 }
 
 /// Whether a text field or a text view is being edited anywhere in the app: the commands
-/// whose keys text uses stand down meanwhile (docs/mac.md § The Mac shell, *Text keeps its
-/// keys*).
+/// whose keys text uses stand down meanwhile (docs/ios.md § Keyboard and commands, *Text
+/// keeps its keys*).
 @MainActor
 @Observable
 final class TextEditingMonitor {

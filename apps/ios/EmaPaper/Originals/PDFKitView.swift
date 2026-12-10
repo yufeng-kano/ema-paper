@@ -52,7 +52,7 @@ final class OriginalPDFView: PDFView {
     }
 }
 
-/// The PDF view and, on an iPad and the Mac, its thumbnails at the leading edge.
+/// The PDF view and, on an iPad, its thumbnails at the leading edge.
 final class PDFContainerView: UIView {
     let pdfView = OriginalPDFView()
     let thumbnails = PDFThumbnailView()

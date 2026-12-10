@@ -166,17 +166,6 @@ private struct UserMessageView: View {
                 .lineLimit(1...10)
                 .padding(10)
                 .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14))
-                #if targetEnvironment(macCatalyst)
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
-                    Task { await model.saveEdit(message, locale: context.locale) }
-                    return .handled
-                }
-                .onKeyPress(.escape) {
-                    model.cancelEdit()
-                    return .handled
-                }
-                #endif
             if let error = model.editError {
                 Text(verbatim: error).font(.footnote).foregroundStyle(.red)
             }
@@ -194,8 +183,8 @@ private struct UserMessageView: View {
         .onAppear { editing = true }
     }
 
-    /// Copy and Edit at the right, the pager at the left when there are versions: on hover
-    /// on the Mac, always on a touch screen.
+    /// Copy and Edit at the right, the pager at the left when there are versions, always
+    /// shown on a touch screen.
     private var controls: some View {
         HStack(spacing: 14) {
             if let versions = model.versions(ofTurn: message.turnID), versions.count > 1,
@@ -228,9 +217,6 @@ private struct UserMessageView: View {
         .buttonStyle(.plain)
         .font(.footnote)
         .foregroundStyle(.secondary)
-        #if targetEnvironment(macCatalyst)
-        .opacity(hovering ? 1 : 0)
-        #endif
     }
 }
 

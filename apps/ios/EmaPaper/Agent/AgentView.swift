@@ -308,11 +308,7 @@ private struct ConversationView: View {
     /// `/files?folder=<id>` or `/files?document=<id>`, opens the folder or the document.
     private func open(_ url: URL) {
         if url.scheme == "https" || url.scheme == "http" {
-            #if targetEnvironment(macCatalyst)
-            UIApplication.shared.open(url)
-            #else
             link = url
-            #endif
             return
         }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []

@@ -1,6 +1,6 @@
 # The app's originals
 
-The Original view of the native app ([ios.md](./ios.md) § The document view) on an iPhone, an iPad and the Mac ([mac.md](./mac.md) § Parts, *Originals*): the PDF, image, player, text and no-preview views, the More menu of an original, export, and the jump from a block of the document to its place in the file.
+The Original view of the native app ([ios.md](./ios.md) § The document view) on an iPhone and an iPad, and the rules the Mac app's Original follows ([mac.md](./mac.md) § Screens, *Original*): the PDF, image, player, text and no-preview views, the More menu of an original, export, and the jump from a block of the document to its place in the file.
 
 It is the web's result viewer and file viewer ([media-viewer.md](./media-viewer.md), [pdf-viewer.md](./pdf-viewer.md)) built from the system's own parts: PDFKit, a `UIScrollView`, `AVPlayerViewController`, Quick Look and the share sheet. Where the two differ, this doc says so and why.
 
@@ -134,7 +134,7 @@ controller.reveal(page: 4, box: box, back: .init(label: "Results") { … })   //
 - `reveal(page:box:)` and `reveal(page:box:back:)` — the jump; `dismissReveal()` drops the outline and the pill.
 - `zoomIn()`, `zoomOut()`, `zoomToActualSize()`, `zoomToFit()`, `showFind()` and `go(toPage:)` — what the bar's buttons, the keys and the page field do, for a menu bar to call too.
 - It keeps the loader, the opened PDF (password included), the find text, and the page and zoom last shown.
-- `OriginalCommands`, published as the focused scene value `originalCommands` while an Original view shows, carries the same actions, so the Mac's *View* and *Edit* menus ([mac.md](./mac.md) § The Mac shell) can offer Zoom and Find.
+- `OriginalCommands`, published as the focused scene value `originalCommands` while an Original view shows, carries the same actions, so an iPad keyboard's shortcuts ([ios.md](./ios.md) § Keyboard and commands) and the Mac app's *View* and *Edit* menus ([mac.md](./mac.md) § Windows and menus) can offer Zoom and Find.
 
 ## The image view
 
@@ -191,7 +191,7 @@ The `ellipsis.circle` button at the bar's end, on every original. Built when it 
 4. **The file**: *Export…* (§ Export), and once the file is on the device *Share…*, *Quick Look* and, on the Mac, *Open in Default App*. A file not on the device yet (a streamed video, a file with no preview) has *Download* in their place.
 
 - The file operations (*Rename*, *Duplicate*, *Show in Files*, *Move to Trash*) are the Files list's ([ios.md](./ios.md) § Screens, *Files*), not this menu's.
-- **No item links to the web app** ([mac.md](./mac.md) § App Store): no *Open in new tab*, no retry, no upgrade.
+- **No item links to the web app** ([mac.md](./mac.md) § Platform and App Store): no *Open in new tab*, no retry, no upgrade.
 - *Open in…* on an iPhone and an iPad is the share sheet's own list of apps.
 
 ## Export
@@ -210,6 +210,8 @@ The `ellipsis.circle` button at the bar's end, on every original. Built when it 
 - A refusal shows its message and changes nothing: *You are out of credits.* for a 402, with no word of buying; the server's message for 409 `not_convertible`, 413 and 429.
 
 ## Mac
+
+The Mac app ([mac.md](./mac.md) § Screens, *Original*), with PDFKit's `PDFView`, `AVPlayerView` and Quick Look of AppKit:
 
 - Everything above; the bar is the window's toolbar.
 - The thumbnails sidebar shows at first.

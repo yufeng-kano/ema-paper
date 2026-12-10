@@ -48,8 +48,6 @@
 	<string>$(EMA_WEB_URL)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<key>LSApplicationCategoryType</key>
-	<string>public.app-category.productivity</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
@@ -62,7 +60,7 @@
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
-		<string>$(EMA_MULTIPLE_SCENES)</string>
+		<false/>
 	</dict>
 	<key>UILaunchScreen</key>
 	<dict/>

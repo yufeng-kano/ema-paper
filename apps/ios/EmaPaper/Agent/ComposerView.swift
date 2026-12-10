@@ -171,7 +171,7 @@ struct Composer: View {
             .lineLimit(1...6)
             .padding(.horizontal, 6)
             .padding(.top, 4)
-            // Hardware keys: the Mac's, and an iPad's keyboard.
+            // An iPad's hardware keyboard.
             .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
                 guard menuOpen, !matches.isEmpty else { return .ignored }
                 active = (active + (press.key == .downArrow ? 1 : -1) + matches.count) % matches.count
@@ -194,20 +194,6 @@ struct Composer: View {
                 model.command = nil
                 return .handled
             }
-            #if targetEnvironment(macCatalyst)
-            // Return sends and ⇧Return starts a new line; with the menu open Return picks.
-            .onKeyPress(.return, phases: .down) { press in
-                if press.modifiers.contains(.shift) {
-                    return .ignored
-                }
-                if menuOpen, matches.indices.contains(active) {
-                    pick(matches[active])
-                } else {
-                    send()
-                }
-                return .handled
-            }
-            #endif
     }
 
     private func pick(_ option: CommandOption) {

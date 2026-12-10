@@ -112,11 +112,7 @@ private struct PDFReader: View {
     private var compact: Bool { sizeClass == .compact }
 
     private var showsThumbnails: Bool {
-        #if targetEnvironment(macCatalyst)
-        controller.showsThumbnails ?? true
-        #else
         controller.showsThumbnails ?? false
-        #endif
     }
 
     var body: some View {
@@ -179,11 +175,9 @@ private struct PDFReader: View {
                 indicatorShows = false
             }
         }
-        #if !targetEnvironment(macCatalyst)
         .sheet(item: $link) { target in
             SafariView(url: target.url).ignoresSafeArea()
         }
-        #endif
         .onDisappear {
             controller.pdfReady = false
             if find.isPresented {
@@ -192,12 +186,8 @@ private struct PDFReader: View {
         }
     }
 
-    /// A web link opens in the default browser on the Mac, in the in-app browser elsewhere.
+    /// A web link opens in the in-app browser.
     private func open(_ url: URL) {
-        #if targetEnvironment(macCatalyst)
-        openURL(url)
-        #else
         link = LinkTarget(url: url)
-        #endif
     }
 }

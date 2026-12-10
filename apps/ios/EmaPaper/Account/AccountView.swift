@@ -58,13 +58,11 @@ struct AccountView: View {
                 }
             }
         }
-        #if !targetEnvironment(macCatalyst)
         .sheet(isPresented: Binding(get: { legalPage != nil }, set: { if !$0 { legalPage = nil } })) {
             if let legalPage {
                 SafariView(url: legalPage).ignoresSafeArea()
             }
         }
-        #endif
         .sheet(isPresented: $showsDelete) {
             NavigationStack {
                 Form {
@@ -129,13 +127,8 @@ struct AccountView: View {
         .refreshable { await model.loadMe() }
     }
 
-    /// The in-app browser on an iPhone and an iPad; the Mac has none, and opens the default
-    /// browser (docs/mac.md § Platform).
+    /// The legal pages open in the in-app browser.
     private func openLegal(_ url: URL) {
-        #if targetEnvironment(macCatalyst)
-        openURL(url)
-        #else
         legalPage = url
-        #endif
     }
 }

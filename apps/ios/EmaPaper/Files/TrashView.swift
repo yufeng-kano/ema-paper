@@ -116,7 +116,6 @@ struct TrashView: View {
                     deleting = Deleting(items: library.trash, everything: true)
                 }
                 .disabled(library.trash.isEmpty)
-                #if !targetEnvironment(macCatalyst)
                 Button(editMode.isEditing ? LocalizedStringKey("action.done") : LocalizedStringKey("files.select")) {
                     withAnimation { editMode = editMode.isEditing ? .inactive : .active }
                     if !editMode.isEditing {
@@ -124,7 +123,6 @@ struct TrashView: View {
                     }
                 }
                 .disabled(library.trash.isEmpty)
-                #endif
             }
             if editMode.isEditing {
                 ToolbarItemGroup(placement: .bottomBar) {

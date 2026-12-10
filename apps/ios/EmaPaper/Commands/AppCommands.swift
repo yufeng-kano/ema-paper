@@ -1,9 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// The menu bar (docs/mac.md § The Mac shell): the standard menus, with the app's items
-/// sent to the focused window's router. On an iPad they are the keyboard's shortcuts and
-/// iPadOS's menu bar.
+/// The keyboard's shortcuts and iPadOS's menu bar (docs/ios.md § Keyboard and commands):
+/// the standard menus, with the app's items sent to the focused window's router.
 struct AppCommands: Commands {
     @FocusedValue(\.commandRouter) private var router
 

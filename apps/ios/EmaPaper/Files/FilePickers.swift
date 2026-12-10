@@ -1,13 +1,10 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
-#if !targetEnvironment(macCatalyst)
 import VisionKit
-#endif
 
 /// Where a file comes from: Files, Photos, or the document scanner, whose pages become one
 /// PDF (docs/ios.md § Screens, *Upload*). An upload and a chat attachment share the three.
-/// The Mac has no document scanner (docs/mac.md § Platform): it is never offered there.
 enum FileSource: Identifiable {
     case files, photos, scanner
     var id: Self { self }
@@ -20,11 +17,9 @@ struct FileSourceButtons: View {
     var body: some View {
         Button("pick.files", systemImage: "folder") { source = .files }
         Button("pick.photos", systemImage: "photo") { source = .photos }
-        #if !targetEnvironment(macCatalyst)
         if VNDocumentCameraViewController.isSupported {
             Button("pick.scan", systemImage: "doc.viewfinder") { source = .scanner }
         }
-        #endif
     }
 }
 
@@ -100,16 +95,13 @@ private struct FilePickers: ViewModifier {
     }
 }
 
-/// The document scanner, full screen; nothing on the Mac, which has none.
+/// The document scanner, full screen.
 private struct ScannerCover: ViewModifier {
     @Binding var source: FileSource?
     let onPicks: ([PickedFile]) -> Void
     let onError: (String) -> Void
 
     func body(content: Content) -> some View {
-        #if targetEnvironment(macCatalyst)
-        content
-        #else
         content
             .fullScreenCover(isPresented: Binding(get: { source == .scanner }, set: { if !$0 { source = nil } })) {
                 DocumentScanner { result in
@@ -125,7 +117,6 @@ private struct ScannerCover: ViewModifier {
                 }
                 .ignoresSafeArea()
             }
-        #endif
     }
 }
 
@@ -142,7 +133,6 @@ private struct PickedImage: Transferable {
     }
 }
 
-#if !targetEnvironment(macCatalyst)
 /// VisionKit's document scanner. Answers the scan as one PDF in the temporary directory,
 /// nil when the reader cancelled.
 private struct DocumentScanner: UIViewControllerRepresentable {
@@ -192,4 +182,3 @@ private struct DocumentScanner: UIViewControllerRepresentable {
         }
     }
 }
-#endif

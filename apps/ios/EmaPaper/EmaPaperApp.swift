@@ -2,9 +2,6 @@ import SwiftUI
 
 @main
 struct EmaPaperApp: App {
-    #if targetEnvironment(macCatalyst)
-    @UIApplicationDelegateAdaptor private var delegate: MacAppDelegate
-    #endif
     /// Nil while the app is only the host of its unit tests: they make their own models on
     /// stubs, and the host must not read the Keychain, the caches or the network of the
     /// app installed under the same bundle id.
@@ -24,26 +21,8 @@ struct EmaPaperApp: App {
                     .task { await model.watchSignOut() }
             }
         }
-        // The menu bar on the Mac, the keyboard's shortcuts on an iPad (docs/mac.md § The Mac
-        // shell).
+        // The keyboard's shortcuts on an iPad (docs/ios.md § Keyboard and commands).
         .commands { AppCommands() }
-        #if targetEnvironment(macCatalyst)
-        .defaultSize(width: 1200, height: 800)
-        .windowResizability(.contentMinSize)
-        #endif
-
-        #if targetEnvironment(macCatalyst)
-        // Settings… ⌘, opens its own window on the Mac.
-        WindowGroup("settings.title", id: "settings") {
-            if let model, model.isSignedIn {
-                SettingsView()
-                    .environment(model)
-                    .macWindow(minWidth: 640, minHeight: 480)
-            }
-        }
-        .defaultSize(width: 760, height: 600)
-        .windowResizability(.contentMinSize)
-        #endif
     }
 }
 
@@ -64,6 +43,5 @@ struct RootView: View {
         .focusedSceneValue(\.commandRouter, router)
         // The reader's theme (docs/ios-settings.md § General).
         .settingsAppearance()
-        .macWindow()
     }
 }

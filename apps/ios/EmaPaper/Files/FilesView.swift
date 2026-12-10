@@ -2,8 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The Files library: tabs for Files, the Agent and Settings on an iPhone, the folder tree in
-/// the sidebar on an iPad and the Mac (docs/ios.md § Screens, *Files*; docs/mac.md § The Mac
-/// shell).
+/// the sidebar on an iPad (docs/ios.md § Screens, *Files*).
 struct FilesView: View {
     let library: LibraryModel
     @Environment(AppModel.self) private var app
@@ -145,17 +144,13 @@ struct FilesView: View {
         }
     }
 
-    /// The settings window on the Mac, a sheet on an iPad, the tab on an iPhone.
+    /// A sheet on an iPad, the tab on an iPhone.
     private func openSettings() {
-        #if targetEnvironment(macCatalyst)
-        openWindow(id: "settings")
-        #else
         if sizeClass == .compact {
             tab = .settings
         } else {
             showsSettings = true
         }
-        #endif
     }
 
     /// Opens an address: a folder, or a document's folder with its row selected. An id the
@@ -175,7 +170,7 @@ struct FilesView: View {
     }
 }
 
-/// The sidebar of an iPad and the Mac: the top folder, the folder tree, the Agent, the Trash
+/// The sidebar of an iPad: the top folder, the folder tree, the Agent, the Trash
 /// and Settings. Its folders and its Trash take rows dropped on them.
 private struct Sidebar: View {
     let library: LibraryModel

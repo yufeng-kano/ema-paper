@@ -1,6 +1,6 @@
 # The app's reader and editor
 
-The native document view of the iOS and Mac app ([ios.md](./ios.md), [mac.md](./mac.md) § Parts, *Reader and editor*): a document's text and its notes, read and edited in place, in SwiftUI and TextKit 2. It is the web's result viewer ([web.md](./web.md) § Result viewer) brought to the app, and reads and writes the same files by the same rules. Where this doc says nothing, the web's rule holds; where the app differs, this doc says how and why.
+The native document view of the iOS app and the Mac app ([ios.md](./ios.md), [mac.md](./mac.md) § Screens, *Document*): a document's text and its notes, read and edited in place, in SwiftUI and TextKit 2. It is the web's result viewer ([web.md](./web.md) § Result viewer) brought to the app, and reads and writes the same files by the same rules. Where this doc says nothing, the web's rule holds; where the app differs, this doc says how and why.
 
 Code: `apps/ios/EmaPaper/Editor/`, routes in `apps/ios/EmaPaper/API/EditorAPI.swift`.
 

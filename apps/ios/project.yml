@@ -65,8 +65,6 @@ targets:
         EMASignInWithApple: $(EMA_SIGN_IN_WITH_APPLE)
         EMAGoogleIOSClientID: $(EMA_GOOGLE_IOS_CLIENT_ID)
         ITSAppUsesNonExemptEncryption: false
-        # The Mac App Store's category (docs/mac.md § App Store).
-        LSApplicationCategoryType: public.app-category.productivity
         # Plain HTTP to a local address, for a backend on this Mac, in Debug builds alone
         # (docs/ios.md § Configuration). Nothing wider, and never in Release.
         NSAppTransportSecurity:
@@ -74,10 +72,8 @@ targets:
         NSCameraUsageDescription: Ema Paper uses the camera to scan paper documents.
         # Asked when the reader saves a picture or a video from the share sheet or the page.
         NSPhotoLibraryAddUsageDescription: Ema Paper saves the pictures and videos you choose to your photo library.
-        # The settings window is a scene of its own on the Mac, and only there
-        # (docs/mac.md § The Mac shell): EMA_MULTIPLE_SCENES is YES for the Mac SDK alone.
         UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: $(EMA_MULTIPLE_SCENES)
+          UIApplicationSupportsMultipleScenes: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -97,23 +93,13 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(EMA_BUNDLE_ID)
         PRODUCT_NAME: EmaPaper
-        # iPhone, iPad, and the Mac with the Mac idiom: Mac Catalyst's *Optimize for Mac*
-        # (docs/mac.md § Platform).
-        TARGETED_DEVICE_FAMILY: "1,2,6"
-        SUPPORTS_MACCATALYST: YES
-        # One bundle identifier for both: one App Store record, one Sign in with Apple App
-        # ID, one Google iOS client.
-        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
-        # The Catalyst build is the Mac's, not the iPad binary on Apple silicon.
+        # iPhone and iPad. The Mac has its own app, apps/macos, under the same bundle
+        # identifier (docs/mac.md § Platform and App Store), so this one is not offered on a
+        # Mac, neither through Catalyst nor as the iPad app on Apple silicon.
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
-        # macOS 26, the Catalyst twin of iOS 26.
-        MACOSX_DEPLOYMENT_TARGET: "26.0"
-        ENABLE_HARDENED_RUNTIME: YES
-        # The Mac's sandbox, for the Mac SDK alone; the iOS build keeps EmaPaper.entitlements.
-        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": EmaPaper/EmaPaper-mac.entitlements
-        EMA_MULTIPLE_SCENES: NO
-        "EMA_MULTIPLE_SCENES[sdk=macosx*]": YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: YES
         CODE_SIGN_STYLE: Automatic
@@ -133,8 +119,6 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(EMA_BUNDLE_ID).tests
         GENERATE_INFOPLIST_FILE: YES
-        SUPPORTS_MACCATALYST: YES
-        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: NO
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/EmaPaper.app/EmaPaper
         BUNDLE_LOADER: $(TEST_HOST)
 schemes:
