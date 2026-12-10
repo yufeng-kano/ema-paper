@@ -183,6 +183,8 @@ struct FilesCommands {
     var selectAll: () -> Void
     var refresh: () -> Void
     var open: (() -> Void)?
+    /// A single document selected, in a window of its own.
+    var openInNewWindow: (() -> Void)?
     var rename: (() -> Void)?
     var duplicate: (() -> Void)?
     var trash: (() -> Void)?
