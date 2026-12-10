@@ -5,10 +5,16 @@ import SwiftUI
 struct MainWindow: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
-    @State private var state = WindowState()
+    @State private var state: WindowState
     @State private var columns = NavigationSplitViewVisibility.all
     @Environment(\.undoManager) private var undoManager
     @Environment(\.controlActiveState) private var activeState
+
+    /// `state` is a fresh window's, or a test's place to start from.
+    init(library: LibraryModel, state: WindowState = WindowState()) {
+        self.library = library
+        _state = State(initialValue: state)
+    }
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
