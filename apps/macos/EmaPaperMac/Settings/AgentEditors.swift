@@ -159,6 +159,8 @@ struct SettingsInstructionsRows: View {
     @State private var text = ""
     @State private var answerLanguage: String?
     @State private var translateLanguage: String?
+    /// The saved values the editor last showed; nil until they were read.
+    @State private var base: AgentSettings?
     @State private var isSaving = false
     @State private var showsContext = false
 
@@ -167,6 +169,10 @@ struct SettingsInstructionsRows: View {
     private var textChanged: Bool { text != (saved?.instructions ?? "") }
     private var languagesChanged: Bool {
         isChat && (answerLanguage != saved?.answerLanguage || translateLanguage != saved?.translateLanguage)
+    }
+    /// Something typed or picked over what the editor last showed.
+    private var hasDraft: Bool {
+        text != (base?.instructions ?? "") || answerLanguage != base?.answerLanguage || translateLanguage != base?.translateLanguage
     }
     private var isOver: Bool { maxChars.map { settingsLength(text) > $0 } ?? false }
 
@@ -198,12 +204,14 @@ struct SettingsInstructionsRows: View {
             }
         }
         .padding(.vertical, 2)
-        .onAppear(perform: reset)
-        // A fresh answer replaces what shows, never a draft being edited.
-        .onChange(of: saved) { old, _ in
-            if text == (old?.instructions ?? ""), answerLanguage == old?.answerLanguage, translateLanguage == old?.translateLanguage {
-                reset()
-            }
+        // A fresh answer, or the tab opened again, replaces what shows, never a draft being
+        // edited. A draft is judged against what the editor showed, not the previous
+        // answer: a refused save puts back settings the draft itself had replaced.
+        .onAppear {
+            if !hasDraft { reset() }
+        }
+        .onChange(of: saved) {
+            if !hasDraft { reset() }
         }
         .sheet(isPresented: $showsContext) {
             SettingsContextSheet(model: model)
@@ -242,6 +250,7 @@ struct SettingsInstructionsRows: View {
         text = saved?.instructions ?? ""
         answerLanguage = saved?.answerLanguage
         translateLanguage = saved?.translateLanguage
+        base = saved
     }
 
     private func save() {
@@ -337,7 +346,7 @@ struct SettingsContextSheet: View {
 struct SettingsMemoryFileSection: View {
     let model: AgentSettingsModel
     @State private var text = ""
-    /// The text the editor started from; nil until the file was read.
+    /// The file as the editor last took it; nil until it was read.
     @State private var base: String?
     @State private var isSaving = false
 
@@ -346,7 +355,9 @@ struct SettingsMemoryFileSection: View {
 
     var body: some View {
         Section {
-            if model.memoryFile == nil, model.memoryFileError == nil {
+            // Until this editor has read the file it has nothing to edit, even when the
+            // model holds an earlier read: Save would write an empty text over the file.
+            if base == nil, model.memoryFileError == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity)
             } else {
@@ -354,7 +365,7 @@ struct SettingsMemoryFileSection: View {
                     .font(.system(size: 12).monospaced())
                     .autocorrectionDisabled()
                     .settingsEditorBox(placeholder: "settings.memory_file.placeholder", isEmpty: text.isEmpty, height: 140)
-                    .disabled(model.memoryFile == nil)
+                    .disabled(base == nil)
             }
             HStack {
                 SettingsErrorText(message: model.memoryFileError)
@@ -364,12 +375,13 @@ struct SettingsMemoryFileSection: View {
                     .disabled(text == (base ?? ""))
                 Button("action.save") { save() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isSaving || saved == nil || text == base || isOver)
+                    .disabled(isSaving || base == nil || text == base || isOver)
             }
             .task {
                 await model.loadMemoryFile()
-                // A read never replaces what the reader typed.
-                if base == nil, let saved {
+                // A read never replaces what the reader typed. Untouched, the editor takes
+                // the file as it is now: the agent may have written to it meanwhile.
+                if let saved, base == nil || text == base {
                     text = saved
                     base = saved
                 }
