@@ -192,6 +192,9 @@ enum JSWhitespace {
     static let set: CharacterSet = {
         var set = CharacterSet.whitespacesAndNewlines
         set.insert(charactersIn: "\u{FEFF}")
+        // Foundation also counts U+200B and U+0085; JavaScript's `\s` and `trim()` do not, and the
+        // serializer's zero-width-space guard on a fence line inside code relies on that.
+        set.remove(charactersIn: "\u{200B}\u{0085}")
         return set
     }()
 
