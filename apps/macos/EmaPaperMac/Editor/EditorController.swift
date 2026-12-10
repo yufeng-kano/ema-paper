@@ -668,7 +668,9 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let isQuoted = (attributes[.emaLine] as? String)?.hasPrefix("q") == true || attributes[.emaQuoted] != nil
         if isQuoted {
             var bottom = textBottom
-            if end < storage.length {
+            // Through the gap to the next line of the same quote; the next quote has a bar
+            // of its own.
+            if end < storage.length, segmentIndex(at: end) == segmentIndex(at: location) {
                 let next = storage.attributes(at: end, effectiveRange: nil)
                 if (next[.emaLine] as? String)?.hasPrefix("q") == true || next[.emaQuoted] != nil {
                     bottom = frame.maxY
