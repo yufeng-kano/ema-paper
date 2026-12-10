@@ -156,6 +156,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             }
             scroll(to: request.ref.at, wash: request.wash)
         }
+        dropStaleUndo()
         gutter.refresh()
     }
 

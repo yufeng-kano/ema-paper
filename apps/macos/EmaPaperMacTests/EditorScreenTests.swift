@@ -322,6 +322,23 @@ import Testing
         #expect(ReaderMeasure(margins: .standard, isColumn: true).column(pane: 340) == notesColumn)
     }
 
+    /// A copy hands back markdown: whole blocks as their source, a part of a paragraph as the
+    /// markdown of what is selected.
+    @Test @MainActor func copyAsMarkdown() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let heading = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        let list = try #require(model.placed.first { $0.block.src.hasPrefix("- Linear probing") }).at
+        let headingRange = try #require(controller.range(of: heading))
+        let listRange = try #require(controller.range(of: list))
+        #expect(controller.markdown(of: NSRange(location: headingRange.location, length: NSMaxRange(listRange) - headingRange.location))
+            == "## Results\n\n- Linear probing improves by 1.3 points.\n- H<sub>2</sub>O is not in this paper.")
+        let paragraph = try #require(model.placed.first { $0.block.src.hasPrefix("We study") }).at
+        let start = try #require(controller.range(of: paragraph)).location
+        let bold = (controller.textView.string as NSString).range(of: "masked image modeling")
+        #expect(controller.markdown(of: NSRange(location: start, length: NSMaxRange(bold) - start)) == "We study **masked image modeling**")
+    }
+
     /// The backlink marker sits beside the block the notes quote, and nowhere else.
     @Test @MainActor func backlinkMarker() async throws {
         let (model, controller, window) = try await Self.laidOut(.document, size: CGSize(width: 1440, height: 900))
