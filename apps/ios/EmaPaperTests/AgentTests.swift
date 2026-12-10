@@ -543,7 +543,8 @@ private func tool(_ step: StepItem) -> ToolStep? {
                 return .json("{}", status: 404)
             }
         }
-        model.changeDelay = .zero
+        // Long enough for the read's frames, which arrive line by line, to make one batch.
+        model.changeDelay = .milliseconds(50)
         model.onChange = { changes.withLock { $0 += 1 } }
         await model.open(3)
         #expect(model.liveTurnID == "t3")
@@ -556,7 +557,8 @@ private func tool(_ step: StepItem) -> ToolStep? {
         #expect(model.events.byTurn["t3"]?.count == 3)
         #expect(model.events.byTurn["t1"]?.count == 1)
         // The edits of one read reload the document once.
-        #expect(changes.withLock { $0 } == 1)
+        let changeCount = changes.withLock { $0 }
+        #expect(changeCount == 1)
         #expect(model.liveTurnID == nil)
     }
 
