@@ -80,6 +80,9 @@ import Testing
         controller.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        // A Mac set to prefer tabs would join the test windows into one tabbed window.
+        NSWindow.allowsAutomaticWindowTabbing = false
+        window.tabbingMode = .disallowed
         window.contentViewController = controller
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.toolbarStyle = .unified

@@ -463,20 +463,12 @@ struct OpenDocumentView: View {
         Text("originals.facts.location \(OriginalFacts.location(path: document.path) ?? String(localized: "originals.facts.location.root"))")
     }
 
-    /// Retry, re-convert and convert, through the Files list's sheets (`ParseSheet`).
-    /// `original` is the document route's alone, so it is read from the document's row.
+    /// *Convert to Markdown…* on a PDF or an image kept as a file (docs/ios-originals.md
+    /// § Converting), through the Files list's sheet (`ParseSheet`). Retrying and
+    /// re-converting stay in the Files list's menu, as on the web: the viewer has neither.
     @ViewBuilder
     private var parseItems: some View {
         let document = model.document
-        if document.status == "failed", document.original == true, !row.isParsing {
-            Button((row.failedPages ?? 0) > 0 ? "files.retry_failed" : "files.retry_whole") { parseSheet = .retry(row) }
-        }
-        if row.reconvert?.status == "failed" {
-            Button("files.retry_failed") { parseSheet = .retry(row) }
-            Button("files.dismiss_reconvert") { Task { await library.dismissReconvert(document.id) } }
-        } else if document.kind == "pdf" || document.kind == "image", document.status == "succeeded", document.original == true, row.reconvert == nil, !row.isParsing {
-            Button("files.reconvert") { parseSheet = .reconvert(row) }
-        }
         if document.kind == "file", FileRow.convertible(document) {
             Button("originals.convert") { startConvert() }
                 .disabled(!canConvert)
