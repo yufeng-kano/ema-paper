@@ -1,0 +1,824 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The composer (docs/ios-agent.md § The composer; docs/web.md § The agent panel): the
+/// notice of a send that would be refused and the error line, the command menu over the
+/// field, then one rounded field holding the context chips, the command chip and the draft,
+/// and a foot with Attach, Commands, the model pill, the context ring and Send or Stop.
+///
+/// Return sends, ⌘Return too, ⇧Return starts a new line and ⌘. stops; a Return that
+/// confirms an input method's composition only confirms it.
+struct AgentComposer: View {
+    @Bindable var model: AgentModel
+    let library: LibraryModel
+    /// The panel's request for focus: a new conversation, an ask that waits.
+    let focusRequest: Int
+    let locale: String
+    let onSend: () -> Void
+    @Environment(AppModel.self) private var app
+    @State private var focused = false
+    /// The composer's own request for focus: the Commands control.
+    @State private var ownFocusRequest = 0
+    @State private var fieldHeight = AgentComposerField.height(lines: AgentComposerField.minLines)
+    /// The Commands control opened the menu over a draft that is not a command.
+    @State private var menuForced = false
+    /// Esc closed it for the command being typed; the next one opens it again.
+    @State private var menuDismissed = false
+    /// The row Return or Tab picks.
+    @State private var active = 0
+    @State private var importing = false
+
+    private var menuOpen: Bool {
+        focused && model.liveTurnID == nil && model.command == nil && !menuDismissed
+            && (menuForced || ComposerRules.commandQuery(model.draft) != nil)
+    }
+
+    private var matches: [CommandOption] {
+        ComposerRules.matchCommands(model.commandOptions, ComposerRules.commandQuery(model.draft) ?? "")
+    }
+
+    /// The command's argument hint while a command is picked, else what the field takes.
+    private var placeholder: String {
+        if let command = model.command {
+            return command.hint.isEmpty ? String(localized: "agent.arguments.placeholder") : command.hint
+        }
+        return String(localized: "agent.placeholder.commands")
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            notices
+            if menuOpen {
+                AgentCommandMenu(options: matches, active: active, loading: !model.skillsLoaded) { option in
+                    pick(option)
+                }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                chips
+                HStack(alignment: .top, spacing: 6) {
+                    if let command = model.command {
+                        AgentCommandChip(command: command) { model.command = nil }
+                            .padding(.top, 1)
+                    }
+                    field
+                }
+                foot
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
+            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.separator))
+            .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 12)
+        .fileImporter(
+            isPresented: $importing,
+            allowedContentTypes: (app.me?.limits.attachmentExtensions ?? []).compactMap { UTType(filenameExtension: String($0.dropFirst())) },
+            allowsMultipleSelection: true
+        ) { result in
+            guard case .success(let urls) = result else { return }
+            model.attachFiles(PickedFile.copies(of: urls), me: app.me)
+        }
+        .onChange(of: menuOpen) { _, open in
+            if open {
+                active = 0
+                Task { await model.loadSkills() }
+            }
+        }
+        .onChange(of: model.draft) { _, draft in
+            if ComposerRules.commandQuery(draft) == nil {
+                menuDismissed = false
+                if !draft.isEmpty {
+                    menuForced = false
+                }
+            }
+            active = 0
+        }
+    }
+
+    // MARK: Above the field
+
+    /// What would refuse a send, said before it is made, with the facts alone and no
+    /// purchase; a line the composer says once; the error of the last action.
+    @ViewBuilder private var notices: some View {
+        if model.creditsBlocked {
+            Label("agent.blocked.credits", systemImage: "exclamationmark.circle")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+        } else if model.storageFull {
+            Group {
+                if let storage = model.storage {
+                    Label("agent.blocked.storage \(storage.bytes.formatted(.byteCount(style: .file))) \(storage.quotaBytes.formatted(.byteCount(style: .file)))", systemImage: "externaldrive.badge.exclamationmark")
+                } else {
+                    Label("agent.blocked.storage.bare", systemImage: "externaldrive.badge.exclamationmark")
+                }
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+        }
+        if let notice = model.notice {
+            AgentErrorLine(text: notice) { model.notice = nil }
+        }
+        if let error = model.error {
+            AgentErrorLine(text: error) { model.error = nil }
+        }
+    }
+
+    // MARK: The chips
+
+    /// The place, then the selection, the sections and the attachments.
+    private var chips: some View {
+        AgentFlow(spacing: 5) {
+            switch model.scope {
+            case .document:
+                AgentChip(symbol: "doc.text", text: String(localized: "agent.context.document"), tint: .secondary.opacity(0.75))
+            case .library(let folderID):
+                // The open folder, *All Files* at the top; none until the library is read.
+                if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name {
+                    AgentChip(symbol: "folder", text: name)
+                }
+            }
+            if let selection = model.selection {
+                if model.selectionTooLong {
+                    AgentChip(symbol: "text.quote", text: String(localized: "agent.context.selection_too_long \(model.me?.limits.selectionMaxChars ?? 0)"), tint: .red) {
+                        model.removeSelection()
+                    }
+                } else {
+                    AgentChip(symbol: "text.quote", text: selection) { model.removeSelection() }
+                        .accessibilityLabel(Text("agent.selection"))
+                }
+            }
+            ForEach(model.sections) { section in
+                AgentChip(symbol: "number", text: String(localized: "agent.context.section \(section.title)")) {
+                    model.removeSection(section.id)
+                }
+            }
+            ForEach(model.attachments) { attachment in
+                AgentChip(symbol: attachment.kind == "image" ? "photo" : "doc", text: attachment.name) {
+                    Task { await model.remove(attachment) }
+                }
+                // The server is claiming them while a send posts.
+                .disabled(model.isSending)
+            }
+            if model.attaching > 0 {
+                ProgressView().controlSize(.small).frame(height: 22)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("agent.context.label"))
+    }
+
+    // MARK: The field
+
+    private var field: some View {
+        AgentComposerField(
+            text: $model.draft,
+            height: $fieldHeight,
+            focused: $focused,
+            focusRequest: focusRequest + ownFocusRequest,
+            editable: model.liveTurnID == nil,
+            onKey: key,
+            onPaste: { model.attachFiles($0, me: app.me) }
+        )
+        .frame(height: fieldHeight)
+        .overlay(alignment: .topLeading) {
+            if model.draft.isEmpty {
+                Text(verbatim: placeholder)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .padding(.horizontal, 2)
+    }
+
+    /// The keys the field hands over: Return sends or picks, the arrows, Tab and Esc work
+    /// the command menu, and Backspace in an empty field removes the command chip.
+    private func key(_ key: AgentComposerKey) -> Bool {
+        switch key {
+        case .send:
+            if menuOpen {
+                // Only a listed command is picked; a term with none waits, never sent as text.
+                if matches.indices.contains(active) {
+                    pick(matches[active])
+                }
+                return true
+            }
+            onSend()
+            return true
+        case .up, .down:
+            guard menuOpen, !matches.isEmpty else { return false }
+            active = (active + (key == .down ? 1 : -1) + matches.count) % matches.count
+            return true
+        case .tab:
+            guard menuOpen, matches.indices.contains(active) else { return false }
+            pick(matches[active])
+            return true
+        case .escape:
+            guard menuOpen else { return false }
+            menuDismissed = true
+            menuForced = false
+            return true
+        case .deleteOnEmpty:
+            guard model.command != nil else { return false }
+            model.command = nil
+            return true
+        }
+    }
+
+    private func pick(_ option: CommandOption) {
+        menuForced = false
+        model.pick(command: option)
+        ownFocusRequest += 1
+    }
+
+    // MARK: The foot
+
+    private var foot: some View {
+        HStack(spacing: 2) {
+            Button("agent.attach", systemImage: "paperclip") { importing = true }
+                .help(Text("agent.attach"))
+                .disabled(app.me == nil)
+            Button("agent.commands", systemImage: "slash.circle") { openCommands() }
+                .help(Text("agent.commands"))
+                .disabled(model.liveTurnID != nil)
+            if !model.models.isEmpty || model.turnEffort != nil {
+                AgentModelPill(model: model)
+                    .padding(.leading, 6)
+            }
+            AgentContextRing(model: model, locale: locale)
+            Spacer(minLength: 4)
+            if model.liveTurnID != nil {
+                Button {
+                    Task { await model.stop() }
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color(nsColor: .textBackgroundColor))
+                        .frame(width: 26, height: 26)
+                        .background(Color.primary, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(Text("agent.stop"))
+                .accessibilityLabel(Text("agent.stop"))
+                .keyboardShortcut(".", modifiers: .command)
+            } else {
+                Button(action: onSend) {
+                    Group {
+                        if model.isSending {
+                            ProgressView().controlSize(.small).tint(.white)
+                        } else {
+                            Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(width: 26, height: 26)
+                    .background(Color.accentColor.opacity(model.canSend ? 1 : 0.4), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(Text("agent.send"))
+                .accessibilityLabel(Text("agent.send"))
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!model.canSend)
+            }
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+    }
+
+    private func openCommands() {
+        guard model.liveTurnID == nil else { return }
+        if model.command == nil {
+            if model.draft.isEmpty {
+                model.draft = "/"
+            } else if ComposerRules.commandQuery(model.draft) == nil {
+                menuForced = true
+            }
+            menuDismissed = false
+        }
+        ownFocusRequest += 1
+    }
+}
+
+extension AgentModel {
+    /// Picked, dropped or pasted files: each is checked against the caps of `GET /api/me`
+    /// and uploads at once (docs/web.md § The agent panel, *Attachments*).
+    func attachFiles(_ files: [PickedFile], me: Me?) {
+        guard let limits = me?.limits else {
+            files.forEach { try? FileManager.default.removeItem(at: $0.url) }
+            return
+        }
+        for file in files {
+            Task { await attach(file, limits: limits) }
+        }
+    }
+}
+
+/// A red line under the head of the composer with a control that dismisses it.
+private struct AgentErrorLine: View {
+    let text: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: text)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button("action.dismiss", systemImage: "xmark", action: onDismiss)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+                .font(.system(size: 9, weight: .semibold))
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.red)
+        .padding(.horizontal, 6)
+    }
+}
+
+/// The picked command: its name in mono and its description, with a control that removes it.
+private struct AgentCommandChip: View {
+    let command: CommandOption
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(verbatim: "/\(command.name)").font(.system(size: 12).monospaced()).foregroundStyle(.tint)
+            if !command.description.isEmpty {
+                Text(verbatim: command.description).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: 140, alignment: .leading)
+            }
+            Button("agent.command.remove", systemImage: "xmark", action: onRemove)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(.fill.tertiary, in: Capsule())
+        // Its own width: the name whole, the description cut short, the field the rest.
+        .fixedSize()
+        .help(command.description)
+    }
+}
+
+/// The `/` menu over the field, on a menu's surface: the skills, then the conversation's
+/// own; the active row highlighted, a click picks.
+private struct AgentCommandMenu: View {
+    let options: [CommandOption]
+    let active: Int
+    let loading: Bool
+    let onPick: (CommandOption) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if loading && options.allSatisfy({ $0.group == .builtin }) {
+                Text("agent.loading").font(.system(size: 11)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.top, 8)
+            }
+            if options.isEmpty && !loading {
+                Text("agent.command.no_match").font(.system(size: 12)).foregroundStyle(.secondary).padding(10)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        section("agent.commands.skills", group: .skill)
+                        section("agent.commands.conversation", group: .builtin)
+                    }
+                    .padding(4)
+                }
+                .onChange(of: active) { _, row in
+                    if options.indices.contains(row) {
+                        proxy.scrollTo(options[row].id)
+                    }
+                }
+            }
+            .frame(maxHeight: 240)
+            .fixedSize(horizontal: false, vertical: options.count < 7)
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(.separator))
+        .shadow(color: .black.opacity(0.14), radius: 10, y: 3)
+    }
+
+    @ViewBuilder private func section(_ title: LocalizedStringKey, group: CommandOption.Group) -> some View {
+        let rows = options.enumerated().filter { $0.element.group == group }
+        if !rows.isEmpty {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
+                .padding(.bottom, 2)
+            ForEach(rows, id: \.element.id) { index, option in
+                Button {
+                    onPick(option)
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: "/\(option.name)").font(.system(size: 12).monospaced())
+                        Text(verbatim: option.description).font(.system(size: 11)).foregroundStyle(index == active ? .primary : .secondary).lineLimit(1)
+                        Spacer(minLength: 4)
+                        if !option.hint.isEmpty {
+                            Text(verbatim: option.hint).font(.system(size: 10).monospaced()).foregroundStyle(.tertiary).lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 26)
+                    .background(index == active ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .id(option.id)
+            }
+        }
+    }
+}
+
+/// The model the next turn runs on and the effort it would ask for, as a menu: the offered
+/// models, the current one checked and unavailable while a turn runs, then *Effort* with
+/// the levels the model takes (docs/web.md § The agent panel, *The model pill*).
+private struct AgentModelPill: View {
+    let model: AgentModel
+
+    private var modelName: String {
+        guard let id = model.modelID else { return String(localized: "agent.model.default") }
+        return model.models.first { $0.id == id }?.name ?? id
+    }
+
+    var body: some View {
+        Menu {
+            ForEach(model.models) { offered in
+                Toggle(isOn: Binding(get: { offered.id == model.modelID }, set: { _ in
+                    Task { await model.pick(model: offered.id) }
+                })) {
+                    Text(verbatim: offered.name ?? offered.id)
+                    Text(verbatim: offered.id)
+                }
+                // A conversation cannot move while it answers.
+                .disabled(model.liveTurnID != nil)
+            }
+            if let current = model.turnEffort {
+                Divider()
+                Menu("agent.effort") {
+                    let choices = model.effortChoices
+                    ForEach(choices.contains(current) ? choices : choices + [current], id: \.self) { level in
+                        Toggle(isOn: Binding(get: { level == current }, set: { _ in
+                            // The level ticked is the one turns already ask for: picking it saves
+                            // nothing, so a model that takes fewer levels keeps the reader's.
+                            if level != current {
+                                Task { await model.pick(effort: level) }
+                            }
+                        })) {
+                            Text(verbatim: effortName(level))
+                        }
+                    }
+                }
+            }
+        } label: {
+            // A borderless menu draws one text of its label: the model and the effort as one.
+            Text(verbatim: model.turnEffort.map { "\(modelName)  \(effortName($0))" } ?? modelName)
+                .font(.system(size: 11))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(Text("agent.model"))
+        .accessibilityLabel(Text("agent.model"))
+        .accessibilityValue(model.turnEffort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(verbatim: modelName))
+    }
+
+    /// A level's name from the catalog; one the app does not know shows as the server wrote it.
+    private func effortName(_ level: String) -> String {
+        switch level {
+        case "low": String(localized: "agent.effort.low")
+        case "medium": String(localized: "agent.effort.medium")
+        case "high": String(localized: "agent.effort.high")
+        case "xhigh": String(localized: "agent.effort.xhigh")
+        case "max": String(localized: "agent.effort.max")
+        default: level
+        }
+    }
+}
+
+/// The context ring: filled to `context_tokens / context_window`, the accent to 70 %, orange
+/// to 90 %, red past it; a click opens its card (docs/ios-agent.md § The model pill and the
+/// context ring).
+private struct AgentContextRing: View {
+    let model: AgentModel
+    let locale: String
+    @State private var showsCard = false
+
+    /// The fill, 0…1; nil on the draft and while the size is unknown.
+    static func fill(_ conversation: Conversation?) -> Double? {
+        guard let conversation, let tokens = conversation.contextTokens, let window = conversation.contextWindow, window > 0 else { return nil }
+        return min(1, Double(tokens) / Double(window))
+    }
+
+    static func label(_ conversation: Conversation?) -> String? {
+        guard let conversation, let tokens = conversation.contextTokens, let window = conversation.contextWindow, let fill = fill(conversation) else { return nil }
+        let short = IntegerFormatStyle<Int>.number.notation(.compactName)
+        return String(localized: "agent.ring.fill \(tokens.formatted(short)) \(window.formatted(short)) \(Int((fill * 100).rounded()))")
+    }
+
+    var body: some View {
+        let fill = Self.fill(model.conversation)
+        let label = Self.label(model.conversation) ?? String(localized: "agent.ring.empty")
+        Button {
+            showsCard.toggle()
+        } label: {
+            ZStack {
+                Circle().stroke(.quaternary, lineWidth: 2)
+                if let fill {
+                    Circle()
+                        .trim(from: 0, to: fill)
+                        .stroke(fill > 0.9 ? Color.red : fill > 0.7 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+            .frame(width: 14, height: 14)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel(Text("agent.ring"))
+        .accessibilityValue(Text(verbatim: label))
+        .popover(isPresented: $showsCard, arrowEdge: .top) {
+            AgentContextCard(model: model, locale: locale)
+        }
+    }
+}
+
+/// The ring's card: the tokens, the cache's state, the idle compaction switch and Compact now.
+private struct AgentContextCard: View {
+    let model: AgentModel
+    let locale: String
+
+    var body: some View {
+        let conversation = model.conversation
+        VStack(alignment: .leading, spacing: 10) {
+            Text("agent.ring").font(.system(size: 13, weight: .semibold))
+            Text(verbatim: AgentContextRing.label(conversation) ?? String(localized: "agent.ring.empty"))
+                .font(.system(size: 12))
+                .monospacedDigit()
+            if let conversation {
+                TimelineView(.periodic(from: .now, by: 30)) { timeline in
+                    if let line = cacheLine(conversation, now: timeline.date) {
+                        Text(verbatim: line).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Divider()
+            Toggle(isOn: Binding(
+                get: { model.chatSettings?.idleCompact ?? true },
+                set: { on in Task { await model.setIdleCompact(on) } }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("agent.ring.idle_compact").font(.system(size: 12))
+                    Text("agent.ring.idle_compact.detail").font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+            .disabled(model.chatSettings == nil)
+            Button("agent.ring.compact_now") {
+                Task { await model.compactNow(locale: locale) }
+            }
+            .controlSize(.small)
+            .disabled(conversation?.compactable != true || model.liveTurnID != nil || model.isSending)
+        }
+        .padding(14)
+        .frame(width: 280)
+    }
+
+    /// *Cache warm · 42 min left*, *Cache expired · …*, or *No cache on this model*.
+    private func cacheLine(_ conversation: Conversation, now: Date) -> String? {
+        if let warm = conversation.cacheWarmUntil {
+            if warm > now {
+                let minutes = max(1, Int((warm.timeIntervalSince(now) / 60).rounded(.up)))
+                return String(localized: "agent.ring.cache_warm \(minutes)")
+            }
+            if let credits = conversation.recacheCredits {
+                return String(localized: "agent.ring.cache_expired \(credits.formatted(.number.precision(.fractionLength(0...1))))")
+            }
+            return String(localized: "agent.ring.cache_expired.bare")
+        }
+        // Null on a conversation that has run: its model keeps no cache.
+        return conversation.contextTokens != nil ? String(localized: "agent.ring.cache_none") : nil
+    }
+}
+
+// MARK: The field itself
+
+/// What the field hands the composer instead of editing with it.
+enum AgentComposerKey {
+    case send, up, down, tab, escape, deleteOnEmpty
+}
+
+/// The draft in an `NSTextView`, two lines tall and growing to eight: its keys go through
+/// `doCommandBy`, which an input method's composition never reaches, so a Return that
+/// confirms Chinese or Japanese only confirms it.
+struct AgentComposerField: NSViewRepresentable {
+    @Binding var text: String
+    @Binding var height: CGFloat
+    @Binding var focused: Bool
+    let focusRequest: Int
+    let editable: Bool
+    let onKey: (AgentComposerKey) -> Bool
+    /// Files or a picture pasted into the field: attached, not typed.
+    let onPaste: ([PickedFile]) -> Void
+
+    static let font = NSFont.systemFont(ofSize: 13)
+    static let minLines = 2
+    static let maxLines = 8
+
+    static func height(lines: Int) -> CGFloat {
+        ceil(font.ascender - font.descender + font.leading) * CGFloat(lines)
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let textView = AgentComposerTextView(usingTextLayoutManager: true)
+        textView.delegate = context.coordinator
+        textView.onFocus = { [weak coordinator = context.coordinator] focused in
+            coordinator?.focusChanged(focused)
+        }
+        textView.onPaste = { [weak coordinator = context.coordinator] files in
+            coordinator?.parent.onPaste(files)
+        }
+        textView.font = Self.font
+        textView.textColor = .labelColor
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.drawsBackground = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.textContainerInset = .zero
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.string = text
+        textView.setAccessibilityLabel(String(localized: "agent.placeholder"))
+        let scroll = NSScrollView()
+        scroll.documentView = textView
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let textView = scroll.documentView as? NSTextView else { return }
+        if textView.string != text, !textView.hasMarkedText() {
+            textView.string = text
+        }
+        textView.isEditable = editable
+        if context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            Task { @MainActor in
+                textView.window?.makeFirstResponder(textView)
+                textView.setSelectedRange(NSRange(location: (textView.string as NSString).length, length: 0))
+            }
+        }
+        context.coordinator.measure(textView, width: scroll.contentSize.width)
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: AgentComposerField
+        var focusRequest: Int
+
+        init(_ parent: AgentComposerField) {
+            self.parent = parent
+            focusRequest = parent.focusRequest
+        }
+
+        func focusChanged(_ focused: Bool) {
+            Task { @MainActor [self] in
+                if parent.focused != focused {
+                    parent.focused = focused
+                }
+            }
+        }
+
+        /// The height the text needs at `width`, from two lines to eight.
+        func measure(_ textView: NSTextView, width: CGFloat) {
+            guard width > 0 else { return }
+            var string = textView.string
+            // A trailing line break opens a line of its own.
+            if string.isEmpty || string.hasSuffix("\n") {
+                string += " "
+            }
+            let used = (string as NSString).boundingRect(
+                with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: AgentComposerField.font]
+            ).height
+            let height = min(max(ceil(used), AgentComposerField.height(lines: AgentComposerField.minLines)), AgentComposerField.height(lines: AgentComposerField.maxLines))
+            guard abs(height - parent.height) > 0.5 else { return }
+            Task { @MainActor [self] in
+                parent.height = height
+            }
+        }
+
+        func textDidChange(_ notification: Notification) {
+            guard let textView = notification.object as? NSTextView else { return }
+            parent.text = textView.string
+            measure(textView, width: textView.enclosingScrollView?.contentSize.width ?? textView.bounds.width)
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if textView.hasMarkedText() {
+                return false
+            }
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)):
+                if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+                    textView.insertText("\n", replacementRange: textView.selectedRange())
+                    return true
+                }
+                return parent.onKey(.send)
+            case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+                textView.insertText("\n", replacementRange: textView.selectedRange())
+                return true
+            case #selector(NSResponder.moveUp(_:)):
+                return parent.onKey(.up)
+            case #selector(NSResponder.moveDown(_:)):
+                return parent.onKey(.down)
+            case #selector(NSResponder.insertTab(_:)):
+                if parent.onKey(.tab) {
+                    return true
+                }
+                textView.window?.selectNextKeyView(nil)
+                return true
+            case #selector(NSResponder.insertBacktab(_:)):
+                textView.window?.selectPreviousKeyView(nil)
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                // Esc closes the menu, and never opens the text view's completions.
+                _ = parent.onKey(.escape)
+                return true
+            case #selector(NSResponder.deleteBackward(_:)):
+                return textView.string.isEmpty && parent.onKey(.deleteOnEmpty)
+            default:
+                return false
+            }
+        }
+    }
+}
+
+/// The field's text view: says when it gains and loses focus, and attaches what a paste
+/// carries besides text.
+private final class AgentComposerTextView: NSTextView {
+    var onFocus: ((Bool) -> Void)?
+    var onPaste: (([PickedFile]) -> Void)?
+
+    override func becomeFirstResponder() -> Bool {
+        let became = super.becomeFirstResponder()
+        if became {
+            onFocus?(true)
+        }
+        return became
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onFocus?(false)
+        }
+        return resigned
+    }
+
+    /// Files copied in Finder, or a picture with no text, are attached; text is pasted.
+    override func paste(_ sender: Any?) {
+        let board = NSPasteboard.general
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            onPaste?(PickedFile.copies(of: urls))
+            return
+        }
+        if board.string(forType: .string) == nil, let image = NSImage(pasteboard: board),
+           let tiff = image.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
+            let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)-image.png")
+            if (try? png.write(to: file)) != nil {
+                onPaste?([PickedFile(url: file, name: "image.png", mediaType: "image/png")])
+            }
+            return
+        }
+        super.paste(sender)
+    }
+}
