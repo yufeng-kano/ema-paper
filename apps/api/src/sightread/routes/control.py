@@ -35,7 +35,7 @@ from ..auth.api_keys import create_api_key
 from ..auth.apple import APPLE_NONCE_KEY, claims_bool, upsert_apple_user
 from ..auth.apple import client_secret as apple_client_secret
 from ..auth.apple import revoke as revoke_apple
-from ..auth.deps import AppCaller, AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession
 from ..auth.oidc import (
     DEV_LOGIN_FORM_KEY,
     DEV_USER_EMAIL,
@@ -397,7 +397,7 @@ class PreferencesPut(BaseModel):
 
 
 @router.put("/me/preferences", dependencies=[CsrfGuard])
-async def put_preferences(body: PreferencesPut, user: SessionUser, db: DbSession):
+async def put_preferences(body: PreferencesPut, user: AppUser, db: DbSession):
     """The reader's own preferences (docs/api.md): which view a converted PDF or image
     opens on the first time it is read (docs/web.md § Result viewer, *Original and
     Markdown*)."""
@@ -552,7 +552,7 @@ class ApiKeyCreate(BaseModel):
 
 
 @router.get("/keys")
-async def list_keys(user: SessionUser, db: DbSession):
+async def list_keys(user: AppUser, db: DbSession):
     rows = (
         (
             await db.execute(
@@ -579,7 +579,7 @@ async def list_keys(user: SessionUser, db: DbSession):
 
 
 @router.post("/keys", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def create_key(body: ApiKeyCreate, user: SessionUser, db: DbSession):
+async def create_key(body: ApiKeyCreate, user: AppUser, db: DbSession):
     row, plaintext = await create_api_key(db, user, body.name)
     await db.commit()
     # `key` is returned exactly once and never stored in plaintext (docs/auth.md).
@@ -593,7 +593,7 @@ async def create_key(body: ApiKeyCreate, user: SessionUser, db: DbSession):
 
 
 @router.delete("/keys/{key_id}", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
-async def revoke_key(key_id: int, user: SessionUser, db: DbSession) -> Response:
+async def revoke_key(key_id: int, user: AppUser, db: DbSession) -> Response:
     row = (
         await db.execute(select(ApiKey).where(ApiKey.id == key_id, ApiKey.user_id == user.id))
     ).scalar_one_or_none()
@@ -762,15 +762,10 @@ def _checked_instructions(value: str | None, settings: AppSettings) -> str | Non
 
 @router.put("/agents/{agent_name}/settings", dependencies=[CsrfGuard])
 async def put_agent_settings(
-    agent_name: str, body: AgentSettingsPut, caller: AppCaller, db: DbSession, settings: AppSettings
+    agent_name: str, body: AgentSettingsPut, user: AppUser, db: DbSession, settings: AppSettings
 ):
-    user, by_app = caller
     agent = _known_agent(agent_name)
     provided = body.model_fields_set
-    # The app's token changes the chat agent's effort and nothing else (docs/api.md § The
-    # app's bearer).
-    if by_app and (agent.name != CHAT.name or provided != {"effort"} or body.effort is None):
-        raise ApiError(403, "auth", "The app changes only the chat agent's effort")
     foreign = [
         name
         for name, owners in SETTING_OWNERS.items()
@@ -874,7 +869,7 @@ async def put_agent_settings(
 
 @router.get("/agents/chat/context")
 async def chat_agent_context(
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
     locale: str = Query(
@@ -960,7 +955,7 @@ async def chat_agent_context(
 
 
 @router.get("/agents/chat/memory-file")
-async def read_memory_file(user: SessionUser, settings: AppSettings):
+async def read_memory_file(user: AppUser, settings: AppSettings):
     """The chat agent's memory file as it is now, and how much of it a turn reads
     (docs/chat.md § Memory, *The memory file*)."""
     return {
@@ -974,9 +969,7 @@ class MemoryFilePut(BaseModel):
 
 
 @router.put("/agents/chat/memory-file", dependencies=[CsrfGuard])
-async def put_memory_file(
-    body: MemoryFilePut, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def put_memory_file(body: MemoryFilePut, user: AppUser, db: DbSession, settings: AppSettings):
     """The reader's own text, written as a revision of theirs under the workspace lock —
     taken first, then the user's row, the order every workspace mutation takes — and
     refused while any turn of the reader is unfinished, since a turn may be writing it

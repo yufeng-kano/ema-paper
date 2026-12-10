@@ -22,7 +22,7 @@ from sqlalchemy import func, select
 from ..agents import skills as skill_defs
 from ..agents import subagents as subagent_defs
 from ..agents.chat import SUBAGENT_TOOL_NAMES
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession
 from ..config import Settings
 from ..db.models import Skill, Subagent, utcnow
 from ..db.session import commit_or_conflict
@@ -279,13 +279,13 @@ def _refuse_reserved(kind: _Kind, name: str) -> None:
         raise ApiError(400, "invalid_request", kind.reserved_message)
 
 
-async def _list(kind: _Kind, user: SessionUser, db: DbSession) -> dict:
+async def _list(kind: _Kind, user: AppUser, db: DbSession) -> dict:
     resolved = kind.resolve(await _rows(kind, db, user.id))
     return {f"{kind.noun}s": [kind.payload(entry) for entry in resolved]}
 
 
 async def _create(
-    kind: _Kind, sent: dict, user: SessionUser, db: DbSession, settings: Settings
+    kind: _Kind, sent: dict, user: AppUser, db: DbSession, settings: Settings
 ) -> dict:
     name = _checked_name(sent["name"])
     _refuse_reserved(kind, name)
@@ -320,7 +320,7 @@ async def _update(
     kind: _Kind,
     name: str,
     body: BaseModel,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: Settings,
 ) -> dict:
@@ -370,7 +370,7 @@ async def _update(
     return await _resolved(kind, db, user.id, new_name)
 
 
-async def _delete(kind: _Kind, name: str, user: SessionUser, db: DbSession) -> Response:
+async def _delete(kind: _Kind, name: str, user: AppUser, db: DbSession) -> Response:
     row = await _row(kind, db, user.id, name)
     if row is None and name not in kind.builtin_names:
         raise ApiError(404, "invalid_request", f"No such {kind.noun}")
@@ -384,44 +384,44 @@ async def _delete(kind: _Kind, name: str, user: SessionUser, db: DbSession) -> R
 
 
 @router.get("/skills")
-async def list_skills(user: SessionUser, db: DbSession):
+async def list_skills(user: AppUser, db: DbSession):
     return await _list(SKILLS, user, db)
 
 
 @router.post("/skills", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def create_skill(body: SkillCreate, user: SessionUser, db: DbSession, settings: AppSettings):
+async def create_skill(body: SkillCreate, user: AppUser, db: DbSession, settings: AppSettings):
     return await _create(SKILLS, body.model_dump(), user, db, settings)
 
 
 @router.put("/skills/{name}", dependencies=[CsrfGuard])
 async def update_skill(
-    name: str, body: SkillUpdate, user: SessionUser, db: DbSession, settings: AppSettings
+    name: str, body: SkillUpdate, user: AppUser, db: DbSession, settings: AppSettings
 ):
     return await _update(SKILLS, name, body, user, db, settings)
 
 
 @router.delete("/skills/{name}", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
-async def delete_skill(name: str, user: SessionUser, db: DbSession) -> Response:
+async def delete_skill(name: str, user: AppUser, db: DbSession) -> Response:
     """One of the user's own is deleted; a built-in loses the user's edit — *restore
     default* — and is never itself deleted."""
     return await _delete(SKILLS, name, user, db)
 
 
 @router.get("/subagents")
-async def list_subagents(user: SessionUser, db: DbSession):
+async def list_subagents(user: AppUser, db: DbSession):
     return await _list(SUBAGENTS, user, db)
 
 
 @router.post("/subagents", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
 async def create_subagent(
-    body: SubagentCreate, user: SessionUser, db: DbSession, settings: AppSettings
+    body: SubagentCreate, user: AppUser, db: DbSession, settings: AppSettings
 ):
     return await _create(SUBAGENTS, body.model_dump(), user, db, settings)
 
 
 @router.put("/subagents/{name}", dependencies=[CsrfGuard])
 async def update_subagent(
-    name: str, body: SubagentUpdate, user: SessionUser, db: DbSession, settings: AppSettings
+    name: str, body: SubagentUpdate, user: AppUser, db: DbSession, settings: AppSettings
 ):
     return await _update(SUBAGENTS, name, body, user, db, settings)
 
@@ -429,6 +429,6 @@ async def update_subagent(
 @router.delete(
     "/subagents/{name}", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT
 )
-async def delete_subagent(name: str, user: SessionUser, db: DbSession) -> Response:
+async def delete_subagent(name: str, user: AppUser, db: DbSession) -> Response:
     """One of the user's own is deleted; a built-in loses the user's edit."""
     return await _delete(SUBAGENTS, name, user, db)

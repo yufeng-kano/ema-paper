@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 
 from ..agents import memory as memory_defs
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession
 from ..db.models import Conversation, Document, Memory, utcnow
 from ..db.session import commit_or_conflict
 from ..errors import ApiError
@@ -116,7 +116,7 @@ DELETED_UNDERNEATH = "The document or conversation was just deleted"
 
 
 @router.get("/memories")
-async def list_memories(user: SessionUser, db: DbSession):
+async def list_memories(user: AppUser, db: DbSession):
     rows = (
         await db.execute(
             _listed()
@@ -128,9 +128,7 @@ async def list_memories(user: SessionUser, db: DbSession):
 
 
 @router.post("/memories", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def create_memory(
-    body: MemoryCreate, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def create_memory(body: MemoryCreate, user: AppUser, db: DbSession, settings: AppSettings):
     kind = _checked_kind(body.kind)
     text = _checked_text(body.text, settings)
     if body.document_id is not None:
@@ -164,7 +162,7 @@ async def create_memory(
 
 @router.put("/memories/{memory_id}", dependencies=[CsrfGuard])
 async def update_memory(
-    memory_id: int, body: MemoryUpdate, user: SessionUser, db: DbSession, settings: AppSettings
+    memory_id: int, body: MemoryUpdate, user: AppUser, db: DbSession, settings: AppSettings
 ):
     await lock_user(db, user.id)
     row = await _owned_memory(db, user.id, memory_id)
@@ -190,7 +188,7 @@ async def update_memory(
 @router.delete(
     "/memories/{memory_id}", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT
 )
-async def delete_memory(memory_id: int, user: SessionUser, db: DbSession) -> Response:
+async def delete_memory(memory_id: int, user: AppUser, db: DbSession) -> Response:
     await lock_user(db, user.id)
     row = await _owned_memory(db, user.id, memory_id)
     await db.delete(row)
@@ -199,7 +197,7 @@ async def delete_memory(memory_id: int, user: SessionUser, db: DbSession) -> Res
 
 
 @router.delete("/memories", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
-async def clear_memories(user: SessionUser, db: DbSession) -> Response:
+async def clear_memories(user: AppUser, db: DbSession) -> Response:
     """*Clear all memories*: every row goes; the switches on the agent's settings stay."""
     await lock_user(db, user.id)
     await db.execute(delete(Memory).where(Memory.user_id == user.id))

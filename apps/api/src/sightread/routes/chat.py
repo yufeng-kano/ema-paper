@@ -30,7 +30,7 @@ from ..agents import memory as memory_defs
 from ..agents import skills as skill_defs
 from ..agents.chat import TURN_CONTEXT
 from ..agents.summary import TITLE_MAX_CHARS
-from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession
 from ..billing import ledger
 from ..billing.credits import credits_for_usd
 from ..db.models import (
@@ -1444,7 +1444,7 @@ def workspace_payload(usage: StorageUsage, quota: int) -> dict:
 
 
 @router.get("/sandbox")
-async def sandbox_status(user: SessionUser, db: DbSession, settings: AppSettings):
+async def sandbox_status(user: AppUser, db: DbSession, settings: AppSettings):
     client = SandboxClient(settings)
     try:
         runner = await client.status(user.id)
@@ -1462,7 +1462,7 @@ async def sandbox_status(user: SessionUser, db: DbSession, settings: AppSettings
 
 
 @router.post("/sandbox/stop", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
-async def sandbox_stop(user: SessionUser, settings: AppSettings) -> Response:
+async def sandbox_stop(user: AppUser, settings: AppSettings) -> Response:
     try:
         await SandboxClient(settings).stop(user.id)
     except SandboxUnavailable as exc:
@@ -1471,7 +1471,7 @@ async def sandbox_stop(user: SessionUser, settings: AppSettings) -> Response:
 
 
 @router.post("/sandbox/reset", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
-async def sandbox_reset(user: SessionUser, settings: AppSettings) -> Response:
+async def sandbox_reset(user: AppUser, settings: AppSettings) -> Response:
     try:
         await SandboxClient(settings).reset(user.id)
     except SandboxUnavailable as exc:

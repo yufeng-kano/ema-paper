@@ -7,7 +7,7 @@ Two planes, one FastAPI app.
   - The routes under `/v1/library/documents/{id}` additionally accept a document ticket (`srd_...`, [auth.md](./auth.md) § 6) for that one document.
   - An OAuth access token reaches `/v1/library*` too: every live grant holds `library` and `organize` ([auth.md](./auth.md) § 4).
 - **Control plane `/api/*`** — session cookie (Google OIDC), consumed by the Nuxt web app.
-  - A few of its routes also take the iOS app's access token (§ The app's bearer).
+  - Its routes also take the iOS and Mac app's access token, but for the operator console, sign-in and buying (§ The app's bearer).
 
 **Upstream.** Every call goes to **Kano Proxy** on the operator's own key ([chat.md](./chat.md), [auth.md](./auth.md) § 3). There are no user-defined upstreams.
 
@@ -318,25 +318,37 @@ Every route answers for the caller's live rows only: a document in the Trash, or
 
 ### The app's bearer
 
-The iOS app ([ios.md](./ios.md)) holds no session cookie. It presents the access token of its own OAuth grant, the one that holds the `chat` scope ([auth.md](./auth.md) § 4, *The iOS app*), as `Authorization: Bearer`.
+The iOS app, and the Mac app built from it ([ios.md](./ios.md), [mac.md](./mac.md)), holds no session cookie. It presents the access token of its own OAuth grant, the one that holds the `chat` scope ([auth.md](./auth.md) § 4, *The iOS app*), as `Authorization: Bearer`.
 
-These control-plane routes take it in place of the cookie, and answer as they answer the web app:
+The app does what the web app does, except buying and the operator console. So every control-plane route takes its token in place of the cookie and answers as it answers the web app, with no limit of its own, except these, which take the cookie only and answer the app's token **401**:
 
-- `GET /api/me`;
-- `GET /api/agents/{name}/models`, the models an agent may run, for the chat models a conversation may move to;
-- `GET /api/agents`, read only and whole (the reader's prompts and instructions included), from which the app takes the chat agent's effort;
-- `PUT /api/agents/chat/settings` with a level in `effort` and no other field, for the composer's effort menu. Any other field, a `null` effort, an empty body or any other agent is **403** `auth` for the app's token: the prompt, the instructions, the languages, the memory switches and the model are the web's settings;
-- `POST /api/attachments` and `DELETE /api/attachments/{id}`;
-- `DELETE /api/account`, so an account can be deleted from inside the app, as the App Store requires of an app that signs accounts in;
-- every route under § Chat: the document's and the library's conversation lists, and `/api/conversations/{id}…`.
+| Kept to the cookie | Why |
+|--------------------|-----|
+| every route under `/api/admin` | the operator console is the web's alone; it answers any `Authorization` header **401**, even beside a valid cookie (§ The operator console) |
+| `/api/auth/*`: the Google and Apple flows, `POST /api/auth/logout`, the dev login | they make and end the web session; the app signs in and out through the OAuth server ([auth.md](./auth.md) § 4) |
+| `POST /api/billing/checkout`, `POST /api/billing/packs/checkout` | they start a purchase |
+| `POST /api/billing/portal` | Pay's customer portal manages and buys subscriptions |
+| `POST /api/billing/redeem` | a code that adds credits or plan days is an unlock outside the App Store's In-App Purchase ([mac.md](./mac.md) § App Store) |
+
+What the app's token opens, by section:
+
+- § Account: `GET /api/me`, `PUT /api/me/preferences`, `DELETE /api/account` (so an account can be deleted from inside the app, as the App Store requires of an app that signs accounts in), `GET/POST /api/keys` and `DELETE /api/keys/{id}`.
+- § Agents: every route, `PUT /api/agents/{agent}/settings` with every field it takes, and the context and the memory file.
+- § Skills and subagents, § Memories: every route.
+- § Chat: every route, the attachments, both conversation lists, and `/api/conversations/{id}…` with the edit, the versions, the rename and the delete.
+- § Sandbox and billing: `GET /api/sandbox`, `POST /api/sandbox/stop` and `/reset`, and `GET /api/billing`, the plan, the balance and the limits the app's Usage section shows as facts. `GET /api/billing/catalog` is public and `POST /api/billing/pay-webhook` signed, so neither reads a credential.
+- § The library: every route, the upload of any file, a new markdown document, the content and notes saves with `base_revision`, the revert, the inserted images, the Trash with *Empty Trash* and *Delete Immediately*, the retry, the re-convert and the convert.
+
+`GET /api/site` is public.
 
 Rules:
 
 - A live session cookie answers first, as on every control-plane route. Without one, the `Authorization` header is read.
 - **401** `auth` for a token that is invalid, expired or revoked, for one whose grant lacks `chat` (a connector's), and for an API key or a ticket.
 - A mutation still needs the `X-Requested-With` header (**403** `auth` without), so the app sends it on every request.
-- Every other control-plane route takes the cookie only, and answers the app's token **401**.
-- The rest of what the app does runs on the data plane with the same token (§ Data plane).
+- The app can mint an API key with its token, as the reader can on the web: an API key is the account's own credential, and the reader holds the app's.
+- A control-plane route added later takes the app's token too, unless it belongs to one of the groups kept to the cookie above.
+- The data plane takes the same token (§ Data plane).
 
 ### Account
 
@@ -374,7 +386,7 @@ Rules:
 
 **`DELETE /api/account`**
 
-- Deletes every row and every file of the user, at once ([auth.md](./auth.md) § Deleting the account) → 204, the session cookie cleared as logout clears it. The iOS app's token is taken too (§ The app's bearer).
+- Deletes every row and every file of the user, at once ([auth.md](./auth.md) § Deleting the account) → 204, the session cookie cleared as logout clears it. The app's token is taken too (§ The app's bearer).
 - **409** `subscription_active` while a subscription still renews: cancel it in the portal first.
 - **409** `checkout_open` while a checkout the user opened can still be paid (younger than `KANO_PAY_CHECKOUT_LIFETIME_SECONDS`).
 - **503** `pay_unavailable` when Pay cannot be reached to say and the user has a subscription or a checkout on record.

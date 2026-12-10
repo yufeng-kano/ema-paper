@@ -15,12 +15,10 @@ What the app does:
 
 What it leaves to the web app:
 
-- editing a document's text block by block, revisions and reverts;
-- agent settings, skills, subagents and memories, but for the chat agent's effort, which the composer's model sheet sets (§ Screens, *Agent*);
-- API keys, billing, checkout and redeem codes;
-- *Delete Immediately* and *Empty Trash*;
-- uploading a file that is not a PDF or an image, since the data plane files parses only ([api.md](./api.md) § The library on the data plane);
+- buying: plans, top-up packs, checkout, the customer portal and redeem codes. The app shows the plan, the credits and the limits as facts ([mac.md](./mac.md) § App Store);
 - the operator console.
+
+Everything else the web app does, the app does too, with its token on the control plane ([api.md](./api.md) § The app's bearer, [mac.md](./mac.md) § Parts).
 
 The app has no link to the web app and offers no purchase. The reader reaches those in a browser, outside the app. Its only links to the web are the two legal pages under Account.
 
