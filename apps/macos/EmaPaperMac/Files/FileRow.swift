@@ -1,0 +1,178 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One row of the Files table: a folder or a document, with the values its columns sort by.
+struct FileRow: Identifiable {
+    let id: LibraryItem
+    let name: String
+    let kind: String
+    let size: Int?
+    let date: Date?
+    let document: Library.Document?
+
+    var isFolder: Bool { id.isFolder }
+    var sizeKey: Int { size ?? -1 }
+    var dateKey: Date { date ?? .distantPast }
+
+    var sizeText: String {
+        size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "—"
+    }
+
+    var dateText: String {
+        date?.formatted(date: .abbreviated, time: .shortened) ?? ""
+    }
+
+    init(folder: Library.Folder) {
+        id = .folder(folder.id)
+        name = folder.name
+        kind = String(localized: "files.kind.folder")
+        size = nil
+        date = nil
+        document = nil
+    }
+
+    init(document: Library.Document) {
+        id = .document(document.id)
+        name = document.name
+        kind = Self.kind(of: document)
+        size = document.storageBytes ?? (document.kind == "file" ? document.sizeBytes : nil)
+        date = document.createdAt
+        self.document = document
+    }
+
+    /// What a kept file is, by the media type the server gives, else by its name's extension.
+    static func fileType(_ document: Library.Document) -> UTType? {
+        guard document.kind == "file" else { return nil }
+        return document.mediaType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: (document.name as NSString).pathExtension)
+    }
+
+    static func kind(of document: Library.Document) -> String {
+        switch document.kind {
+        case "pdf": String(localized: "files.kind.pdf")
+        case "image": String(localized: "files.kind.image")
+        case "markdown": String(localized: "files.kind.markdown")
+        // The system's own name for the type, in the reader's language.
+        default: fileType(document)?.localizedDescription ?? String(localized: "files.kind.file")
+        }
+    }
+
+    /// A kept PDF or image, which *Convert to Markdown…* makes a parse.
+    static func convertible(_ document: Library.Document) -> Bool {
+        guard let type = fileType(document) else { return false }
+        return type.conforms(to: .pdf) || type.conforms(to: .image)
+    }
+
+    static func symbol(of document: Library.Document) -> String {
+        switch document.kind {
+        case "image": return "photo"
+        case "pdf": return "doc.richtext"
+        case "file":
+            guard let type = fileType(document) else { return "doc" }
+            return if type.conforms(to: .pdf) { "doc.richtext" }
+                else if type.conforms(to: .image) { "photo" }
+                else if type.conforms(to: .movie) { "film" }
+                else if type.conforms(to: .audio) { "waveform" }
+                else if type.conforms(to: .archive) { "doc.zipper" }
+                else if type.conforms(to: .spreadsheet) { "tablecells" }
+                else if type.conforms(to: .presentation) { "rectangle.on.rectangle" }
+                else { "doc" }
+        default: return "doc.text"
+        }
+    }
+}
+
+/// A row's icon: the blue folder, a document's type, or a spinner while it converts.
+struct FileIcon: View {
+    let row: FileRow
+
+    var body: some View {
+        Group {
+            if let document = row.document {
+                if document.isParsing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: FileRow.symbol(of: document))
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Image(systemName: "folder")
+                    .foregroundStyle(.tint)
+            }
+        }
+        .font(.system(size: 14))
+        .frame(width: 18)
+    }
+}
+
+/// A parse's state after its name: queued, converting with its pages, checking, failed.
+struct ParseState: View {
+    let document: Library.Document
+
+    var body: some View {
+        Group {
+            switch document.status {
+            case "queued": Text("files.state.queued")
+            case "running":
+                if let progress = document.progress, progress.done < progress.total {
+                    Text("files.state.progress \(progress.done) \(progress.total)")
+                } else if document.checking == true || document.progress != nil {
+                    Text("files.state.checking")
+                } else {
+                    Text("files.state.running")
+                }
+            case "failed":
+                if let pages = document.failedPages, pages > 0 {
+                    Text("files.state.failed_pages \(pages)").foregroundStyle(.red)
+                } else {
+                    Text("files.state.failed").foregroundStyle(.red)
+                }
+            default:
+                if let reconvert = document.reconvert {
+                    if reconvert.status == "failed" {
+                        Text("files.state.reconvert_failed").foregroundStyle(.red)
+                    } else {
+                        Text("files.state.reconverting")
+                    }
+                }
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+    }
+}
+
+extension PickedFile {
+    /// Copies of files the open panel picked, made while their security scope is open:
+    /// the pick outlives neither.
+    static func copies(of urls: [URL]) -> [PickedFile] {
+        urls.compactMap { url in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(url.lastPathComponent)")
+            guard (try? FileManager.default.copyItem(at: url, to: copy)) != nil else { return nil }
+            let type = (try? url.resourceValues(forKeys: [.contentTypeKey]).contentType) ?? UTType(filenameExtension: url.pathExtension)
+            return PickedFile(url: copy, name: url.lastPathComponent, mediaType: type?.preferredMIMEType ?? "application/octet-stream")
+        }
+    }
+}
+
+/// What the menu bar's File, Edit and Go items do while a folder shows; nil where an item
+/// does not apply now, which disables it.
+struct FilesCommands {
+    var newDocument: () -> Void
+    var newFolder: () -> Void
+    var upload: () -> Void
+    var selectAll: () -> Void
+    var refresh: () -> Void
+    var open: (() -> Void)?
+    var rename: (() -> Void)?
+    var duplicate: (() -> Void)?
+    var trash: (() -> Void)?
+    var copy: (() -> Void)?
+    var paste: (() -> Void)?
+    var moveHere: (() -> Void)?
+}
+
+extension FocusedValues {
+    @Entry var filesCommands: FilesCommands?
+}

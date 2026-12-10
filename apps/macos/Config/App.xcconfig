@@ -1,0 +1,21 @@
+// The deployment's values (docs/mac.md § Code, docs/ios.md § Configuration). Placeholders:
+// the real ones go in Config/Local.xcconfig, which is gitignored and overrides these.
+//
+// `//` starts a comment in an xcconfig, so a URL is written with `/$()/` for its slashes.
+
+// The API's public origin, the deployment's APP_URL.
+EMA_API_URL = https:/$()/api.example.invalid
+// The web app's origin, the deployment's WEB_URL.
+EMA_WEB_URL = https:/$()/app.example.invalid
+// The app's redirect URI, the deployment's OAUTH_APP_REDIRECT_URI, and its scheme alone.
+EMA_OAUTH_REDIRECT_SCHEME = emapaper
+EMA_OAUTH_REDIRECT_URI = $(EMA_OAUTH_REDIRECT_SCHEME):/$()/oauth/callback
+// The native sign-in: YES when the deployment's APPLE_BUNDLE_ID is EMA_BUNDLE_ID, and the
+// deployment's GOOGLE_IOS_CLIENT_ID, which serves the Mac too. NO and empty turn each off.
+EMA_SIGN_IN_WITH_APPLE = NO
+EMA_GOOGLE_IOS_CLIENT_ID =
+// The bundle identifier, the iOS app's (universal purchase), and the signing team.
+EMA_BUNDLE_ID = invalid.example.emapaper
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"

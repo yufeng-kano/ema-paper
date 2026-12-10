@@ -1,0 +1,116 @@
+# XcodeGen's input (docs/mac.md § Code). Regenerate with `xcodegen generate` in this folder
+# after changing it or adding a file; the generated project is committed.
+name: EmaPaperMac
+options:
+  bundleIdPrefix: ""
+  deploymentTarget:
+    macOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  groupSortPosition: top
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_EMIT_LOC_STRINGS: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+# The one third-party package, as in the iOS app: SwiftMath, the editor's math.
+packages:
+  SwiftMath:
+    url: https://github.com/mgriebling/SwiftMath
+    exactVersion: 1.8.0
+targets:
+  EmaPaperMac:
+    type: application
+    platform: macOS
+    dependencies:
+      - package: SwiftMath
+    sources:
+      - path: EmaPaperMac
+      # The model layer the iOS app shares (docs/mac.md § Code).
+      - path: ../shared/EmaCore
+      # The licences of what the app bundles, shown under Account.
+      - path: ../../THIRD_PARTY_NOTICES
+        buildPhase: resources
+    entitlements:
+      path: EmaPaperMac/EmaPaperMac.entitlements
+      properties:
+        com.apple.developer.applesignin: [Default]
+        com.apple.security.app-sandbox: true
+        com.apple.security.network.client: true
+        com.apple.security.files.user-selected.read-write: true
+        com.apple.security.files.downloads.read-write: true
+    info:
+      path: EmaPaperMac/Info.plist
+      properties:
+        CFBundleDisplayName: Ema Paper
+        CFBundleName: Ema Paper
+        CFBundleLocalizations: [en, zh-TW]
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).oauth
+            CFBundleURLSchemes: [$(EMA_OAUTH_REDIRECT_SCHEME)]
+        EMAApiURL: $(EMA_API_URL)
+        EMAWebURL: $(EMA_WEB_URL)
+        EMAOAuthRedirectURI: $(EMA_OAUTH_REDIRECT_URI)
+        EMASignInWithApple: $(EMA_SIGN_IN_WITH_APPLE)
+        EMAGoogleIOSClientID: $(EMA_GOOGLE_IOS_CLIENT_ID)
+        ITSAppUsesNonExemptEncryption: false
+        # The Mac App Store's category (docs/mac.md § Platform and App Store).
+        LSApplicationCategoryType: public.app-category.productivity
+        # Plain HTTP to a local address, for a backend on this Mac, in Debug builds alone.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: $(EMA_ALLOW_LOCAL_NETWORKING)
+        # Rows of the library dragged inside the app.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: app.emapaper.library-items
+            UTTypeDescription: Ema Paper library items
+            UTTypeConformsTo: [public.data]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EMA_BUNDLE_ID)
+        PRODUCT_NAME: Ema Paper
+        # The iOS app's module name, so the shared tests' `@testable import EmaPaper` reads
+        # either app.
+        PRODUCT_MODULE_NAME: EmaPaper
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES
+        ENABLE_PREVIEWS: YES
+        CODE_SIGN_STYLE: Automatic
+      configs:
+        Debug:
+          EMA_ALLOW_LOCAL_NETWORKING: YES
+        Release:
+          EMA_ALLOW_LOCAL_NETWORKING: NO
+  EmaPaperMacTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: EmaPaperMacTests
+      # The model layer's tests, which the iOS app's test target runs too.
+      - path: ../shared/EmaCoreTests
+    dependencies:
+      - target: EmaPaperMac
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(EMA_BUNDLE_ID).tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ema Paper.app/Contents/MacOS/Ema Paper"
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  EmaPaperMac:
+    build:
+      targets:
+        EmaPaperMac: all
+        EmaPaperMacTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - EmaPaperMacTests

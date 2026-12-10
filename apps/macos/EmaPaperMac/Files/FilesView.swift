@@ -1,0 +1,470 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One folder of the library (docs/mac.md § Screens, *Files*; web.md § Files — the library):
+/// the path as a large title with the count, then the rows in a `Table` with Name, Kind,
+/// Size and Date Added. Rows sort by any column, select as Finder's do, rename in place,
+/// and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
+struct FilesView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(WindowState.self) private var state
+    @Environment(\.openWindow) private var openWindow
+    let library: LibraryModel
+    let folderID: Int?
+
+    @State private var selection: Set<LibraryItem> = []
+    @State private var sortOrder = [KeyPathComparator(\FileRow.name, comparator: .localizedStandard)]
+    @State private var renaming: LibraryItem?
+    @State private var renameText = ""
+    @FocusState private var renameFocused: Bool
+    @State private var importing = false
+    @State private var exportFile: URL?
+    @State private var parseSheet: ParseSheet?
+
+    private var rows: [FileRow] {
+        let folders = library.folders(in: folderID).map(FileRow.init(folder:))
+        let documents = library.documents(in: folderID).map(FileRow.init(document:))
+        var all = folders + documents
+        let query = state.search.trimmingCharacters(in: .whitespaces)
+        if !query.isEmpty {
+            all = all.filter { $0.name.localizedStandardContains(query) }
+        }
+        // The folders first, as the web lists them, each group in the column's order.
+        let sorted = all.sorted(using: sortOrder)
+        return sorted.filter(\.isFolder) + sorted.filter { !$0.isFolder }
+    }
+
+    private var title: String {
+        folderID.flatMap { library.folder($0)?.name } ?? String(localized: "files.all_files")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PathTitle(library: library, folderID: folderID, count: rows.count)
+            table
+            FilesFooter(library: library)
+        }
+        .background(Color(nsColor: .textBackgroundColor))
+        .navigationTitle(title)
+        .toolbar { toolbar }
+        .searchable(text: Bindable(state).search, placement: .toolbar, prompt: Text("files.search"))
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            state.upload(PickedFile.copies(of: urls), into: folderID, app: app, library: library)
+        }
+        .fileMover(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { finishExport() } }), file: exportFile) { _ in
+            finishExport()
+        }
+        .sheet(item: $parseSheet) { sheet in
+            ParseSheetView(sheet: sheet, library: library)
+        }
+        .focusedSceneValue(\.filesCommands, commands)
+        .onAppear(perform: takePending)
+        .onChange(of: library.made) { takeMade() }
+    }
+
+    // MARK: The table
+
+    private var table: some View {
+        Table(of: FileRow.self, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("files.name", value: \.name, comparator: .localizedStandard) { row in
+                nameCell(row)
+            }
+            .width(min: 220, ideal: 420)
+            TableColumn("files.kind", value: \.kind, comparator: .localizedStandard) { row in
+                Text(verbatim: row.kind).foregroundStyle(.secondary)
+            }
+            .width(min: 90, ideal: 140)
+            TableColumn("files.size", value: \.sizeKey) { row in
+                Text(verbatim: row.sizeText)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 64, ideal: 90)
+            TableColumn("files.date_added", value: \.dateKey) { row in
+                Text(verbatim: row.dateText)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .width(min: 120, ideal: 160)
+        } rows: {
+            ForEach(rows) { row in
+                if row.isFolder {
+                    TableRow(row)
+                        .draggable(drag(for: row.id))
+                        .dropDestination(for: LibraryDrop.self) { drops in
+                            _ = drop(drops, into: row.id.id)
+                        }
+                } else {
+                    TableRow(row)
+                        .draggable(drag(for: row.id))
+                }
+            }
+        }
+        .tableStyle(.inset(alternatesRowBackgrounds: false))
+        .contextMenu(forSelectionType: LibraryItem.self) { items in
+            rowMenu(items)
+        } primaryAction: { items in
+            open(items)
+        }
+        .onKeyPress(.return) {
+            guard renaming == nil, selection.count == 1, let item = selection.first else { return .ignored }
+            startRename(item)
+            return .handled
+        }
+        .dropDestination(for: LibraryDrop.self) { drops, _ in
+            drop(drops, into: folderID)
+        }
+        .overlay {
+            if rows.isEmpty, library.library != nil {
+                if state.search.isEmpty {
+                    ContentUnavailableView {
+                        Label(folderID == nil ? "files.empty" : "files.empty_folder", systemImage: "folder")
+                    } description: {
+                        Text("files.empty.hint")
+                    }
+                } else {
+                    ContentUnavailableView.search(text: state.search)
+                }
+            } else if library.library == nil, library.error == nil {
+                ProgressView()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func nameCell(_ row: FileRow) -> some View {
+        HStack(spacing: 7) {
+            FileIcon(row: row)
+            if renaming == row.id {
+                TextField("", text: $renameText)
+                    .textFieldStyle(.plain)
+                    .focused($renameFocused)
+                    .onSubmit(commitRename)
+                    .onExitCommand(perform: cancelRename)
+            } else {
+                Text(verbatim: row.name).lineLimit(1)
+                if let document = row.document {
+                    ParseState(document: document)
+                }
+            }
+        }
+    }
+
+    // MARK: The toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            ControlGroup {
+                Button("menu.back", systemImage: "chevron.left") { state.back() }
+                    .disabled(!state.canGoBack)
+                Button("menu.forward", systemImage: "chevron.right") { state.forward() }
+                    .disabled(!state.canGoForward)
+            }
+            .controlGroupStyle(.navigation)
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("files.new_document", systemImage: "doc.badge.plus") { newDocument() }
+            Button("files.new_folder", systemImage: "folder.badge.plus") { newFolder() }
+            Button("menu.refresh", systemImage: "arrow.clockwise") { Task { await library.load() } }
+            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+            Button("menu.upload", systemImage: "square.and.arrow.up") { importing = true }
+        }
+    }
+
+    // MARK: Menus
+
+    @ViewBuilder
+    private func rowMenu(_ items: Set<LibraryItem>) -> some View {
+        if items.isEmpty {
+            Button("files.new_document") { newDocument() }
+            Button("files.new_folder") { newFolder() }
+            if !library.clipboardItems.isEmpty {
+                Divider()
+                Button("files.paste \(library.clipboardItems.count)") { paste() }
+                Button("files.move_here_count \(library.clipboardItems.count)") { Task { await library.moveHere(into: folderID) } }
+            }
+        } else {
+            let ordered = rows.map(\.id).filter(items.contains)
+            if items.count == 1, let item = items.first {
+                Button("menu.open") { open([item]) }
+                if case .document(let id) = item {
+                    Button("menu.open_new_window") { openWindow(id: "document", value: id) }
+                }
+                Divider()
+                Button("action.rename") { startRename(item) }
+                if case .document(let id) = item, let document = library.document(id) {
+                    documentItems(document)
+                }
+                Divider()
+            }
+            Button("action.copy") { library.copyToClipboard(ordered) }
+            Button("files.duplicate") { Task { _ = await library.duplicate(ordered) } }
+            Divider()
+            Button("action.trash") { trash(ordered) }
+        }
+    }
+
+    /// A document's own items: retry, re-convert, convert, and its file.
+    @ViewBuilder
+    private func documentItems(_ document: Library.Document) -> some View {
+        if document.status == "failed", document.original == true {
+            Button(document.failedPages ?? 0 > 0 ? "files.retry_failed" : "files.retry_whole") { parseSheet = .retry(document) }
+        }
+        if document.reconvert?.status == "failed" {
+            Button("files.retry_failed") { parseSheet = .retry(document) }
+            Button("files.dismiss_reconvert") { Task { await library.dismissReconvert(document.id) } }
+        } else if (document.kind == "pdf" || document.kind == "image"), document.status == "succeeded", document.original == true, document.reconvert == nil {
+            Button("files.reconvert") { parseSheet = .reconvert(document) }
+        }
+        if document.kind == "file", FileRow.convertible(document) {
+            Button("files.convert") { parseSheet = .convert(document) }
+        }
+        if APIClient.downloadRoute(for: document) != nil, !document.isParsing {
+            switch document.kind {
+            case "file": Button("files.download") { export(document) }
+            case "markdown": Button("files.export") { export(document) }
+            default: Button("files.download_original") { export(document) }
+            }
+        }
+    }
+
+    /// What the menu bar's File, Edit and Go items act on while this folder shows.
+    private var commands: FilesCommands {
+        let ordered = rows.map(\.id).filter(selection.contains)
+        let hasClipboard = !library.clipboardItems.isEmpty
+        let library = library
+        let folderID = folderID
+        var commands = FilesCommands(
+            newDocument: newDocument,
+            newFolder: newFolder,
+            upload: { importing = true },
+            selectAll: { selection = Set(rows.map(\.id)) },
+            refresh: { Task { await library.load() } }
+        )
+        if !ordered.isEmpty {
+            commands.open = { open(Set(ordered)) }
+            commands.duplicate = { Task { _ = await library.duplicate(ordered) } }
+            commands.trash = { trash(ordered) }
+            commands.copy = { library.copyToClipboard(ordered) }
+        }
+        if ordered.count == 1 {
+            commands.rename = { startRename(ordered[0]) }
+        }
+        if hasClipboard {
+            commands.paste = paste
+            commands.moveHere = { Task { await library.moveHere(into: folderID) } }
+        }
+        return commands
+    }
+
+    // MARK: Actions
+
+    private func open(_ items: Set<LibraryItem>) {
+        let ordered = rows.map(\.id).filter(items.contains)
+        guard let first = ordered.first else { return }
+        switch first {
+        case .folder(let id): state.go(.folder(id))
+        case .document(let id):
+            state.go(.document(id))
+            // The others open in windows of their own.
+            for case .document(let other) in ordered.dropFirst() {
+                openWindow(id: "document", value: other)
+            }
+        }
+    }
+
+    private func newFolder() {
+        Task { _ = await library.newFolder(in: folderID) }
+    }
+
+    private func newDocument() {
+        Task { _ = await library.newDocument(in: folderID) }
+    }
+
+    private func paste() {
+        Task { selection = Set(await library.paste(into: folderID)) }
+    }
+
+    private func trash(_ items: [LibraryItem]) {
+        Task {
+            await library.trash(items)
+            await library.loadTrash()
+        }
+    }
+
+    private func startRename(_ item: LibraryItem) {
+        guard let name = library.name(of: item) else { return }
+        selection = [item]
+        renameText = name
+        renaming = item
+        renameFocused = true
+    }
+
+    private func commitRename() {
+        guard let item = renaming else { return }
+        let text = renameText
+        renaming = nil
+        guard text != library.name(of: item) else { return }
+        Task { _ = await library.rename(item, to: text) }
+    }
+
+    private func cancelRename() {
+        renaming = nil
+    }
+
+    /// A folder or document just made is selected and named in place, as Finder does.
+    private func takeMade() {
+        guard let made = library.made else { return }
+        library.made = nil
+        selection = Set(made.items)
+        if let item = made.renaming {
+            startRename(item)
+        }
+    }
+
+    private func takePending() {
+        if let item = state.pendingSelection {
+            selection = [item]
+            state.pendingSelection = nil
+        }
+        takeMade()
+    }
+
+    private func drop(_ drops: [LibraryDrop], into folder: Int?) -> Bool {
+        var items: [LibraryItem] = []
+        var files: [PickedFile] = []
+        for drop in drops {
+            switch drop {
+            case .items(let dropped): items += dropped
+            case .file(let file): files.append(file)
+            }
+        }
+        if !items.isEmpty {
+            Task { await library.move(items, to: folder) }
+        }
+        if !files.isEmpty {
+            state.upload(files, into: folder, app: app, library: library)
+        }
+        return !items.isEmpty || !files.isEmpty
+    }
+
+    /// A row dragged: the selection when the row is in it, and its bytes for a drop outside
+    /// the app.
+    private func drag(for item: LibraryItem) -> LibraryDrag {
+        let items = selection.contains(item) ? rows.map(\.id).filter(selection.contains) : [item]
+        var drag = LibraryDrag(items: items)
+        if case .document(let id) = item, let document = library.document(id), !document.isParsing, APIClient.downloadRoute(for: document) != nil {
+            drag.export = LibraryDrag.Export(api: app.api, document: document)
+        }
+        return drag
+    }
+
+    private func export(_ document: Library.Document) {
+        Task {
+            if let file = await library.download(document) {
+                exportFile = file
+            }
+        }
+    }
+
+    private func finishExport() {
+        if let exportFile {
+            try? FileManager.default.removeItem(at: exportFile.deletingLastPathComponent())
+        }
+        exportFile = nil
+    }
+}
+
+/// The large title: the folder's path, each ancestor a link, then the count (web.md § Files
+/// — the library).
+private struct PathTitle: View {
+    @Environment(WindowState.self) private var state
+    let library: LibraryModel
+    let folderID: Int?
+    let count: Int
+
+    var body: some View {
+        let chain = FilesNavigation.chain(to: folderID, in: library)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if chain.isEmpty {
+                Text("files.all_files").foregroundStyle(.primary)
+            } else {
+                Button { state.go(.folder(nil)) } label: { Text("files.all_files") }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                ForEach(Array(chain.enumerated()), id: \.element) { index, id in
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                    if index == chain.count - 1 {
+                        Text(verbatim: library.folder(id)?.name ?? "")
+                    } else {
+                        Button { state.go(.folder(id)) } label: { Text(verbatim: library.folder(id)?.name ?? "") }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Text("files.items \(count)")
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            Spacer()
+        }
+        .font(.system(size: 26, weight: .bold))
+        .tracking(-0.5)
+        .lineLimit(1)
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+    }
+}
+
+/// The status note, the error and the uploads on their way, under the rows.
+private struct FilesFooter: View {
+    let library: LibraryModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !library.uploads.isEmpty || library.note != nil || library.error != nil {
+                Divider()
+                HStack(spacing: 10) {
+                    if !library.uploads.isEmpty {
+                        ProgressView().controlSize(.small)
+                        Text("files.uploading_count \(library.uploads.count)")
+                    }
+                    if let error = library.error {
+                        Label {
+                            Text(verbatim: error)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        }
+                        .lineLimit(2)
+                        Button("action.dismiss") { library.error = nil }
+                            .buttonStyle(.link)
+                    } else if let note = library.note {
+                        Text(verbatim: note.text)
+                        if note.undoable {
+                            Button("action.undo") { library.undoFromNote() }
+                                .buttonStyle(.link)
+                        }
+                    }
+                    Spacer()
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 7)
+                .task(id: library.note?.id) {
+                    guard let note = library.note else { return }
+                    try? await Task.sleep(for: note.undoable ? .seconds(8) : .seconds(2))
+                    if library.note?.id == note.id {
+                        library.note = nil
+                    }
+                }
+            }
+        }
+    }
+}
