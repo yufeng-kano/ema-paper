@@ -102,9 +102,15 @@ import Testing
         return bitmap.representation(using: .png, properties: [:])!
     }()
 
-    @MainActor static func app() -> AppModel {
+    /// The app on stub answers; the texts saved go to `saved`, each answered with a new
+    /// revision.
+    @MainActor static func app(saved: Locked<[String]>? = nil) -> AppModel {
         let figure = figurePNG
-        let (session, config) = StubURLProtocol.session { request, _ in
+        let (session, config) = StubURLProtocol.session { request, body in
+            if request.httpMethod == "PUT" {
+                saved?.withLock { $0.append(String(decoding: body, as: UTF8.self)) }
+                return .json(#"{"revision": "d2"}"#)
+            }
             switch request.url!.path() {
             case "/api/me": return .json(ScreenTests.me)
             case "/api/skills":
@@ -130,13 +136,13 @@ import Testing
     }
 
     @MainActor static func model(_ app: AppModel) -> EditorModel {
-        EditorModel(documentID: 34, api: app.api, caches: app.caches, userID: 7, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        EditorModel(documentID: 34, api: app.api, caches: app.caches, userID: 7, defaults: UserDefaults(suiteName: UUID().uuidString)!, saveDelay: .milliseconds(50))
     }
 
     /// A model loaded and its text laid out in a window's scroll view, as the editor view
     /// hosts it, at the reading window's size.
-    @MainActor static func laidOut(_ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760)) async throws -> (EditorModel, EditorController, NSWindow) {
-        let app = app()
+    @MainActor static func laidOut(_ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760), saved: Locked<[String]>? = nil) async throws -> (EditorModel, EditorController, NSWindow) {
+        let app = app(saved: saved)
         let model = model(app)
         await model.load()
         try #require(model.isLoaded)
@@ -249,6 +255,9 @@ import Testing
     @Test @MainActor func scrollRequestLands() async throws {
         let (model, controller, window) = try await Self.laidOut(.document)
         defer { window.close() }
+        for _ in 0..<40 where !controller.picturesSettled {
+            try await Task.sleep(for: .milliseconds(50))
+        }
         let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
         model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: true)
         controller.update(model: model, hooks: EditorHooks(), inputs: EditorInputs(model: model, file: .document, margins: .standard))
@@ -265,6 +274,38 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
         #expect(controller.scrollView.contentView.bounds.minY == 0)
         #expect(model.topBlock == model.placed[0].at)
+    }
+
+    /// Text drawn anew above the pane's top block leaves that block where it was.
+    @Test @MainActor func placeKeptWhenTextAboveChanges() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        for _ in 0..<40 where !controller.picturesSettled {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: false)
+        Self.update(controller, model)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(controller.topBlock() == target)
+        let clip = controller.scrollView.contentView
+        func offset() throws -> CGFloat {
+            let at = try #require(model.placed.first { $0.block.src == "## Results" }).at
+            let range = try #require(controller.range(of: at))
+            let frame = try #require(controller.fragmentFrames(NSRange(location: range.location, length: 1)).first)
+            return clip.bounds.minY - frame.minY
+        }
+        let before = try offset()
+
+        let first = model.placed[1]
+        await model.open(BlockRef(file: .document, at: first.at))
+        model.liveEdit(first.block.src + "\n\nA paragraph added above the place being read, long enough to wrap onto a second line of the column.")
+        await model.close()
+        Self.update(controller, model)
+        try await Task.sleep(for: .milliseconds(100))
+        let moved = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        #expect(controller.topBlock() == moved)
+        #expect(abs(try offset() - before) < 1)
     }
 
     /// The column's measure follows the margins step and the pane: 70 % of the pane inside
@@ -299,5 +340,135 @@ import Testing
         let block = try #require(controller.blockFrame(index))
         #expect(markers().count == 1)
         #expect(markers().allSatisfy { block.minY <= $0.midY && $0.midY <= block.maxY })
+    }
+
+    // MARK: Editing
+
+    @MainActor static func update(_ controller: EditorController, _ model: EditorModel) {
+        controller.update(model: model, hooks: EditorHooks(), inputs: EditorInputs(model: model, file: controller.file, margins: .standard))
+    }
+
+    /// A caret settling in a paragraph opens it in place, its text untouched; what is typed
+    /// there reaches the file as markdown and is saved once the editor closes.
+    @Test @MainActor func editInPlace() async throws {
+        let saved = Locked<[String]>([])
+        let (model, controller, window) = try await Self.laidOut(.document, saved: saved)
+        defer { window.close() }
+        let paragraph = try #require(model.placed.first { $0.block.src.hasPrefix("Masked image modeling needs") }).at
+        let before = try #require(controller.range(of: paragraph))
+        let drawn = controller.textView.string
+        controller.textView.setSelectedRange(NSRange(location: before.location + 7, length: 0))
+        for _ in 0..<40 where model.editing == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        Self.update(controller, model)
+        #expect(model.editing?.ref.at == paragraph)
+        #expect(model.editing?.caret == 7)
+        #expect(controller.editorRange == before)
+        #expect(controller.textView.string == drawn)
+
+        // Typing outside the open block is refused.
+        #expect(!controller.textView(controller.textView, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: "x"))
+        controller.textView.insertText("very ", replacementRange: NSRange(location: before.location + 7, length: 0))
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(model.text(.document).contains("Masked very image modeling needs a tokenizer"))
+        Self.update(controller, model)
+        #expect(controller.editorRange?.length == before.length + 5)
+        #expect(controller.textView.string.contains("Masked very image modeling"))
+
+        controller.finishEditing(select: true)
+        for _ in 0..<40 where model.editing != nil || saved.withLock({ $0.isEmpty }) {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        Self.update(controller, model)
+        #expect(model.editing == nil)
+        #expect(model.selection?.first == paragraph)
+        #expect(saved.withLock { $0.last?.contains("Masked very image modeling") } == true)
+        // The block drawn again from the file: every block's range in place.
+        let text = controller.textView.string as NSString
+        for placed in model.placed {
+            if let lines = ProseLines.lines(placed.block, EditorModel.options(.document)), let range = controller.range(of: placed.at) {
+                #expect(text.substring(with: range) == ProseLines.string(lines))
+            }
+        }
+    }
+
+    /// Return at an item's end makes the next item; the markdown keeps the list.
+    @Test @MainActor func returnInAList() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let list = try #require(model.placed.first { $0.block.src.hasPrefix("1. Pre-train") }).at
+        let range = try #require(controller.range(of: list))
+        let firstLineEnd = (controller.textView.string as NSString).range(of: "800 epochs.", range: range)
+        controller.textView.setSelectedRange(NSRange(location: NSMaxRange(firstLineEnd), length: 0))
+        for _ in 0..<40 where model.editing == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        Self.update(controller, model)
+        #expect(controller.textView(controller.textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        controller.textView.insertText("Evaluate", replacementRange: controller.textView.selectedRange())
+        controller.flushEditor()
+        #expect(model.text(.document).contains("1. Pre-train on ImageNet-1K for 800 epochs.\n2. Evaluate\n3. Fine-tune with layer-wise decay."))
+    }
+
+    /// A new block at the notes' end, turned into a subheading from the slash menu.
+    @Test @MainActor func slashInTheNotes() async throws {
+        let (model, controller, window) = try await Self.laidOut(.notes, size: CGSize(width: 340, height: 700))
+        defer { window.close() }
+        await model.openNew(.notes)
+        controller.startEditing()
+        let start = try #require(controller.editorRange)
+        #expect(start.length == 0)
+        #expect(controller.textView.selectedRange() == NSRange(location: start.location, length: 0))
+        controller.textView.insertText("/sub", replacementRange: controller.textView.selectedRange())
+        #expect(controller.editor.slash == "sub")
+        #expect(controller.editor.slashView != nil)
+        controller.applySlash(.convert(.subheading))
+        #expect(controller.editor.slash == nil)
+        controller.textView.insertText("Plan", replacementRange: controller.textView.selectedRange())
+        controller.flushEditor()
+        #expect(model.text(.notes).hasSuffix("[Results](#results)\n\n### Plan"))
+    }
+
+    /// A collapsed section draws its heading and the fold's note; its blocks are not drawn,
+    /// and a jump into it lands on the heading.
+    @Test @MainActor func collapsedSection() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let heading = try #require(model.placed.first { $0.block.src == "## Discussion" }).at
+        let inside = try #require(model.placed.first { $0.block.src == "### Limitations" }).at
+        model.toggleFold(heading)
+        Self.update(controller, model)
+        #expect(model.isCollapsed(heading))
+        #expect(controller.range(of: inside) == nil)
+        let fold = try #require(controller.segments.firstIndex { if case .fold(heading, _) = $0.role { true } else { false } })
+        #expect(controller.segments[fold - 1].at == heading)
+        #expect(controller.drawnIndex(for: inside) == fold - 1)
+        model.toggleFold(heading)
+        Self.update(controller, model)
+        #expect(controller.range(of: inside) != nil)
+        #expect(!controller.segments.contains { if case .fold = $0.role { true } else { false } })
+    }
+
+    /// A block action goes on the window's undo manager, which undoes it in the model.
+    @Test @MainActor func blockUndo() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let original = model.text(.document)
+        let quote = try #require(model.placed.first { $0.block.src.hasPrefix("> A tokenizer") }).at
+        controller.act { await model.delete(.document, first: quote, last: quote) }
+        for _ in 0..<40 where model.text(.document) == original {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(!model.text(.document).contains("> A tokenizer"))
+        let undo = try #require(window.undoManager)
+        #expect(undo.canUndo)
+        undo.undo()
+        for _ in 0..<40 where model.text(.document) != original {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(model.text(.document) == original)
+        #expect(undo.canRedo)
     }
 }

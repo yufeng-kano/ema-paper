@@ -15,6 +15,8 @@ struct EditorEditingState {
     /// A selection set by the editor itself, which opens nothing.
     var quiet = false
     var popover: NSPopover?
+    /// The popover's delegate, which it does not keep.
+    var popoverCloser: PopoverCloser?
     /// The kind an empty editor's first typed character takes (the slash menu's choice).
     var emptyStyle = LineStyle(kind: .paragraph)
     /// Where a dragged block would land, drawn as a line.
@@ -78,6 +80,11 @@ extension EditorController {
         editor.emptyStyle = LineStyle(kind: .paragraph)
         applyPlan()
         model.editorFlush = { [weak self] in self?.flushEditor() }
+        // The caret where the editor opened it: at the press, or at a new block's start.
+        if let range = editorRange, let caret = editing?.caret {
+            textView.window?.makeFirstResponder(textView)
+            quietly { textView.setSelectedRange(NSRange(location: range.location + min(caret, range.length), length: 0)) }
+        }
     }
 
     func editorTextChanged() {
@@ -437,6 +444,8 @@ extension EditorController {
                 if let block = model.block(ref), isProse(block) {
                     startEditing()
                     if let range = range(of: ref.at) { quietly { textView.setSelectedRange(NSRange(location: NSMaxRange(range), length: 0)) } }
+                } else {
+                    showBoxEditor()
                 }
             }
             return true

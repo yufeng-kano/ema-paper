@@ -131,7 +131,6 @@ struct EditorView: View {
                         .overlay { Capsule().stroke(.separator) }
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut("[", modifiers: .command)
             }
         }
         .padding(.bottom, 16)

@@ -172,6 +172,15 @@ final class GutterButton: NSView, NSDraggingSource {
     nonisolated func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         [.move, .copy]
     }
+
+    /// A drag that landed nowhere carries no blocks any more. Taken after the drop's own
+    /// task, which reads the blocks first.
+    nonisolated func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        MainActor.assumeIsolated {
+            let model = (superview as? EditorTextView)?.controller?.model
+            Task { @MainActor in model?.dragging = nil }
+        }
+    }
 }
 
 extension EditorController {

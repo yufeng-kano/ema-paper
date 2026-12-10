@@ -283,19 +283,15 @@ extension EditorController {
         popover.delegate = closer
         closer.onClose = { [weak self] in
             self?.editor.popover = nil
+            self?.editor.popoverCloser = nil
             if model.editing?.ref == editing.ref {
                 Task { await model.close() }
             }
         }
         popover.contentViewController = NSHostingController(rootView: BoxEditor(editing: editing, model: model, close: { [weak popover] in popover?.performClose(nil) }))
         editor.popover = popover
-        objc_setAssociatedObject(popover, &PopoverCloser.key, closer, .OBJC_ASSOCIATION_RETAIN)
+        editor.popoverCloser = closer
         popover.show(relativeTo: frame, of: textView, preferredEdge: .maxY)
-    }
-
-    func closeBoxEditor() {
-        editor.popover?.performClose(nil)
-        editor.popover = nil
     }
 
     // MARK: Images
@@ -325,8 +321,7 @@ extension EditorController {
 }
 
 /// Closes the box editor's block when its popover goes.
-private final class PopoverCloser: NSObject, NSPopoverDelegate {
-    nonisolated(unsafe) static var key = 0
+final class PopoverCloser: NSObject, NSPopoverDelegate {
     var onClose: @MainActor () -> Void = {}
 
     func popoverDidClose(_ notification: Notification) {

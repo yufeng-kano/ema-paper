@@ -202,7 +202,8 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// text is never replaced under the caret: its segment keeps the key of the block it
     /// opened on.
     func applyPlan(redraw: Bool = false) {
-        let editing = model.editing?.ref.file == file ? model.editing : nil
+        // Only prose is edited in the text; a block in its own editor is drawn live from the file.
+        let editing = model.editing.flatMap { $0.ref.file == file && isProse($0.original) ? $0 : nil }
         let currentEditor = segments.first { if case .editor = $0.role { true } else { false } }
         let builder = self.builder
         var plan = builder.plan(
@@ -237,6 +238,14 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let storage = textView.textStorage!
         let start = redraw ? 0 : (prefix < starts.count ? starts[prefix] : storage.length)
         let end = redraw ? storage.length : (old.count - suffix < starts.count ? starts[old.count - suffix] : storage.length)
+        // The block at the pane's top stays where it is when text above it is drawn anew (a
+        // picture that came, a block edited elsewhere).
+        let clip = scrollView.contentView
+        var anchor: (key: String, index: Int, offset: CGFloat)?
+        if !redraw, replacement.length > 0 || end > start, clip.bounds.minY > 0, let at = topBlock(), let index = indexOfBlock[at], start < starts[index],
+           let frame = fragmentFrames(NSRange(location: starts[index], length: 1)).first {
+            anchor = (segments[index].key, index, clip.bounds.minY - frame.minY)
+        }
         if replacement.length > 0 || end > start {
             applying = true
             storage.beginEditing()
@@ -260,6 +269,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             case .block(let at), .editor(let at): indexOfBlock[at] = index
             default: break
             }
+        }
+        // Found again by its key, the same block nearest where it was, as blocks above may
+        // have come or gone.
+        if let anchor, let index = plan.indices.filter({ plan[$0].key == anchor.key }).min(by: { abs($0 - anchor.index) < abs($1 - anchor.index) }), let frame = reach(index) {
+            clip.scroll(to: CGPoint(x: 0, y: max(0, min(frame.minY + anchor.offset, textView.frame.height - clip.bounds.height))))
+            scrollView.reflectScrolledClipView(clip)
         }
         if replacement.length > 0 || end > start {
             editorTextChanged()
@@ -314,7 +329,10 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// open editor's that holds it.
     func drawnIndex(for at: BlockAt) -> Int? {
         if let index = indexOfBlock[at] { return index }
-        return segments.lastIndex { segment in segment.at.map { $0 <= at } ?? false }
+        return segments.lastIndex { segment in
+            if case .fold = segment.role { return false }
+            return segment.at.map { $0 <= at } ?? false
+        }
     }
 
     func location(_ offset: Int) -> (any NSTextLocation)? {
@@ -402,15 +420,15 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         return NSRange(location: blockRange.location + range.location, length: range.length)
     }
 
-    private func land(_ index: Int, hit: NSRange?, again: Bool) {
+    /// Lays the text out up to a segment and a pane's height past it, and makes the text view
+    /// as tall as that, so the place can be scrolled to; the segment's first fragment.
+    private func reach(_ index: Int) -> CGRect? {
         let range = range(ofSegment: index)
-        guard let textRange = textRange(NSRange(location: 0, length: min(textView.textStorage!.length, NSMaxRange(range) + 1))) else { return }
+        guard let textRange = textRange(NSRange(location: 0, length: min(textView.textStorage!.length, NSMaxRange(range) + 1))) else { return nil }
         let clip = scrollView.contentView
         let origin = textView.textContainerOrigin
-        // Laid out up to the block and a pane's height past it, and the text view as tall as
-        // that, so the place can be reached.
         layoutManager.ensureLayout(for: textRange)
-        guard let frame = fragmentFrames(NSRange(location: range.location, length: 1)).first else { return }
+        guard let frame = fragmentFrames(NSRange(location: range.location, length: 1)).first else { return nil }
         var bottom = frame.maxY
         if let start = location(range.location) {
             layoutManager.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
@@ -422,6 +440,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         if textView.frame.height < laidOut {
             textView.setFrameSize(CGSize(width: textView.frame.width, height: laidOut))
         }
+        return frame
+    }
+
+    private func land(_ index: Int, hit: NSRange?, again: Bool) {
+        let clip = scrollView.contentView
+        guard let frame = reach(index) else { return }
         var y: CGFloat
         if index == 0 {
             y = 0
@@ -602,7 +626,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             let parts = url.absoluteString.dropFirst(EditorSegments.foldScheme.count + 1).split(separator: ".").compactMap { Int($0) }
             if parts.count == 2 { model.toggleFold(BlockAt(page: parts[0], index: parts[1])) }
         case EditorSegments.newScheme:
-            Task { await model.openNew(file) }
+            Task { await model.openNew(file); startEditing() }
         case ProseRenderer.citeScheme:
             if let cite = ProseRenderer.cite(url) {
                 let passage = segmentIndex(at: charIndex).flatMap { segments[$0].at }.flatMap { model.passage(beforeLinkAt: $0) }
