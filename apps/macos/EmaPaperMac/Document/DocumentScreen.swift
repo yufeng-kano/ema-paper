@@ -60,6 +60,8 @@ struct DocumentWindow: View {
                 }
             }
             .frame(minWidth: 640, minHeight: 480)
+            // The reader's Theme, which the main window's root applies to that window alone.
+            .settingsAppearance()
     }
 }
 
