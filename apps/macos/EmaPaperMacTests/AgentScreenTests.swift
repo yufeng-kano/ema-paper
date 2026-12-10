@@ -328,6 +328,48 @@ import Testing
         #expect(body["command"]?.string == "translate")
     }
 
+    /// Return in the field sends, and a send waits for the AI notice: the window holds it and
+    /// asks; agreed, the held send goes to the stub.
+    @Test @MainActor func returnSendsOnlyAfterTheNotice() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let app = Self.app(recording: requests)
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        // The composer's text view in the test's window; a closed one can linger in the list.
+        func field(in view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.delegate is AgentComposerField.Coordinator { return text }
+            return view.subviews.lazy.compactMap(field(in:)).first
+        }
+        try await ScreenTests.show("agent-return", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+            guard let model = store.document, !model.isLoading, model.conversation?.id == 7, model.lastEventID == 6 else { return false }
+            if model.draft.isEmpty {
+                guard let text = NSApp.windows.lazy.filter(\.isVisible).compactMap({ $0.contentView.flatMap(field(in:)) }).first else { return false }
+                model.draft = "hello"
+                text.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+            }
+            return state.showsAIConsent
+        }
+        #expect(state.heldAction != nil)
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+        #expect(store.document?.draft == "hello")
+
+        // Agreed, as MainWindow's sheet does: the held send goes.
+        app.agreeToAI()
+        state.heldAction?()
+        state.heldAction = nil
+        let posted = { requests.withLock { $0.first { $0.0 == "POST /api/conversations/7/messages" } } }
+        for _ in 0..<100 where posted() == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let body = try JSONDecoder().decode(JSONValue.self, from: try #require(posted()).1)
+        #expect(body["text"]?.string == "hello")
+        #expect(store.document?.draft == "")
+    }
+
     /// *New Chat* opens the draft and keeps what the composer holds; one made while the
     /// column was closed is taken when it opens.
     @Test @MainActor func newChatOpensTheDraftAndKeepsTheComposer() async throws {
