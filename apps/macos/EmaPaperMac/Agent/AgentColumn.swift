@@ -133,20 +133,46 @@ struct AgentColumn: View {
     }
 
     /// The window opened another folder. The model's folder is fixed, so a model for the
-    /// new one takes over the draft, the command and the open conversation, once it has
-    /// read them; the old one shows meanwhile. Attachments cannot move between models, so
-    /// while the composer holds any the old folder stays until they are sent or removed.
+    /// new one takes over the draft, the command, the open conversation, an open edit and
+    /// the model picked for a new conversation, once it has read them; the old one shows
+    /// meanwhile. Attachments cannot move between models, so while the composer holds any
+    /// the old folder stays until they are sent or removed.
     private func moveLibrary(from current: AgentModel, to scope: AgentScope) async {
         guard !libraryHeld else { return }
         let next = make(scope)
         next.expanded = current.expanded
-        await next.load(opening: current.detail.map { .conversation($0.conversation.id) } ?? .new)
-        guard !Task.isCancelled, store.library === current, !libraryHeld else { return }
+        var opened = current.detail?.conversation.id
+        await next.load(opening: opened.map { .conversation($0) } ?? .new)
+        // The reader can pick another conversation, or start a new one, on the old model while
+        // the new one reads: the new one follows until both show the same.
+        while true {
+            // A held move runs in a task of its own, which a folder change does not cancel: the
+            // window may want yet another folder by now.
+            guard !Task.isCancelled, store.library === current, wanted == scope, !libraryHeld else { return }
+            let shown = current.detail?.conversation.id
+            if shown == opened {
+                break
+            }
+            opened = shown
+            if let shown {
+                await next.open(shown)
+            } else {
+                next.startNew()
+            }
+        }
         // What was typed while the new model read its lists.
         next.draft = current.draft
         next.command = current.command
         next.notice = current.notice
+        for case .user(let message) in next.items.map(\.kind) where message.messageID == current.editingMessageID {
+            next.beginEdit(message)
+            next.editText = current.editText
+        }
         store.library = next
+        // On the draft alone: on a conversation the pick is the conversation's, saved at once.
+        if next.detail == nil, let picked = current.pickedModel {
+            await next.pick(model: picked)
+        }
     }
 
     private func make(_ scope: AgentScope) -> AgentModel {
