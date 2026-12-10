@@ -73,8 +73,9 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     private(set) var washed: BlockAt?
     private var washTask: Task<Void, Never>?
     /// A jump's block, landed on again while TextKit 2 settles its estimated height (which can
-    /// clamp the scroll back), until the reader moves or the time runs out.
-    var landing: (at: BlockAt, hit: NSRange?, until: Date)?
+    /// clamp the scroll back), until the reader moves or the time runs out. With `offset`,
+    /// the pane's top stays that far below the block's top (a redraw keeping the place).
+    var landing: (at: BlockAt, hit: NSRange?, offset: CGFloat?, until: Date)?
     private var relandScheduled = false
     private var handledRequest: UUID?
     let gutter = EditorGutter()
@@ -287,12 +288,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let start = redraw ? 0 : (prefix < starts.count ? starts[prefix] : storage.length)
         let end = redraw ? storage.length : (old.count - suffix < starts.count ? starts[old.count - suffix] : storage.length)
         // The block at the pane's top stays where it is when text above it is drawn anew (a
-        // picture that came, a block edited elsewhere).
+        // picture that came, a block edited elsewhere, a redraw in other type or colours).
         let clip = scrollView.contentView
-        var anchor: (key: String, index: Int, offset: CGFloat)?
-        if !redraw, replacement.length > 0 || end > start, clip.bounds.minY > 0, let at = topBlock(), let index = indexOfBlock[at], start < starts[index],
+        var anchor: (key: String, at: BlockAt, index: Int, offset: CGFloat)?
+        if replacement.length > 0 || end > start, clip.bounds.minY > 0, let at = topBlock(), let index = indexOfBlock[at], redraw || start < starts[index],
            let frame = fragmentFrames(NSRange(location: starts[index], length: 1)).first {
-            anchor = (segments[index].key, index, clip.bounds.minY - frame.minY)
+            anchor = (segments[index].key, at, index, clip.bounds.minY - frame.minY)
         }
         if replacement.length > 0 || end > start {
             applying = true
@@ -325,8 +326,16 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             quietly { textView.setSelectedRange(NSRange(location: own.location + min(caret.location, own.length), length: min(caret.length, max(0, own.length - caret.location)))) }
         }
         // Found again by its key, the same block nearest where it was, as blocks above may
-        // have come or gone.
-        if let anchor, let index = plan.indices.filter({ plan[$0].key == anchor.key }).min(by: { abs($0 - anchor.index) < abs($1 - anchor.index) }), let frame = reach(index) {
+        // have come or gone; after a redraw, where every key is new, at its own place.
+        let found = anchor.flatMap { anchor in
+            redraw ? indexOfBlock[anchor.at] : plan.indices.filter { plan[$0].key == anchor.key }.min { abs($0 - anchor.index) < abs($1 - anchor.index) }
+        }
+        if let anchor, let found, redraw {
+            // Every height past the laid-out text is an estimate again, which can clamp the
+            // scroll back: the place is held as a jump's is, until the layout settled.
+            landing = (anchor.at, nil, anchor.offset, Date().addingTimeInterval(1.5))
+            land(found, hit: nil, offset: anchor.offset, again: true)
+        } else if let anchor, let found, let frame = reach(found) {
             clip.scroll(to: CGPoint(x: 0, y: max(0, min(frame.minY + anchor.offset, textView.frame.height - clip.bounds.height))))
             scrollView.reflectScrolledClipView(clip)
         }
@@ -453,7 +462,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// checked again once the layout settled.
     func scroll(to at: BlockAt, wash: Bool) {
         guard let index = drawnIndex(for: at) else { return }
-        landing = (at, currentHitRange(at), Date().addingTimeInterval(1.5))
+        landing = (at, currentHitRange(at), nil, Date().addingTimeInterval(1.5))
         land(index, hit: currentHitRange(at), again: true)
         if wash {
             washed = segments[index].at
@@ -501,11 +510,13 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         return frame
     }
 
-    private func land(_ index: Int, hit: NSRange?, again: Bool) {
+    private func land(_ index: Int, hit: NSRange?, offset: CGFloat? = nil, again: Bool) {
         let clip = scrollView.contentView
         guard let frame = reach(index) else { return }
         var y: CGFloat
-        if index == 0 {
+        if let offset {
+            y = frame.minY + offset
+        } else if index == 0 {
             y = 0
         } else if let hit, let rect = rects(hit).first {
             // A hit already in sight stays where it is; one out of sight comes to the middle.
@@ -520,7 +531,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         scrollView.reflectScrolledClipView(clip)
         if again {
             Task { @MainActor [weak self] in
-                self?.land(index, hit: hit, again: false)
+                self?.land(index, hit: hit, offset: offset, again: false)
             }
         }
     }
@@ -537,7 +548,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
                 guard let self else { return }
                 relandScheduled = false
                 guard let landing = self.landing, Date() < landing.until, let index = drawnIndex(for: landing.at) else { return }
-                land(index, hit: landing.hit, again: false)
+                land(index, hit: landing.hit, offset: landing.offset, again: false)
             }
         }
         gutter.refresh()
