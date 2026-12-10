@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppCaller, AppSettings, CsrfGuard, DbSession, SessionUser
 from ..billing import codes, ledger, pay
 from ..db.models import (
     Checkout,
@@ -157,13 +157,15 @@ def rates(settings: AppSettings) -> dict:
 
 
 @router.get("")
-async def billing(request: Request, user: SessionUser, db: DbSession, settings: AppSettings):
+async def billing(request: Request, caller: AppCaller, db: DbSession, settings: AppSettings):
+    user = caller.user
     reachable = await _refresh(request, db, settings, user.id)
-    sale = await _on_sale(request, settings) if reachable else None
+    # What is on sale decides only the purchase flags, which the app's token is not given.
+    sale = await _on_sale(request, settings) if reachable and not caller.by_app else None
     balance = await ledger.read_balance(db, settings, user.id)
     plan = balance.period.plan
     subscription = await db.get(Subscription, user.id)
-    return {
+    answer = {
         "plan": {
             "id": plan.id,
             "name": plan.id,
@@ -227,6 +229,13 @@ async def billing(request: Request, user: SessionUser, db: DbSession, settings: 
         ),
         "credits_available": balance.available,
         "rates": rates(settings),
+    }
+    if caller.by_app:
+        # The app offers no purchase, so its token is told nothing of whether one could
+        # start (docs/api.md § The app's bearer, App Store Review Guideline 3.1.1).
+        return answer
+    return {
+        **answer,
         # On sale: Pay configured and reachable, its checkout open, and at least one plan
         # both configured here and priced there (docs/billing.md § Plans).
         "checkout_available": bool(sale is not None and sale.enabled and sale.plans),
@@ -300,6 +309,8 @@ def _unavailable(exc: Exception) -> ApiError:
     return ApiError(503, "pay_unavailable", "The payment service is unavailable; try again")
 
 
+# The checkouts, the portal and redeem take the session alone, never the app's token: the
+# app offers no purchase (docs/api.md § The app's bearer, App Store Review Guideline 3.1.1).
 @router.post("/checkout", dependencies=[CsrfGuard])
 async def checkout(
     body: CheckoutRequest,

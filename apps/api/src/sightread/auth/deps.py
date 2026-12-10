@@ -37,7 +37,9 @@ AppSettings = Annotated[Settings, Depends(get_settings_from_app)]
 
 
 async def require_session_user(request: Request, db: DbSession) -> User:
-    """Control plane auth: the `sr_session` cookie."""
+    """Control plane auth by the `sr_session` cookie alone, for the routes the app's token
+    never reaches: the purchase and redeem routes, and creating an API key (docs/api.md
+    § The app's bearer)."""
     token = request.cookies.get(SESSION_COOKIE)
     user = await resolve_session(db, token) if token else None
     if user is None:
@@ -48,12 +50,24 @@ async def require_session_user(request: Request, db: DbSession) -> User:
 SessionUser = Annotated[User, Depends(require_session_user)]
 
 
+@dataclass(frozen=True)
+class AppCallerInfo:
+    """Who called a route the app shares with the web: the user, and whether the app's
+    token answered rather than the session cookie, for a route that answers the app with
+    less (docs/api.md § The app's bearer)."""
+
+    user: User
+    by_app: bool
+
+
 async def require_app_caller(
     request: Request, db: DbSession, settings: AppSettings
-) -> tuple[User, bool]:
-    """The control-plane routes the iOS app shares with the web app: the session cookie, or
-    the access token of a grant that holds `chat` (docs/api.md § The app's bearer). The
-    flag is true when the app's token answered, for a route that lets it do less.
+) -> AppCallerInfo:
+    """Control plane auth for every route the iOS app shares with the web app: the session
+    cookie, or the access token of a grant that holds `chat` (docs/api.md § The app's
+    bearer). The billing routes that start a purchase or redeem a code, and creating an API
+    key, take `SessionUser` instead; the operator console has its own (admin/deps.py), and
+    the web session's `/api/auth/*` routes read the cookie themselves.
 
     A live session answers first. Without one, only a `chat` token does: a connector's
     token, an API key and a ticket are refused as a request with no credential is.
@@ -61,7 +75,7 @@ async def require_app_caller(
     token = request.cookies.get(SESSION_COOKIE)
     user = await resolve_session(db, token) if token else None
     if user is not None:
-        return user, False
+        return AppCallerInfo(user, by_app=False)
     credential = bearer_credential(request)
     user = (
         await resolve_chat_token(db, credential, settings.oauth_app_redirect_uri)
@@ -70,17 +84,17 @@ async def require_app_caller(
     )
     if user is None:
         raise ApiError(401, "auth", "Not signed in")
-    return user, True
+    return AppCallerInfo(user, by_app=True)
 
 
-async def require_app_user(
-    caller: Annotated[tuple[User, bool], Depends(require_app_caller)],
-) -> User:
-    return caller[0]
+AppCaller = Annotated[AppCallerInfo, Depends(require_app_caller)]
+
+
+async def require_app_user(caller: AppCaller) -> User:
+    return caller.user
 
 
 AppUser = Annotated[User, Depends(require_app_user)]
-AppCaller = Annotated[tuple[User, bool], Depends(require_app_caller)]
 
 
 async def resolve_bearer_identity(db: AsyncSession, credential: str) -> User | None:

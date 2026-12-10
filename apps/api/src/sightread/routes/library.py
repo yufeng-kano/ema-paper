@@ -31,7 +31,7 @@ from sqlalchemy.orm import defer
 from starlette.concurrency import iterate_in_threadpool
 
 from ..agents import PARSE
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession
 from ..billing import ledger
 from ..body_limit import is_multipart
 from ..db.models import (
@@ -287,7 +287,7 @@ UNREAD_JOB_TEXT = (defer(Job.prompt, raiseload=True), defer(Job.check_prompt, ra
 
 
 @router.get("")
-async def read_library(user: SessionUser, db: DbSession, settings: AppSettings):
+async def read_library(user: AppUser, db: DbSession, settings: AppSettings):
     """The whole library in one read, from one snapshot (`library_snapshot`) — navigation
     between folders is then local."""
     user_id = user.id  # read before the rollback expires the row
@@ -441,9 +441,7 @@ class FolderUpdate(BaseModel):
 
 
 @router.post("/folders", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def create_folder(
-    body: FolderCreate, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def create_folder(body: FolderCreate, user: AppUser, db: DbSession, settings: AppSettings):
     # A primitive copy: a retry inside `insert_named` follows a rollback, which expires
     # the row behind `user`, and an expired attribute cannot be loaded here.
     user_id = user.id
@@ -460,7 +458,7 @@ async def create_folder(
 
 @router.put("/folders/{folder_id}", dependencies=[CsrfGuard])
 async def update_folder(
-    folder_id: int, body: FolderUpdate, user: SessionUser, db: DbSession, settings: AppSettings
+    folder_id: int, body: FolderUpdate, user: AppUser, db: DbSession, settings: AppSettings
 ):
     """Rename, move, or both.
 
@@ -490,7 +488,7 @@ async def update_folder(
     "/folders/{folder_id}", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT
 )
 async def delete_folder(
-    folder_id: int, user: SessionUser, db: DbSession, settings: AppSettings
+    folder_id: int, user: AppUser, db: DbSession, settings: AppSettings
 ) -> Response:
     """Delete Immediately: a live folder, or one in the Trash, for good, with its own
     subtree — the documents in it are entries, so they go too. What in it was trashed on
@@ -618,7 +616,7 @@ async def _finish_delete(
 
 
 @router.post("/documents/{document_id}/trash", dependencies=[CsrfGuard])
-async def trash_document(document_id: int, user: SessionUser, db: DbSession, settings: AppSettings):
+async def trash_document(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     """Move to Trash: the row marked, its directory out of `files/` into the Trash, as one
     revision (docs/workspace.md § The Trash)."""
     user_id = user.id
@@ -630,7 +628,7 @@ async def trash_document(document_id: int, user: SessionUser, db: DbSession, set
 
 
 @router.post("/folders/{folder_id}/trash", dependencies=[CsrfGuard])
-async def trash_folder(folder_id: int, user: SessionUser, db: DbSession, settings: AppSettings):
+async def trash_folder(folder_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     """Move to Trash, a folder with everything in it (docs/workspace.md § The Trash)."""
     user_id = user.id
     async with workspace_lock(user_root(settings.workspaces_dir, user_id)):
@@ -639,9 +637,7 @@ async def trash_folder(folder_id: int, user: SessionUser, db: DbSession, setting
 
 
 @router.post("/documents/{document_id}/restore", dependencies=[CsrfGuard])
-async def restore_document(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def restore_document(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     """Put Back: to the folder it was trashed from, or the nearest live one above it, a
     taken name suffixed as a move's is (docs/api.md)."""
     user_id = user.id
@@ -653,7 +649,7 @@ async def restore_document(
 
 
 @router.post("/folders/{folder_id}/restore", dependencies=[CsrfGuard])
-async def restore_folder(folder_id: int, user: SessionUser, db: DbSession, settings: AppSettings):
+async def restore_folder(folder_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     """Put Back a folder, with everything that went to the Trash with it (docs/api.md)."""
     user_id = user.id
     async with workspace_lock(user_root(settings.workspaces_dir, user_id)):
@@ -662,7 +658,7 @@ async def restore_folder(folder_id: int, user: SessionUser, db: DbSession, setti
 
 
 @router.delete("/trash", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT)
-async def empty_trash(user: SessionUser, db: DbSession, settings: AppSettings) -> Response:
+async def empty_trash(user: AppUser, db: DbSession, settings: AppSettings) -> Response:
     """Empty Trash: every item in it, for good — rows first, then their files. The same
     function the worker's sweep runs, with a cutoff, for the Trash's expiry
     (docs/workspace.md § The Trash)."""
@@ -723,9 +719,7 @@ UPLOAD_MARKDOWN, UPLOAD_PARSE, UPLOAD_FILE = "markdown", "parse", "file"
 
 
 @router.post("/documents", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def upload_document(
-    request: Request, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def upload_document(request: Request, user: AppUser, db: DbSession, settings: AppSettings):
     """The web upload: multipart `file` (+ optional `folder_id`) → a parse and a document,
     a markdown document, or a file kept as it is (docs/api.md § `POST /api/library/documents`).
 
@@ -1110,7 +1104,7 @@ async def file_markdown(
 
 @router.post("/documents/new", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
 async def create_document(
-    body: DocumentCreate, user: SessionUser, db: DbSession, settings: AppSettings
+    body: DocumentCreate, user: AppUser, db: DbSession, settings: AppSettings
 ):
     """A new, empty markdown document: a row with no job and no original — its baseline is
     empty (docs/workspace.md § Markdown documents). Its directory is made the first time it
@@ -1123,7 +1117,7 @@ async def create_document(
 async def update_document(
     document_id: int,
     body: DocumentUpdate,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -1148,7 +1142,7 @@ async def update_document(
     "/documents/{document_id}", dependencies=[CsrfGuard], status_code=status.HTTP_204_NO_CONTENT
 )
 async def delete_document(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, user: AppUser, db: DbSession, settings: AppSettings
 ) -> Response:
     """Delete Immediately: a live file, or one in the Trash, for good. The parse itself
     is not deleted with it: it falls under the parse retention (docs/jobs.md
@@ -1198,9 +1192,7 @@ async def take_pending_reconvert(db: DbSession, settings: AppSettings, row: Docu
 
 
 @router.get("/documents/{document_id}/result")
-async def document_result(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def document_result(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     row = await live_text_document(db, user.id, document_id)
     row = await take_pending_reconvert(db, settings, row)
     if row.job_id is None:
@@ -1270,7 +1262,7 @@ async def document_figure(
     document_id: int,
     page: int,
     bbox: str,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -1309,7 +1301,7 @@ async def document_figure(
 
 
 @router.get("/documents/{document_id}/pages")
-async def document_pages(document_id: int, user: SessionUser, db: DbSession):
+async def document_pages(document_id: int, user: AppUser, db: DbSession):
     """Every page of the parse's selection with its state — what the retry dialog lists
     (docs/api.md): the document's parse, or its failed re-convert, since that is what a
     retry would send. A page with no row is `pending`: queued, running, or never reached
@@ -1351,7 +1343,7 @@ async def document_page_image(
     document_id: int,
     page: int,
     request: Request,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -1407,7 +1399,7 @@ class ModelChoice(BaseModel):
     status_code=status.HTTP_202_ACCEPTED,
 )
 async def retry_document(
-    document_id: int, body: ModelChoice, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, body: ModelChoice, user: AppUser, db: DbSession, settings: AppSettings
 ):
     """Put the failed parse behind the document back on the queue, its succeeded pages
     kept (docs/jobs.md § Retrying failed pages) — or its failed re-convert, when the
@@ -1433,7 +1425,7 @@ async def retry_document(
 async def reconvert_document(
     document_id: int,
     body: ModelChoice,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -1493,7 +1485,7 @@ async def reconvert_document(
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def dismiss_reconvert(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, user: AppUser, db: DbSession, settings: AppSettings
 ) -> Response:
     """Dismiss a failed re-convert: the document stops pointing at it, and the parse, of
     the document's own original, is kept with it by the parse retention (docs/jobs.md
@@ -1516,7 +1508,7 @@ IMAGE_CAP_NAME = "DOCUMENT_IMAGE_MAX_BYTES"
 
 
 @router.post("/images", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def upload_image(request: Request, user: SessionUser, db: DbSession, settings: AppSettings):
+async def upload_image(request: Request, user: AppUser, db: DbSession, settings: AppSettings):
     """An image for a document's text: kept as the document's, its path answered for the
     markdown line the caller writes (docs/api.md)."""
     if not is_multipart(request.headers.get("content-type", "")):
@@ -1560,7 +1552,7 @@ async def upload_image(request: Request, user: SessionUser, db: DbSession, setti
 
 @router.get("/documents/{document_id}/images/{name}")
 async def document_image(
-    document_id: int, name: str, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, name: str, user: AppUser, db: DbSession, settings: AppSettings
 ):
     row = await live_text_document(db, user.id, document_id)
     root = user_root(settings.workspaces_dir, row.user_id)
@@ -1681,7 +1673,7 @@ def file_response(
 async def document_file(
     document_id: int,
     request: Request,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
     download: bool = Query(default=False),
@@ -1713,7 +1705,7 @@ async def document_file(
 async def document_original(
     document_id: int,
     request: Request,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
     download: bool = Query(default=False),
@@ -1765,7 +1757,7 @@ class DocumentView(BaseModel):
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def put_document_view(
-    document_id: int, body: DocumentView, user: SessionUser, db: DbSession
+    document_id: int, body: DocumentView, user: AppUser, db: DbSession
 ) -> Response:
     """The view the reader just switched a PDF or an image to, remembered on the row so
     the document opens on it next time (docs/web.md § Result viewer, *Original and
@@ -1797,7 +1789,7 @@ class DocumentConvert(BaseModel):
 async def convert_document(
     document_id: int,
     body: DocumentConvert,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
@@ -1836,7 +1828,7 @@ class FolderCopy(BaseModel):
     "/documents/{document_id}/copy", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED
 )
 async def copy_document(
-    document_id: int, body: DocumentCopy, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, body: DocumentCopy, user: AppUser, db: DbSession, settings: AppSettings
 ):
     """A copy of a document — its text, notes, original and images as they are now — into
     a folder, or beside it as a duplicate (docs/workspace.md § Copies)."""
@@ -1856,7 +1848,7 @@ async def copy_document(
     "/folders/{folder_id}/copy", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED
 )
 async def copy_folder(
-    folder_id: int, body: FolderCopy, user: SessionUser, db: DbSession, settings: AppSettings
+    folder_id: int, body: FolderCopy, user: AppUser, db: DbSession, settings: AppSettings
 ):
     """A copy of a folder with every live folder and document under it, in the same shape
     (docs/workspace.md § Copies)."""
@@ -1883,9 +1875,7 @@ class NotesPut(BaseModel):
 
 
 @router.get("/documents/{document_id}/content")
-async def document_content(
-    document_id: int, user: SessionUser, db: DbSession, settings: AppSettings
-):
+async def document_content(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
     row = await live_text_document(db, user.id, document_id)
     row = await take_pending_reconvert(db, settings, row)
     content = await workspace_documents.read_content(db, settings, row)
@@ -1899,7 +1889,7 @@ async def document_content(
 
 @router.put("/documents/{document_id}/content", dependencies=[CsrfGuard])
 async def put_document_content(
-    document_id: int, body: ContentPut, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, body: ContentPut, user: AppUser, db: DbSession, settings: AppSettings
 ):
     row = await live_text_document(db, user.id, document_id)
     revision = await workspace_documents.write_content(
@@ -1910,7 +1900,7 @@ async def put_document_content(
 
 @router.put("/documents/{document_id}/notes", dependencies=[CsrfGuard])
 async def put_document_notes(
-    document_id: int, body: NotesPut, user: SessionUser, db: DbSession, settings: AppSettings
+    document_id: int, body: NotesPut, user: AppUser, db: DbSession, settings: AppSettings
 ):
     row = await live_text_document(db, user.id, document_id)
     revision = await workspace_documents.write_notes(
@@ -1923,7 +1913,7 @@ async def put_document_notes(
 async def revert_document_revision(
     document_id: int,
     commit: str,
-    user: SessionUser,
+    user: AppUser,
     db: DbSession,
     settings: AppSettings,
 ):
