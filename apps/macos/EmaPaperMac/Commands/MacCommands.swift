@@ -18,7 +18,10 @@ struct MacCommands: Commands {
             Button("menu.upload") { files?.upload() }
                 .keyboardShortcut("o")
                 .disabled(files == nil)
-            Button("menu.new_chat") { state?.showsAgent = true }
+            Button("menu.new_chat") {
+                state?.showsAgent = true
+                state?.newChatRequest += 1
+            }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(state == nil)
         }

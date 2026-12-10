@@ -75,6 +75,7 @@
 		B7DCA45D3D958274FC04D7C9 /* Multipart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5428D66C99BB7D42A417C4C6 /* Multipart.swift */; };
 		BD1041DEC51C4B19DD8F645F /* Fixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6869B4034F00656211B8D996 /* Fixtures.swift */; };
 		BD64D3AB7494556BABD2E5DC /* GoogleSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 982DAD8510AC5FAD1BEF7BCC /* GoogleSignIn.swift */; };
+		C11FAEACD4CEF0370823C095 /* EditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B6F3067CB1147870B5FEE62 /* EditorView.swift */; };
 		C1E1947495EBD4EDF0D20496 /* MacCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FF79F3ADD77E0B1F3B33E63 /* MacCommands.swift */; };
 		C495957BE4FA8A0718EB99C7 /* UndoHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = B154239765985955014C0AD1 /* UndoHistory.swift */; };
 		C85B53072D9ADC1508DD9A18 /* AgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC44AC7908A6117E3ED9B61 /* AgentTests.swift */; };
@@ -165,6 +166,7 @@
 		79731B90F3DFBA75521BEDF6 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		7AFAAB1795F357E7521B25AC /* EmaPaperMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = EmaPaperMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7B346A99DFCDC352410EF6F6 /* APIClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIClient.swift; sourceTree = "<group>"; };
+		7B6F3067CB1147870B5FEE62 /* EditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorView.swift; sourceTree = "<group>"; };
 		7C51E6C9D9C1B5A1F3CA3457 /* Sidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sidebar.swift; sourceTree = "<group>"; };
 		7CE787059A036EDFC5A9B523 /* EmaPaperMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = EmaPaperMac.entitlements; sourceTree = "<group>"; };
 		7DCB4DF3C354342D2319B313 /* Core.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Core.xcstrings; sourceTree = "<group>"; };
@@ -481,6 +483,7 @@
 				C79E6C79E2725416978C65CA /* App */,
 				08DD7694BD4848017CDAA74B /* Commands */,
 				6D4F382B8B30848D18215138 /* Document */,
+				DC759D56EB306A5BE7A424F9 /* Editor */,
 				EE18AA8AF01E0536AAC2C393 /* Files */,
 				06B65E3E33C08C4E2D914E3F /* Main */,
 				EA94BD925F903617C18E2B20 /* Resources */,
@@ -508,6 +511,14 @@
 				6795D1F4E9E71FCECA7CC9F0 /* ProseLines.swift */,
 			);
 			path = Model;
+			sourceTree = "<group>";
+		};
+		DC759D56EB306A5BE7A424F9 /* Editor */ = {
+			isa = PBXGroup;
+			children = (
+				7B6F3067CB1147870B5FEE62 /* EditorView.swift */,
+			);
+			path = Editor;
 			sourceTree = "<group>";
 		};
 		DF3C409AA3313A16B49F93F9 /* Settings */ = {
@@ -689,6 +700,7 @@
 				1C5661D7B258DE1BA689686F /* DocumentScreen.swift in Sources */,
 				28BD035D4ADFF086096B0E85 /* EditorAPI.swift in Sources */,
 				4A3C8E7855DE3B83BEFFAFCC /* EditorModel.swift in Sources */,
+				C11FAEACD4CEF0370823C095 /* EditorView.swift in Sources */,
 				F167942BD397192649413CFF /* EmaPaperMacApp.swift in Sources */,
 				D5F0A1CD75B23D9D4D201F90 /* Excerpts.swift in Sources */,
 				F783461417539921EA19D30F /* ExtensionsModel.swift in Sources */,

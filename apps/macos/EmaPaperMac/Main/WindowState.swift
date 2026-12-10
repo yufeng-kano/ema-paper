@@ -15,6 +15,11 @@ final class WindowState {
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
     var showsAgent = false
+    /// What a document asked the Agent for (*Ask the Agent*, a skill on a block), until the
+    /// Agent column takes it.
+    var pendingAsk: AgentAsk?
+    /// Bumped by *New Chat* ⌥⌘N: the Agent column starts a new conversation each time.
+    var newChatRequest = 0
     var search = ""
     /// A row the open folder selects once it shows: the folder just left, a revealed
     /// document, a row just made.
