@@ -143,7 +143,7 @@ struct FilesView: View {
                     .onSubmit(commitRename)
                     .onExitCommand(perform: cancelRename)
             } else {
-                Text(verbatim: row.name).lineLimit(1)
+                Text(verbatim: row.name).lineLimit(1).help(row.name)
                 if let document = row.document {
                     ParseState(document: document)
                 }

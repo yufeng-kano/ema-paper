@@ -57,7 +57,7 @@ struct TrashView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(row.item.kind == "folder" ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                             .frame(width: 18)
-                        Text(verbatim: row.name).lineLimit(1)
+                        Text(verbatim: row.name).lineLimit(1).help(row.name)
                     }
                 }
                 .width(min: 200, ideal: 380)
