@@ -79,12 +79,22 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - the content: the open folder, the Trash, or the open document.
   - Minimum size 900 × 600 pt; the frame is restored.
 - **The Files toolbar**: Back and Forward; at the right New Document, New Folder, Refresh and the Agent toggle, then Upload… alone and filled, the web's one prominent button; then the search field. The toolbar shows no title: the content's large title says where the window is, the folder's path from *All Files* with each step a link, and its item count beside it, as on the web. On the Trash: Empty Trash at the right.
-- **A document** opens in the main window's content, and in a window of its own on *Open in New Window*. Its toolbar: Back, the name, the pane switch *Document · Notes · Original* as a segmented control, Outline, Find, Notes Beside, More, and the Agent toggle.
+- **A document** opens in the main window's content, and in a window of its own on *Open in New Window*.
+  - Its toolbar: Back and Forward, the name, the pane switch *Document · Notes · Original* as a segmented control, Outline, Notes Beside, More, the Agent toggle, and the find field at the trailing end.
+  - The notes beside stand at the document's left, as on the web, with a grip: 240–560 pt wide, 320 at first and on a double-click on the grip, hidden when dragged under 120 pt.
+  - Find is the document's and the original's; the notes alone have none, as on iOS.
+  - More holds the facts, *Convert to Markdown…* on a file kept as a file, and Export Original…; retry and re-convert are the Files list's, as on the web.
+  - A document's own window publishes no window state, so Go, New Chat and the Files items are disabled while it is in front.
 - **The Agent** is a trailing column (`inspector`) beside the Files list or the document, resizable, remembered per window.
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
+  - Each tab is a grouped form 680 pt wide. Usage, Account and the Agent's account row open their tab in an open window too; the tab open is not kept across launches.
+  - *Language* opens System Settings › Language & Region, which sets a Mac app's language.
+  - The Agent tab switches *Parse · Chat*. Its prompts, the context, memories, skills and subagents are edited in sheets; the instructions and the memory file inline with Cancel and Save, as on the web.
+  - Usage has a Refresh button; the other tabs read again when opened. A key is revoked, and a memory acted on, by its button or its context menu.
+  - Signed out, the tabs that read the account say *Sign in to see these settings.* and send nothing.
 - **The menu bar** (`.commands`):
   - **File**: New Document ⌘N, New Folder ⇧⌘N, Upload… ⌘O, New Chat ⌥⌘N, Open in New Window, Close ⌘W, Export Original…
-  - **Edit**: Undo, Redo, Cut, Copy, Paste, Move Here ⌥⌘V, Duplicate ⌘D, Rename, Move to Trash ⌘⌫, Select All, Find ⌘F, Find Next ⌘G.
+  - **Edit**: Undo, Redo, Cut, Copy, Paste, Move Here ⌥⌘V, Duplicate ⌘D, Rename, Move to Trash ⌘⌫, Select All, Find ⌘F, Find Next ⌘G, Find Previous ⇧⌘G.
   - **View**: Document ⌘1, Notes ⌘2, Original ⌘3, Show Outline ⌃⌘O, Show Notes Beside ⌃⌘N, Show Agent ⌥⌘A, Show Sidebar ⌃⌘S, Zoom In ⌘+, Zoom Out ⌘−, Actual Size ⌘0 for the original, Refresh ⌘R.
   - **Go**: Back ⌘[, Forward ⌘], Enclosing Folder ⌘↑, Open ⌘↓, Recently Deleted ⌥⌘L.
   - **Window** and **Help**: the system's.
