@@ -66,6 +66,10 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// The block washed after a jump, until the wash fades.
     private(set) var washed: BlockAt?
     private var washTask: Task<Void, Never>?
+    /// A jump's block, landed on again while TextKit 2 settles its estimated height (which can
+    /// clamp the scroll back), until the reader moves or the time runs out.
+    var landing: (at: BlockAt, hit: NSRange?, until: Date)?
+    private var relandScheduled = false
     private var handledRequest: UUID?
     let gutter = EditorGutter()
     /// The editing in place's own state (`EditorEditing.swift`).
@@ -127,6 +131,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         scrollView.contentView.postsBoundsChangedNotifications = true
         scrollView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(readerMoved), name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
         NotificationCenter.default.addObserver(self, selector: #selector(didResize), name: NSView.frameDidChangeNotification, object: scrollView)
         gutter.controller = self
     }
@@ -401,6 +406,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// checked again once the layout settled.
     func scroll(to at: BlockAt, wash: Bool) {
         guard let index = drawnIndex(for: at) else { return }
+        landing = (at, currentHitRange(at), Date().addingTimeInterval(1.5))
         land(index, hit: currentHitRange(at), again: true)
         if wash {
             washed = segments[index].at
@@ -478,12 +484,26 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
 
     /// The first block that shows, for the outline's current section and the way back.
     @objc func didScroll() {
+        if let landing, Date() < landing.until, !relandScheduled {
+            relandScheduled = true
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                relandScheduled = false
+                guard let landing = self.landing, Date() < landing.until, let index = drawnIndex(for: landing.at) else { return }
+                land(index, hit: landing.hit, again: false)
+            }
+        }
         gutter.refresh()
         guard file == .document, let at = topBlock() else { return }
         if model.topBlock != at {
             model.topBlock = at
         }
         model.reached(at)
+    }
+
+    /// The reader scrolled, clicked or typed: the place is theirs now, not a jump's.
+    @objc func readerMoved() {
+        landing = nil
     }
 
     func topBlock() -> BlockAt? {

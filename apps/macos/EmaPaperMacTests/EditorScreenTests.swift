@@ -108,7 +108,7 @@ import Testing
     /// The app on stub answers; the texts saved go to `saved`, each answered with a new
     /// revision. `failing` answers the document's text with a 500; `notesConflict` refuses
     /// a notes save with a 409, the notes read afterwards being `theirNotes`.
-    @MainActor static func app(saved: Locked<[String]>? = nil, failing: Bool = false, notesConflict: Bool = false) -> AppModel {
+    @MainActor static func app(saved: Locked<[String]>? = nil, failing: Bool = false, notesConflict: Bool = false, document: String = markdown) -> AppModel {
         let figure = figurePNG
         let notesChanged = Locked(false)
         let (session, config) = StubURLProtocol.session { request, body in
@@ -129,7 +129,7 @@ import Testing
                 if failing {
                     return .json(#"{"error": {"type": "internal", "message": "The text could not be read"}}"#, status: 500)
                 }
-                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(markdown.utf8))
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(document.utf8))
             case "/v1/library/documents/34/notes.md":
                 let theirs = notesChanged.withLock { $0 }
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": theirs ? #""n2""# : #""n1""#], body: Data((theirs ? theirNotes : notes).utf8))
@@ -156,8 +156,8 @@ import Testing
 
     /// A model loaded and its text laid out in a window's scroll view, as the editor view
     /// hosts it, at the reading window's size.
-    @MainActor static func laidOut(_ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760), saved: Locked<[String]>? = nil, suite: String = UUID().uuidString) async throws -> (EditorModel, EditorController, NSWindow) {
-        let app = app(saved: saved)
+    @MainActor static func laidOut(_ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760), saved: Locked<[String]>? = nil, suite: String = UUID().uuidString, document: String = markdown) async throws -> (EditorModel, EditorController, NSWindow) {
+        let app = app(saved: saved, document: document)
         let model = model(app, suite: suite)
         await model.load()
         try #require(model.isLoaded)
@@ -211,7 +211,9 @@ import Testing
         for dark in [false, true] {
             let app = Self.app()
             let model = Self.model(app)
-            try await ScreenTests.show("editor-notes\(dark ? "-dark" : "")", EditorView(model: model, file: .notes), app: app, size: CGSize(width: 900, height: 600), dark: dark) { model.isLoaded }
+            // At its size: the window otherwise may shrink to the hosted view's smallest.
+            let pane = EditorView(model: model, file: .notes).frame(minWidth: 900, minHeight: 600)
+            try await ScreenTests.show("editor-notes\(dark ? "-dark" : "")", pane, app: app, size: CGSize(width: 900, height: 600), dark: dark) { model.isLoaded }
             #expect(model.notesPlaced.count == 5)
         }
         let app = Self.app()
@@ -362,6 +364,22 @@ import Testing
         }
         try await Task.sleep(for: .milliseconds(100))
         #expect(controller.scrollView.contentView.bounds.minY > 100)
+        #expect(controller.topBlock() == target)
+        #expect(model.topBlock == target)
+    }
+
+    /// A jump far down a long text, made as soon as it loaded, lands and stays.
+    @Test @MainActor func scrollRequestLandsInALongText() async throws {
+        let paragraphs = (1...200).map { "Paragraph \($0): masked image modeling with an online tokenizer, distilled from the student as the teacher's exponential moving average." }
+        // A pane's worth of text after the heading, so that it can come to the top.
+        let long = "# A long paper\n\n" + paragraphs[..<180].joined(separator: "\n\n") + "\n\n## Near the end\n\n" + paragraphs[180...].joined(separator: "\n\n")
+        let (model, controller, window) = try await Self.laidOut(.document, document: long)
+        defer { window.close() }
+        let target = try #require(model.placed.first { $0.block.src == "## Near the end" }).at
+        model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: false)
+        Self.update(controller, model)
+        #expect(controller.topBlock() == target)
+        try await Task.sleep(for: .milliseconds(500))
         #expect(controller.topBlock() == target)
         #expect(model.topBlock == target)
     }

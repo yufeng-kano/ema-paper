@@ -66,7 +66,13 @@ final class EditorTextView: NSTextView, BlockBoxRouter {
         controller?.gutter.hover(nil)
     }
 
+    override func scrollWheel(with event: NSEvent) {
+        controller?.readerMoved()
+        super.scrollWheel(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
+        controller?.readerMoved()
         if let controller, controller.mouseDown(event, at: convert(event.locationInWindow, from: nil)) {
             return
         }
@@ -76,6 +82,7 @@ final class EditorTextView: NSTextView, BlockBoxRouter {
     // MARK: Keys
 
     override func keyDown(with event: NSEvent) {
+        controller?.readerMoved()
         if let controller, controller.keyDown(event) {
             return
         }

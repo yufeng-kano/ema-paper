@@ -180,6 +180,12 @@ private struct EditorTextHost: NSViewRepresentable {
     func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.update(model: model, hooks: hooks, inputs: inputs)
     }
+
+    /// Fills what it is offered. Left to AppKit, its ideal size would be the text view's frame
+    /// of the moment, which a window hosting it then took as its own.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
 }
 
 /// A notes save the server refused: both copies, for the reader to choose (docs/ios.md § The
