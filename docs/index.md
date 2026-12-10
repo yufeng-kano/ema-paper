@@ -84,6 +84,9 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[ios-settings.md](./ios-settings.md)** — the native app's settings: the sections and their layout on a phone, a tablet and the Mac, the theme and the body margins, the preferences, the Usage section without purchase, the Agent section (parse and chat settings, instructions, memory, skills, subagents), API keys, the MCP connector, the caches, the routes and the tests.
   - Read: anything under `apps/ios/EmaPaper/Settings` or `API/SettingsAPI.swift`.
   - Not here: the contract the Usage section renders (billing.md); the web's dialog (web.md § The settings dialog).
+- **[ios-originals.md](./ios-originals.md)** — the app's Original view on an iPhone, an iPad and the Mac: which view shows what, loading and failure, the PDF view (zoom, page indicator, links, password, find over the whole file, thumbnails, keys), the jump from a block to its place and `OriginalController`, the image view, the player, the text and no-preview views, the More menu, export and converting a kept file.
+  - Read: anything under `apps/ios/EmaPaper/Originals/`, or the jump the editor makes to the original.
+  - Not here: the web's viewers (pdf-viewer.md, media-viewer.md); the routes (api.md).
 - **[admin.md](./admin.md)** — the operator console: permissions and groups, signing in, the audit log, what an operator sees, the settings the database may override, and the console's routes and pages.
   - Read: anything under `/api/admin` or `/admin`, a new permission, or a setting the console may change.
   - Not here: the rules of the grants and codes it makes (billing.md).
