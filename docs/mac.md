@@ -1,73 +1,95 @@
-# Mac app and web parity
+# Mac app
 
-The Mac app is the iOS app ([ios.md](./ios.md)) built for Mac Catalyst from the same target. It brings the app to the web app's features ([web.md](./web.md)), except buying, and the iPhone and iPad get each feature too unless a section here says otherwise.
+The Mac app is a native macOS app of its own: SwiftUI on macOS with AppKit where SwiftUI has no control, in `apps/macos`. It is a third client of the same API the web app and the iOS app use, and it has the web app's features except buying ([web.md](./web.md)).
 
-This doc is the plan and the contract between the parts of that work. Each part's behaviour lives in its own doc, listed under § Parts.
+It shares the iOS app's model layer and none of its views. The iOS app stays an iPhone and iPad app ([ios.md](./ios.md)); it is not built for Mac Catalyst.
 
-## Platform
+## Why native and not Catalyst
 
-- Mac Catalyst, interface *Optimize for Mac* (`TARGETED_DEVICE_FAMILY = 1,2,6`), deployment target macOS 26.
-- `SUPPORTS_MACCATALYST = YES`, `DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER = NO`: the Mac app has the iOS bundle identifier, so one App Store record, one Sign in with Apple App ID and one Google iOS client serve both.
-- `SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO`: the iPad binary is not offered on Apple silicon Macs, the Catalyst one is.
-- Code that differs on the Mac is fenced with `#if targetEnvironment(macCatalyst)`, never a runtime idiom check, so a missing API is a compile error and not a crash.
-- What the Mac has no API for:
-  - the document scanner (VisionKit's camera): not offered;
-  - `SFSafariViewController`: a web link opens in the default browser through `openURL`;
-  - shake to undo: ⌘Z and the Edit menu's Undo;
-  - haptics: none.
+- A Catalyst build is the iPad's views on a Mac: iPad-sized controls, a tab bar's habits, an iPad's lists. Restyled, it still reads as an iPad app.
+- The web app's design is Apple's own look (web.md § Design system — light glass): a sidebar, a toolbar, Finder's list, solid white content. A native macOS app draws that with the system's own controls.
+- The views are written for the Mac. The models, the API client, sign-in and the markdown parser are shared, so a rule is implemented once.
 
-## App Store
+## Code
 
-The Mac App Store's rules on top of the iOS app's ([ios.md](./ios.md) § Scope):
+```text
+apps/
+  shared/EmaCore/        # compiled into both apps: no SwiftUI view, no UIKit, no AppKit
+    App/                 # AppModel, AppConfig, AccountCaches
+    API/                 # APIClient, payloads, errors, SSE, the parts' routes
+    Auth/                # OAuth, PKCE, Google's flow, Apple's nonce, the Keychain, tokens
+    Library/             # LibraryModel, the selection, undo history, the upload queue
+    Document/            # DocumentModel, the original's loader and controller state
+    Editor/              # the ported parser, the canonical serializer, excerpts, EditorModel, the saver
+    Agent/               # AgentModel, the thread, steps, composer rules, AgentAsk
+    Settings/            # the settings' models and store
+  ios/                   # the iPhone and iPad app (ios.md)
+  macos/
+    project.yml          # XcodeGen's input
+    EmaPaperMac.xcodeproj
+    Config/App.xcconfig  # the deployment's values, placeholders; Local.xcconfig overrides
+    EmaPaperMac/         # the Mac's views, its menus and windows, its AppKit bridges
+    EmaPaperMacTests/
+```
 
-- **The sandbox.** `EmaPaper-mac.entitlements`, applied for the Mac SDK alone (`CODE_SIGN_ENTITLEMENTS[sdk=macosx*]`): `com.apple.security.app-sandbox`, `network.client`, `files.user-selected.read-write`, `files.downloads.read-write`, `device.camera` off, and Sign in with Apple. Nothing else.
-- **Hardened runtime** on (`ENABLE_HARDENED_RUNTIME = YES`).
-- **No purchase and no way to one** (guideline 3.1.1 and 3.1.3): no plans to buy, no checkout, no customer portal, no *Upgrade*, no price, no redeem codes (a code that adds credits is an unlock outside In-App Purchase). The Usage section shows the plan, the credits and the limits the API reports, as facts.
-- **No link to the web app**, as on iOS; the legal pages are the only web links.
+- A file moves into `EmaCore` when it compiles on both platforms without a view. A file that needs a platform type keeps it behind `#if canImport(UIKit)` / `#if canImport(AppKit)` only for a small value such as a colour or an image; anything larger stays in its app.
+- `EmaCore` is a folder both XcodeGen projects compile, not a Swift package, so its declarations keep internal access.
+- Each app keeps its own `Localizable.xcstrings`. Strings `EmaCore` produces (an error's sentence) live in `EmaCore/Core.xcstrings`, which both apps bundle.
+- Third-party code: SwiftMath (MIT), for math, as on iOS ([ios-editor.md](./ios-editor.md)). Nothing else.
+
+## Platform and App Store
+
+- macOS 26, Apple silicon and Intel.
+- The bundle identifier is the iOS app's, so one App Store record sells both (universal purchase), one Sign in with Apple App ID serves both, and Google's iOS client serves the Mac too.
+- Sign-in is the iOS app's flow ([ios.md](./ios.md) § Signing in): Apple's `ASAuthorizationController` sheet, Google's page in `ASWebAuthenticationSession`, the token exchange, the tokens in the Keychain.
+- The sandbox: `com.apple.security.app-sandbox`, `network.client`, `files.user-selected.read-write`, `files.downloads.read-write`, Sign in with Apple. Hardened runtime on.
+- No purchase and no way to one (guideline 3.1.1 and 3.1.3): no plans to buy, no checkout, no portal, no *Upgrade*, no price, no redeem code. Usage shows the plan, the credits and the limits as facts. The app cannot create an API key; it lists and revokes them ([api.md](./api.md) § The app's bearer).
+- No link to the web app; the legal pages are the only web links.
 - `LSApplicationCategoryType` `public.app-category.productivity`.
-- The app icon's Mac sizes come from the single 1024 px source in the asset catalog.
-- A menu bar with the standard menus (§ The Mac shell), a resizable window with a minimum size, and keyboard access to every action (guideline 4, *Mac apps*).
-- Account deletion and the AI data notice are the iOS app's.
+- Account deletion and the AI data notice are the iOS app's ([ios.md](./ios.md) § Screens).
 
-## The Mac shell
+## Design
 
-- One window group; the window has a minimum size of 900 × 600 pt (the scene's `sizeRestrictions`, and the root's own minimum frame). The settings open in a window group of their own, `settings`, which is the one reason the Mac build supports multiple scenes (`UIApplicationSupportsMultipleScenes`, YES for the Mac SDK alone).
-- The layout is the iPad's split view: the sidebar (Files, the folder tree, the Agent, the Trash, Settings), the content and, beside a document, the Agent column.
-  - The sidebar's folders and its Trash are drop targets: rows dropped on a folder move there, on the Trash go to it.
-  - *Settings* in the sidebar opens the settings window on the Mac and a sheet on an iPad; on an iPhone it is the third tab. All three show `SettingsView` as it is, which brings its own navigation (§ Parts, *Settings*).
-- The toolbar is the window's: `.toolbar` with the title in the window bar, and the scene's titlebar set to the unified style (`UITitlebar.toolbarStyle`, the Catalyst spelling of `.windowToolbarStyle(.unified)`, which Catalyst does not have).
-- The menu bar (SwiftUI `.commands`):
-  - **File**: New Document ⌘N, New Folder ⌥⌘N, Upload… ⌘O, New Chat ⇧⌘N, and the system's Close ⌘W.
-  - **Edit**: the system's Undo/Redo; Cut, Copy, Paste and Select All, which go to the first responder (a text field, the reader) and reach the library's rows when nothing there takes them; then Find ⌘F, Rename, Duplicate ⌘D, Move to Trash ⌘⌫ and Move Items Here ⌥⌘V (Files).
-  - **View**: Document ⌘1, Notes ⌘2, Original ⌘3, Show Outline ⌃⌘O, Show Agent ⌥⌘A, Refresh ⌘R.
-  - **Go**: Enclosing Folder ⌘↑, Open ⌘↓, Back ⌘[, Forward ⌘].
-  - **Ema Paper**: Settings… ⌘, opens the settings window.
-- **The command router.** Each window has one `CommandRouter`, published to the menu bar as a focused scene value. A screen claims the commands it answers while it shows (`.commandTarget`) and lets them go when it leaves; the last claim of a command wins, so a document pushed over a folder takes Find from it, and a menu item with no claim, or whose claim says it does not apply now, is disabled. The Files screen claims File, Edit's file items, Refresh and Go; the document, its views and the Agent claim theirs (§ Parts).
-- **Text keeps its keys.** While a text field or a text view is being edited, the commands whose keys text editing uses (Move to Trash ⌘⌫, Enclosing Folder ⌘↑, Open ⌘↓, Back and Forward, and the library's Copy, Paste and Select All) stand down, so ⌘⌫ deletes to the line's start in the composer and never trashes the rows still selected beside it. Rename is the bare Return key of a focused list, not a menu key equivalent, for the same reason.
-- Drag and drop: files dragged from Finder onto a folder or the list upload there; rows dragged onto a folder move there; a row dragged out to Finder exports the original (a kept file's bytes, a parse's original, a markdown document's text).
-- Keyboard selection in lists follows web.md § Files — the library, *The keyboard is Finder's*: a click selects, ⌘-click and ⇧-click add to it, a double click opens; ↑ and ↓ are the list's own; Return renames, Esc goes to the enclosing folder, and typing a name's first letters selects the first row starting with them.
-- Undo is the window's `UndoManager`, so the Edit menu's Undo and Redo, ⌘Z and ⇧⌘Z (and on an iPhone, shake) reach the library's own stack (ios.md § Screens, *Files*).
+The web app's design (web.md § Design system — light glass) drawn with macOS's own controls, at the Mac's density.
 
-## Parts
+- **Type.** The system font. Body and table text 13 pt, secondary 11–12 pt, a screen's large title 26 pt bold; the reader's prose at the web's sizes (web.md § Result viewer).
+- **Colour.** The system's: window and content backgrounds, label colours, separators, the accent. The web's tokens are Apple's values, so the two match. Light and dark follow the system or the reader's *Theme*.
+- **Controls.** The system's at regular size: toolbar items, segmented controls, `Table`, the source-list sidebar, popovers, sheets, menus. No iOS-sized hit targets, no bottom bar, no floating circles over content.
+- **Hover and pointer.** Rows and toolbar items show hover as macOS does; links take the pointing hand.
+- A screen is checked against the web app's same screen, side by side, before it is done.
 
-Each part is written in parallel by its own worker, on its own branch, and merged into this branch. A part owns the files listed for it and the doc it writes.
+## Windows and menus
 
-| Part | Doc | Owns |
-|------|-----|------|
-| **Backend** | [api.md](./api.md) § The app's bearer, [auth.md](./auth.md) | `apps/api`: the app's token on every control-plane route the parts need, never billing's checkout, portal or redeem, and never `/api/admin` |
-| **Shell and Files** | this doc § The Mac shell, [ios.md](./ios.md) § Screens | `project.yml`, `Config/`, entitlements, `EmaPaperApp.swift`, `Files/`, `Mac/` |
-| **Settings** | [ios-settings.md](./ios-settings.md) | `Settings/`: General, Preferences, Account, Usage (no purchase), Agent (parse and chat settings, instructions, memory, skills, subagents), API keys, MCP connector |
-| **Reader and editor** | [ios-editor.md](./ios-editor.md) | `Editor/`: the native markdown document — blocks, math, figures, outline, collapse, find, copy, block editing, slash menu, turn into, move, images, undo, saving with the revision, revisions and revert, and the notes with excerpts, quotes, backlinks and locate |
-| **Originals** | [ios-originals.md](./ios-originals.md) | `Originals/`: the PDF (find, page indicator, jump from a block to its place), image, media and text viewers, the More menu, download |
-| **Agent** | [ios-agent.md](./ios-agent.md) | `Agent/`: step groups, the diff card and revert, subagent cards, commands and skills, editing a sent message and its versions, context chips, the model pill and the context ring, credits, conversation rename and delete |
+- **The main window.** A `NavigationSplitView`:
+  - the sidebar, a source list: Files with the folder tree under it, Recently Deleted, and at its foot the account row (avatar, name) whose menu holds the address, Usage, Settings… and Sign Out;
+  - the content: the open folder, the Trash, or the open document.
+  - Minimum size 900 × 600 pt; the frame is restored.
+- **The Files toolbar**: Back and Forward, the folder's path as the title with its item count as the subtitle, then New Document, New Folder, Refresh, the Agent toggle, Upload… and the search field. On the Trash: Empty Trash.
+- **A document** opens in the main window's content, and in a window of its own on *Open in New Window*. Its toolbar: Back, the name, the pane switch *Document · Notes · Original* as a segmented control, Outline, Find, Notes Beside, More, and the Agent toggle.
+- **The Agent** is a trailing column (`inspector`) beside the Files list or the document, resizable, remembered per window.
+- **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
+- **The menu bar** (`.commands`):
+  - **File**: New Document ⌘N, New Folder ⇧⌘N, Upload… ⌘O, New Chat ⌥⌘N, Open in New Window, Close ⌘W, Export Original…
+  - **Edit**: Undo, Redo, Cut, Copy, Paste, Move Here ⌥⌘V, Duplicate ⌘D, Rename, Move to Trash ⌘⌫, Select All, Find ⌘F, Find Next ⌘G.
+  - **View**: Document ⌘1, Notes ⌘2, Original ⌘3, Show Outline ⌃⌘O, Show Notes Beside ⌃⌘N, Show Agent ⌥⌘A, Show Sidebar ⌃⌘S, Zoom In ⌘+, Zoom Out ⌘−, Actual Size ⌘0 for the original, Refresh ⌘R.
+  - **Go**: Back ⌘[, Forward ⌘], Enclosing Folder ⌘↑, Open ⌘↓, Recently Deleted ⌥⌘L.
+  - **Window** and **Help**: the system's.
+- The keys of web.md § Files — the library, *The keyboard is Finder's*, hold in the Files list: arrows, ⇧-arrows, type-ahead, ↩ to rename, ⌘↓ to open, ⌘⌫ to trash.
 
-### Rules for every part
+## Screens
 
-- Swift 6, strict concurrency, SwiftUI first; UIKit through a representable only where SwiftUI has no control (TextKit editing).
-- Third-party code: only SwiftMath (MIT, Swift Package Manager, pinned), for the editor's math (§ Parts, *Reader and editor*). KaTeX stays for the agent's answers until the editor's renderer replaces it.
-- New files only under the folders the part owns. A change to a shared file (`API/Models.swift`, `API/APIClient.swift`, `AppModel.swift`, `Files/FilesView.swift`) is the smallest that works and is listed in the part's report.
-- Routes go through `APIClient`; a part's routes and payloads sit in `API/<Part>API.swift`.
-- New strings go to `Localizable.xcstrings`, in `en` and `zh-TW`; zh-TW uses Taiwan's words.
-- `EmaPaper.xcodeproj` is never edited by hand: `xcodegen generate` makes it when the parts are joined.
-- Tests are Swift Testing on stub `URLProtocol`s (ios.md § Tests). No test reaches a network or a paid model.
-- Real data only: every figure, model and setting shown is the API's.
+Each screen has the web's behaviour. Its contract is the web's section, and the iOS part doc where `EmaCore` already implements the rule.
+
+- **Files** — web.md § Files — the library. A `Table`: Name (icon and name, a parse's state after it), Date Modified, Kind, Size; sorting, multiple selection, context menus acting on the selection, drag and drop (Finder → upload, rows → a folder or the sidebar, rows → Finder exports the original), spring-loaded folders, inline rename, the parse states and progress, retry, re-convert, convert, Download Original.
+- **Recently Deleted** — the Trash: Put Back, Delete Immediately, Empty Trash, the retention line.
+- **Document** — web.md § Result viewer and [ios-editor.md](./ios-editor.md): the document at the web's measure, math, figures, outline, folds, find, block editing with the handle, slash menu and selection toolbar, saving with the revision; the notes beside or in their pane, with excerpts and backlinks. The editor's text is an `NSTextView` on TextKit 2.
+- **Original** — [ios-originals.md](./ios-originals.md) and media-viewer.md: PDFKit's `PDFView` with thumbnails, find and the jump from a block; the image view; `AVPlayerView`; text; Quick Look for the rest.
+- **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
+- **Settings** — web.md § The settings dialog and [ios-settings.md](./ios-settings.md), without purchase.
+- **Sign in** — one window with the mark, a sentence, Sign in with Apple and Sign in with Google.
+
+## Tests
+
+- Swift Testing on stub `URLProtocol`s, as on iOS; no test reaches a network or a paid model.
+- `EmaCore`'s tests run in both test targets.
+- Each screen is laid out on fixture answers, light and dark, and written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set.
