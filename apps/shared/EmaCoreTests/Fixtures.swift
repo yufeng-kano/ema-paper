@@ -1,4 +1,6 @@
 import Foundation
+import Security
+@testable import EmaPaper
 
 /// Answers more than one suite reads, in either app's tests.
 enum Fixtures {
@@ -11,4 +13,14 @@ enum Fixtures {
                     "markdown_media_types": ["text/markdown"], "attachment_max_bytes": 20971520, "attachments_per_message": 8,
                     "attachment_extensions": [".png", ".jpg", ".pdf", ".txt"], "selection_max_chars": 20000, "trash_retention_days": 30}}
         """
+}
+
+extension KeychainStore {
+    /// Whether this process may use the data protection keychain: an unsigned build has no
+    /// application identifier, and every call answers `errSecMissingEntitlement`.
+    static let isAvailable: Bool = {
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "EmaPaper keychain probe", kSecAttrAccount: "probe", kSecUseDataProtectionKeychain: true]
+        defer { SecItemDelete(query as CFDictionary) }
+        return SecItemAdd(query.merging([kSecValueData: Data()]) { $1 } as CFDictionary, nil) != errSecMissingEntitlement
+    }()
 }

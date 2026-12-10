@@ -20,10 +20,10 @@ import Testing
         """
 
     static let library = """
-        {"folders": [{"id": 1, "parent_id": null, "name": "深度學習", "path": "深度學習"},
+        {"folders": [{"id": 1, "parent_id": null, "name": "深度學習", "path": "深度學習", "created_at": "2026-12-10T16:00:00Z"},
                      {"id": 2, "parent_id": 1, "name": "Transformer", "path": "深度學習/Transformer"},
-                     {"id": 3, "parent_id": null, "name": "雲端與分散式系統", "path": "雲端與分散式系統"},
-                     {"id": 4, "parent_id": null, "name": "課程講義", "path": "課程講義"}],
+                     {"id": 3, "parent_id": null, "name": "雲端與分散式系統", "path": "雲端與分散式系統", "created_at": "2026-12-10T16:00:00Z"},
+                     {"id": 4, "parent_id": null, "name": "課程講義", "path": "課程講義", "created_at": "2026-12-10T16:00:00Z"}],
          "documents": [
            {"id": 11, "folder_id": null, "name": "待讀清單.md", "path": "待讀清單.md", "kind": "markdown", "status": null,
             "media_type": "text/markdown", "page_count": null, "size_bytes": 174, "storage_bytes": 174, "created_at": "2026-12-10T16:00:00Z"},
@@ -74,6 +74,7 @@ import Testing
         let controller = NSHostingController(rootView: AnyView(view.environment(app)))
         controller.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
         window.contentViewController = controller
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.toolbarStyle = .unified

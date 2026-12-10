@@ -46,6 +46,8 @@ struct FilesView: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .navigationTitle(title)
+        // The large title over the rows says where the window is; the toolbar does not repeat it.
+        .toolbar(removing: .title)
         .toolbar { toolbar }
         .searchable(text: Bindable(state).search, placement: .toolbar, prompt: Text("files.search"))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -76,17 +78,15 @@ struct FilesView: View {
             }
             .width(min: 90, ideal: 140)
             TableColumn("files.size", value: \.sizeKey) { row in
-                Text(verbatim: row.sizeText)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Text(verbatim: row.sizeText).foregroundStyle(.secondary)
             }
             .width(min: 64, ideal: 90)
+            .alignment(.numeric)
             TableColumn("files.date_added", value: \.dateKey) { row in
-                Text(verbatim: row.dateText)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                Text(verbatim: row.dateText).foregroundStyle(.secondary)
             }
-            .width(min: 120, ideal: 160)
+            .width(min: 120, ideal: 150)
+            .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in
                 if row.isFolder {
@@ -164,12 +164,18 @@ struct FilesView: View {
             }
             .controlGroupStyle(.navigation)
         }
+        // Without a title the actions would follow Back and Forward; they keep to the right.
+        ToolbarSpacer(.flexible)
         ToolbarItemGroup(placement: .primaryAction) {
             Button("files.new_document", systemImage: "doc.badge.plus") { newDocument() }
             Button("files.new_folder", systemImage: "folder.badge.plus") { newFolder() }
             Button("menu.refresh", systemImage: "arrow.clockwise") { Task { await library.load() } }
             Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+        }
+        // The web's one filled button (docs/web.md § Files): Upload, apart from the rest.
+        ToolbarItem(placement: .primaryAction) {
             Button("menu.upload", systemImage: "square.and.arrow.up") { importing = true }
+                .buttonStyle(.glassProminent)
         }
     }
 

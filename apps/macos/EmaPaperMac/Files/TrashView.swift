@@ -75,19 +75,18 @@ struct TrashView: View {
                         if let items = row.item.items {
                             Text("files.items \(items)")
                         } else {
-                            Text(verbatim: row.item.storageBytes.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "—")
+                            Text(verbatim: row.item.storageBytes.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "")
                         }
                     }
                     .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .width(min: 64, ideal: 90)
+                .alignment(.numeric)
                 TableColumn("trash.date_trashed", value: \.trashedAt) { row in
-                    Text(row.trashedAt, format: .dateTime.month(.abbreviated).day().hour().minute())
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                    Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
                 }
-                .width(min: 120, ideal: 160)
+                .width(min: 120, ideal: 150)
+                .alignment(.trailing)
             } rows: {
                 ForEach(rows) { row in
                     TableRow(row)
@@ -125,6 +124,7 @@ struct TrashView: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .navigationTitle(Text("trash.title"))
+        .toolbar(removing: .title)
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
                 ControlGroup {
@@ -135,6 +135,7 @@ struct TrashView: View {
                 }
                 .controlGroupStyle(.navigation)
             }
+            ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 Button("trash.empty_trash", role: .destructive) { confirming = .empty }
                     .disabled(library.trash.isEmpty)

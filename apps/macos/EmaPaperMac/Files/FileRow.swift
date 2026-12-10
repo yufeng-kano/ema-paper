@@ -14,12 +14,22 @@ struct FileRow: Identifiable {
     var sizeKey: Int { size ?? -1 }
     var dateKey: Date { date ?? .distantPast }
 
+    /// A folder shows no size, nor a document whose share the workspace cannot measure
+    /// (docs/web.md § Files, *Size is what a document takes*).
     var sizeText: String {
-        size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "—"
+        size.map { Int64($0).formatted(.byteCount(style: .file)) } ?? ""
     }
 
     var dateText: String {
-        date?.formatted(date: .abbreviated, time: .shortened) ?? ""
+        date.map(Self.dateText) ?? ""
+    }
+
+    /// The web's dates: the day and the time, and the year when it is not this one.
+    static func dateText(_ date: Date) -> String {
+        let format = Date.FormatStyle.dateTime.month(.abbreviated).day().hour(.defaultDigits(amPM: .abbreviated)).minute()
+        return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+            ? date.formatted(format)
+            : date.formatted(format.year())
     }
 
     init(folder: Library.Folder) {
@@ -27,7 +37,7 @@ struct FileRow: Identifiable {
         name = folder.name
         kind = String(localized: "files.kind.folder")
         size = nil
-        date = nil
+        date = folder.createdAt
         document = nil
     }
 
@@ -46,14 +56,22 @@ struct FileRow: Identifiable {
         return document.mediaType.flatMap { UTType(mimeType: $0) } ?? UTType(filenameExtension: (document.name as NSString).pathExtension)
     }
 
+    /// The web's words for a row (docs/web.md § Files, *Four columns*): *PDF document* and
+    /// *PNG image* converted or not, *Markdown document*, and for any other file the system's
+    /// own name for its type, in the reader's language.
     static func kind(of document: Library.Document) -> String {
-        switch document.kind {
-        case "pdf": String(localized: "files.kind.pdf")
-        case "image": String(localized: "files.kind.image")
-        case "markdown": String(localized: "files.kind.markdown")
-        // The system's own name for the type, in the reader's language.
-        default: fileType(document)?.localizedDescription ?? String(localized: "files.kind.file")
+        let type = fileType(document)
+        if document.kind == "pdf" || type?.conforms(to: .pdf) == true {
+            return String(localized: "files.kind.pdf")
         }
+        if document.kind == "image" || type?.conforms(to: .image) == true {
+            let format = (document.name as NSString).pathExtension.uppercased()
+            return format.isEmpty ? String(localized: "files.kind.image") : String(localized: "files.kind.image_format \(format)")
+        }
+        if document.kind == "markdown" {
+            return String(localized: "files.kind.markdown")
+        }
+        return type?.localizedDescription ?? String(localized: "files.kind.file")
     }
 
     /// A kept PDF or image, which *Convert to Markdown…* makes a parse.

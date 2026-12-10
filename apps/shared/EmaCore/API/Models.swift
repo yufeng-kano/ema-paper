@@ -95,10 +95,13 @@ struct Library: Codable, Sendable, Equatable {
         let parentID: Int?
         let name: String
         let path: String
+        /// On `GET /api/library`; nil on the data plane's `GET /v1/library`.
+        var createdAt: Date? = nil
 
         enum CodingKeys: String, CodingKey {
             case id, name, path
             case parentID = "parent_id"
+            case createdAt = "created_at"
         }
     }
 
