@@ -3,9 +3,28 @@ import SwiftUI
 import Testing
 @testable import EmaPaper
 
-/// The original's fixes, on the fixture answers of `DocumentScreenTests`: the jump the
-/// Original's closing drops, find typed before the PDF opens, and the keys a text field keeps.
+/// The document's and the original's fixes, on the fixture answers of `DocumentScreenTests`:
+/// the pane each window keeps, the jump the Original's closing drops, find typed before the
+/// PDF opens, and the keys a text field keeps.
 @Suite(.serialized) struct DocumentFixTests {
+    /// A pane picked in another window writes the pane last shown; a document already open
+    /// stays on its own pane and downloads nothing.
+    @Test @MainActor func paneStaysPerWindow() async throws {
+        let (app, library, asked) = try await DocumentScreenTests.signedIn()
+        let models = try DocumentScreenTests.models(13, app: app, library: library)
+        let state = WindowState()
+        state.go(.document(13))
+        let defaults = DocumentScreenTests.settings(pane: "document")
+        let window = Self.host(DocumentScreen(documentID: 13, library: library, models: models).environment(state), app: app, defaults: defaults)
+        defer { window.close() }
+        try await DocumentScreenTests.wait { models.editor.isLoaded }
+        // Another window's switch, picked to Original.
+        defaults.set("original", forKey: "document.pane")
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!asked.withLock { $0.contains("/v1/library/documents/13/original") })
+        #expect(OriginalController.of(models.document).pdf == nil)
+    }
+
     /// A jump made while the Original could not land it — the file downloading, cancelled or
     /// damaged — goes when the pane closes: no stale box or Back pill the next time.
     @Test @MainActor func jumpGoesWithThePane() async throws {

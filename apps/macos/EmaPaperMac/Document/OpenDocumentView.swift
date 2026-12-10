@@ -20,6 +20,9 @@ struct OpenDocumentView: View {
     @AppStorage("editor.notes.beside") private var notesBeside = false
     @AppStorage("editor.notes.width") private var notesWidth = 320.0
     @State private var pane: DocumentPane?
+    /// `lastPane` as it was when this view appeared: a pick in another window writes it, and
+    /// must not move this one.
+    @State private var openedPane: String?
     @State private var showsOutline = false
     @FocusState private var findFocused: Bool
     @State private var parseSheet: ParseSheet?
@@ -61,10 +64,10 @@ struct OpenDocumentView: View {
         return panes
     }
 
-    /// The pane shown: the one picked, else the one last shown, else `default_view` of
-    /// `GET /api/me` the first time (docs/ios.md § Screens, *Document*).
+    /// The pane shown: the one picked, else the one last shown when this view appeared, else
+    /// `default_view` of `GET /api/me` the first time (docs/ios.md § Screens, *Document*).
     private var current: DocumentPane? {
-        let preferred = pane ?? DocumentPane(rawValue: lastPane) ?? (app.me?.defaultView == "original" ? .original : .document)
+        let preferred = pane ?? DocumentPane(rawValue: openedPane ?? lastPane) ?? (app.me?.defaultView == "original" ? .original : .document)
         return panes.contains(preferred) ? preferred : panes.first
     }
 
@@ -181,7 +184,12 @@ struct OpenDocumentView: View {
                 }
             }
             .onChange(of: controller.findFocusRequest) { findFocused = true }
-            .onAppear { state.documentLink = documentLink }
+            .onAppear {
+                if openedPane == nil {
+                    openedPane = lastPane
+                }
+                state.documentLink = documentLink
+            }
             .onDisappear {
                 if state.documentLink?.documentID == model.documentID {
                     state.documentLink = nil
