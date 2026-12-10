@@ -1,0 +1,667 @@
+import AppKit
+
+/// What the editor view hands its text view on each update: the model's state it draws.
+/// Read in `EditorView.body`, so SwiftUI updates the text view whenever one changes.
+struct EditorInputs: Equatable {
+    var pages: [PageBlocks] = []
+    var folds = BlockRules.Folds()
+    var editing: EditorModel.Editing?
+    var isEditable = false
+    var markers: Set<BlockAt> = []
+    var hits: [EditorModel.FindHit] = []
+    var currentHit = 0
+    var scrollRequest: EditorModel.ScrollRequest?
+    var selection: [BlockAt] = []
+    var margins = ReaderMargins.standard
+
+    /// What `file` draws of `model` now; reading it in a view's body has the view follow
+    /// each of these.
+    @MainActor
+    init(model: EditorModel, file: UndoFile, margins: ReaderMargins) {
+        pages = model.pages(file)
+        folds = file == .document ? model.folds : BlockRules.Folds()
+        editing = model.editing?.ref.file == file ? model.editing : nil
+        isEditable = model.isEditable
+        markers = file == .document ? Set(model.markers.keys) : []
+        hits = file == .document ? model.hits : []
+        currentHit = model.currentHit
+        scrollRequest = model.scrollRequest
+        if let run = model.selection, run.file == file {
+            selection = model.placed(file).map(\.at).filter { $0 >= run.first && $0 <= run.last }
+        }
+        self.margins = margins
+    }
+
+    init() {}
+}
+
+/// One file's text in a TextKit 2 `NSTextView` (docs/mac.md § Screens, *Document*;
+/// docs/ios-editor.md): the segments `EditorSegments` plans, drawn into one text storage and
+/// updated by replacing only the run of segments that changed; the decorations the web draws
+/// around the text (quote bars, rules, leaders, find hits, the wash); the scroll requests,
+/// the top block, and the editing in place.
+@MainActor
+final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegate {
+    let scrollView: NSScrollView
+    let textView: EditorTextView
+    let contentStorage: NSTextContentStorage
+    let layoutManager: NSTextLayoutManager
+    private(set) var model: EditorModel
+    let file: UndoFile
+    var hooks: EditorHooks
+    private(set) var inputs = EditorInputs()
+
+    /// The drawn segments in order, and where each starts in the text.
+    var segments: [EditorSegment] = []
+    var starts: [Int] = []
+    private var indexOfBlock: [BlockAt: Int] = [:]
+
+    private(set) var type: ReaderType
+    private var dark = false
+    private var column: CGFloat = 0
+    /// True while the controller writes the text itself, so the edit is not taken as typing.
+    private(set) var applying = false
+    private var failedPictures: Set<String> = []
+    private var loadingPictures: Set<String> = []
+    /// The block washed after a jump, until the wash fades.
+    private(set) var washed: BlockAt?
+    private var washTask: Task<Void, Never>?
+    /// A jump's block, landed on again while TextKit 2 settles its estimated height (which can
+    /// clamp the scroll back), until the reader moves or the time runs out.
+    var landing: (at: BlockAt, hit: NSRange?, until: Date)?
+    private var relandScheduled = false
+    private var handledRequest: UUID?
+    let gutter = EditorGutter()
+    /// The editing in place's own state (`EditorEditing.swift`).
+    var editor = EditorEditingState()
+
+    init(model: EditorModel, file: UndoFile, hooks: EditorHooks) {
+        self.model = model
+        self.file = file
+        self.hooks = hooks
+        type = file == .document ? .document() : .notes(width: 320)
+        contentStorage = NSTextContentStorage()
+        layoutManager = NSTextLayoutManager()
+        contentStorage.addTextLayoutManager(layoutManager)
+        let container = NSTextContainer(size: CGSize(width: 600, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        container.lineFragmentPadding = 0
+        layoutManager.textContainer = container
+        textView = EditorTextView(frame: CGRect(x: 0, y: 0, width: 800, height: 600), textContainer: container)
+        scrollView = NSScrollView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        super.init()
+        PictureSource.caches = model.caches
+        PictureSource.userID = model.userID
+
+        textView.controller = self
+        textView.delegate = self
+        textView.textStorage?.delegate = self
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.minSize = .zero
+        textView.maxSize = CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.isRichText = true
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.usesFindBar = false
+        textView.isIncrementalSearchingEnabled = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.isAutomaticDataDetectionEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.smartInsertDeleteEnabled = false
+        textView.drawsBackground = true
+        textView.backgroundColor = .textBackgroundColor
+        textView.linkTextAttributes = [.cursor: NSCursor.pointingHand]
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.textContainerInset = NSSize(width: 40, height: 28)
+
+        scrollView.documentView = textView
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = .textBackgroundColor
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(readerMoved), name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
+        NotificationCenter.default.addObserver(self, selector: #selector(didResize), name: NSView.frameDidChangeNotification, object: scrollView)
+        gutter.controller = self
+    }
+
+    // MARK: Updates
+
+    /// The model's state as the view read it: content, highlights and requests are each
+    /// taken only when they changed.
+    func update(model: EditorModel, hooks: EditorHooks, inputs: EditorInputs) {
+        self.model = model
+        self.hooks = hooks
+        let before = self.inputs
+        self.inputs = inputs
+        textView.isEditable = inputs.isEditable
+        if before.margins != inputs.margins {
+            didResize()
+        }
+        applyPlan()
+        if before.hits != inputs.hits || before.currentHit != inputs.currentHit || before.selection != inputs.selection || before.markers != inputs.markers {
+            refreshHighlights()
+        }
+        if let request = inputs.scrollRequest, request.ref.file == file, request.id != handledRequest {
+            handledRequest = request.id
+            // Taken once: a request made while this pane was not shown waits for it.
+            Task { @MainActor in
+                if model.scrollRequest?.id == request.id { model.scrollRequest = nil }
+            }
+            scroll(to: request.ref.at, wash: request.wash)
+        }
+        dropStaleUndo()
+        // The top block is known from the first layout on, not only once the reader scrolled.
+        didScroll()
+    }
+
+    /// The column's measure and the type for the pane's width now.
+    @objc func didResize() {
+        let pane = scrollView.contentSize.width
+        guard pane > 0 else { return }
+        let measure = ReaderMeasure(margins: inputs.margins, isColumn: file == .notes && pane <= 560)
+        let newType: ReaderType = file == .document ? .document() : .notes(width: pane)
+        let inset = measure.inset(pane: pane)
+        let top: CGFloat = measure.isColumn ? 16 : 28
+        if textView.textContainerInset != NSSize(width: inset, height: top) {
+            textView.textContainerInset = NSSize(width: inset, height: top)
+        }
+        column = measure.column(pane: pane)
+        textView.minSize = CGSize(width: 0, height: scrollView.contentSize.height)
+        if newType != type {
+            type = newType
+            applyPlan(redraw: true)
+        } else {
+            applyPlan()
+        }
+        gutter.refresh()
+    }
+
+    func appearanceChanged() {
+        let isDark = textView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        guard isDark != dark else { return }
+        dark = isDark
+        applyPlan(redraw: true)
+    }
+
+    private var builder: EditorSegments {
+        var builder = EditorSegments(type: type, dark: dark, column: column)
+        let failed = failedPictures
+        builder.failed = { failed.contains($0) }
+        let model = self.model
+        builder.picturePath = { model.picturePath($0) }
+        builder.isEditable = inputs.isEditable
+        return builder
+    }
+
+    /// Plans the segments and replaces the run that changed, in one edit. The open editor's
+    /// text is never replaced under the caret: its segment keeps the key of the block it
+    /// opened on.
+    func applyPlan(redraw: Bool = false) {
+        // Only prose is edited in the text; a block in its own editor is drawn live from the file.
+        let editing = model.editing.flatMap { $0.ref.file == file && isProse($0.original) ? $0 : nil }
+        let currentEditor = segments.first { if case .editor = $0.role { true } else { false } }
+        let builder = self.builder
+        var plan = builder.plan(
+            placed: model.placed(file), folds: file == .document ? model.folds : BlockRules.Folds(),
+            editing: editing, editorLength: currentEditor?.length ?? 0
+        )
+        let old = redraw ? [] : segments
+        func same(_ a: EditorSegment, _ b: EditorSegment) -> Bool {
+            if case .editor = a.role, case .editor = b.role { return true }
+            if case .editor = a.role { return false }
+            return a.key == b.key
+        }
+        var prefix = 0
+        while prefix < old.count, prefix < plan.count, same(old[prefix], plan[prefix]) {
+            plan[prefix].length = old[prefix].length
+            prefix += 1
+        }
+        var suffix = 0
+        while suffix < old.count - prefix, suffix < plan.count - prefix, same(old[old.count - 1 - suffix], plan[plan.count - 1 - suffix]) {
+            plan[plan.count - 1 - suffix].length = old[old.count - 1 - suffix].length
+            suffix += 1
+        }
+        let replacement = NSMutableAttributedString()
+        if prefix < plan.count - suffix {
+            for index in prefix..<(plan.count - suffix) {
+                let text = builder.render(plan[index])
+                plan[index].length = text.length
+                replacement.append(text)
+                requestPictures(plan[index])
+            }
+        }
+        let storage = textView.textStorage!
+        let start = redraw ? 0 : (prefix < starts.count ? starts[prefix] : storage.length)
+        let end = redraw ? storage.length : (old.count - suffix < starts.count ? starts[old.count - suffix] : storage.length)
+        // The block at the pane's top stays where it is when text above it is drawn anew (a
+        // picture that came, a block edited elsewhere).
+        let clip = scrollView.contentView
+        var anchor: (key: String, index: Int, offset: CGFloat)?
+        if !redraw, replacement.length > 0 || end > start, clip.bounds.minY > 0, let at = topBlock(), let index = indexOfBlock[at], start < starts[index],
+           let frame = fragmentFrames(NSRange(location: starts[index], length: 1)).first {
+            anchor = (segments[index].key, index, clip.bounds.minY - frame.minY)
+        }
+        if replacement.length > 0 || end > start {
+            applying = true
+            storage.beginEditing()
+            storage.replaceCharacters(in: NSRange(location: start, length: end - start), with: replacement)
+            storage.endEditing()
+            applying = false
+            if redraw || prefix == 0 && suffix == 0 {
+                // A text the undo manager's typing steps no longer describe.
+                textView.undoManager?.removeAllActions(withTarget: textView)
+            }
+        }
+        segments = plan
+        var offset = 0
+        starts = plan.map { segment in
+            defer { offset += segment.length }
+            return offset
+        }
+        indexOfBlock = [:]
+        for (index, segment) in plan.enumerated() {
+            switch segment.role {
+            case .block(let at), .editor(let at): indexOfBlock[at] = index
+            default: break
+            }
+        }
+        // Found again by its key, the same block nearest where it was, as blocks above may
+        // have come or gone.
+        if let anchor, let index = plan.indices.filter({ plan[$0].key == anchor.key }).min(by: { abs($0 - anchor.index) < abs($1 - anchor.index) }), let frame = reach(index) {
+            clip.scroll(to: CGPoint(x: 0, y: max(0, min(frame.minY + anchor.offset, textView.frame.height - clip.bounds.height))))
+            scrollView.reflectScrolledClipView(clip)
+        }
+        if replacement.length > 0 || end > start {
+            editorTextChanged()
+            // The gutter's controls follow the blocks once the text view laid them out again.
+            Task { @MainActor [weak self] in self?.gutter.refresh() }
+        }
+    }
+
+    /// Fetches the pictures a newly drawn segment shows, and draws it again once they came.
+    private func requestPictures(_ segment: EditorSegment) {
+        guard let block = segment.block, let path = model.picturePath(block) else { return }
+        guard Pictures.cached(path, caches: model.caches, userID: model.userID) == nil, !failedPictures.contains(path), !loadingPictures.contains(path) else { return }
+        loadingPictures.insert(path)
+        let model = self.model
+        Task { [weak self] in
+            let image = await Pictures.load(path, api: model.api, caches: model.caches, userID: model.userID)
+            guard let self else { return }
+            self.loadingPictures.remove(path)
+            if image == nil { self.failedPictures.insert(path) }
+            self.applyPlan()
+            self.gutter.refresh()
+        }
+    }
+
+    /// Whether every picture the text shows has answered: for the tests.
+    var picturesSettled: Bool { loadingPictures.isEmpty }
+
+    // MARK: Ranges
+
+    func segmentIndex(at offset: Int) -> Int? {
+        guard !starts.isEmpty else { return nil }
+        var low = 0
+        var high = starts.count - 1
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if starts[mid] <= offset { low = mid } else { high = mid - 1 }
+        }
+        return low
+    }
+
+    /// A segment's range without its `\n`.
+    func range(ofSegment index: Int) -> NSRange {
+        NSRange(location: starts[index], length: max(0, segments[index].length - 1))
+    }
+
+    /// A drawn block's range without its `\n`, or nil for one not drawn.
+    func range(of at: BlockAt) -> NSRange? {
+        indexOfBlock[at].map { range(ofSegment: $0) }
+    }
+
+    /// The drawn segment standing for a block: its own, or the collapsed heading's or the
+    /// open editor's that holds it.
+    func drawnIndex(for at: BlockAt) -> Int? {
+        if let index = indexOfBlock[at] { return index }
+        return segments.lastIndex { segment in
+            if case .fold = segment.role { return false }
+            return segment.at.map { $0 <= at } ?? false
+        }
+    }
+
+    func location(_ offset: Int) -> (any NSTextLocation)? {
+        contentStorage.location(contentStorage.documentRange.location, offsetBy: offset)
+    }
+
+    func offset(_ location: any NSTextLocation) -> Int {
+        contentStorage.offset(from: contentStorage.documentRange.location, to: location)
+    }
+
+    func textRange(_ range: NSRange) -> NSTextRange? {
+        guard let start = location(range.location), let end = location(NSMaxRange(range)) else { return nil }
+        return NSTextRange(location: start, end: end)
+    }
+
+    /// The rects a range covers, in the text view's coordinates.
+    func rects(_ range: NSRange, type segmentType: NSTextLayoutManager.SegmentType = .highlight) -> [CGRect] {
+        guard range.length > 0, let textRange = textRange(range) else { return [] }
+        let origin = textView.textContainerOrigin
+        var rects: [CGRect] = []
+        layoutManager.enumerateTextSegments(in: textRange, type: segmentType, options: [.rangeNotRequired]) { _, frame, _, _ in
+            rects.append(frame.offsetBy(dx: origin.x, dy: origin.y))
+            return true
+        }
+        return rects
+    }
+
+    /// The frames of the layout fragments a range covers, laid out if need be.
+    func fragmentFrames(_ range: NSRange) -> [CGRect] {
+        guard let textRange = textRange(NSRange(location: range.location, length: max(1, range.length))) else { return [] }
+        let origin = textView.textContainerOrigin
+        var frames: [CGRect] = []
+        layoutManager.enumerateTextLayoutFragments(from: textRange.location, options: [.ensuresLayout]) { fragment in
+            guard fragment.rangeInElement.location.compare(textRange.endLocation) == .orderedAscending else { return false }
+            frames.append(fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y))
+            return true
+        }
+        return frames
+    }
+
+    /// A block's area: its fragments' union, its paragraph spacing left out.
+    func blockFrame(_ index: Int) -> CGRect? {
+        let range = range(ofSegment: index)
+        guard let textRange = textRange(NSRange(location: range.location, length: max(1, range.length))) else { return nil }
+        let origin = textView.textContainerOrigin
+        var union: CGRect?
+        layoutManager.enumerateTextLayoutFragments(from: textRange.location, options: [.ensuresLayout]) { fragment in
+            guard fragment.rangeInElement.location.compare(textRange.endLocation) == .orderedAscending else { return false }
+            var frame = fragment.layoutFragmentFrame
+            if let last = fragment.textLineFragments.last {
+                frame.size.height = last.typographicBounds.maxY
+            }
+            frame = frame.offsetBy(dx: origin.x, dy: origin.y)
+            union = union.map { $0.union(frame) } ?? frame
+            return true
+        }
+        return union.map { CGRect(x: textView.textContainerOrigin.x, y: $0.minY, width: column, height: $0.height) }
+    }
+
+    // MARK: Scrolling
+
+    /// Brings a block to the top of the pane, a find hit's own line into sight, and washes
+    /// it when asked. Heights below what was laid out are estimates, so the place is
+    /// checked again once the layout settled.
+    func scroll(to at: BlockAt, wash: Bool) {
+        guard let index = drawnIndex(for: at) else { return }
+        landing = (at, currentHitRange(at), Date().addingTimeInterval(1.5))
+        land(index, hit: currentHitRange(at), again: true)
+        if wash {
+            washed = segments[index].at
+            textView.needsDisplay = true
+            washTask?.cancel()
+            washTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.6))
+                guard !Task.isCancelled else { return }
+                self?.washed = nil
+                self?.textView.needsDisplay = true
+            }
+        }
+    }
+
+    private func currentHitRange(_ at: BlockAt) -> NSRange? {
+        guard file == .document, inputs.hits.indices.contains(inputs.currentHit) else { return nil }
+        let hit = inputs.hits[inputs.currentHit]
+        guard hit.at == at, let range = hit.range, let blockRange = self.range(of: at) else { return nil }
+        return NSRange(location: blockRange.location + range.location, length: range.length)
+    }
+
+    /// Lays the text out up to a segment and a pane's height past it, and makes the text view
+    /// as tall as that, so the place can be scrolled to; the segment's first fragment.
+    private func reach(_ index: Int) -> CGRect? {
+        let range = range(ofSegment: index)
+        guard let textRange = textRange(NSRange(location: 0, length: min(textView.textStorage!.length, NSMaxRange(range) + 1))) else { return nil }
+        let clip = scrollView.contentView
+        let origin = textView.textContainerOrigin
+        // Before its first viewport layout the text view shrinks any frame it is given back to
+        // its own estimate, which would clamp the scroll at the top.
+        layoutManager.textViewportLayoutController.layoutViewport()
+        layoutManager.ensureLayout(for: textRange)
+        guard let frame = fragmentFrames(NSRange(location: range.location, length: 1)).first else { return nil }
+        var bottom = frame.maxY
+        if let start = location(range.location) {
+            layoutManager.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
+                bottom = fragment.layoutFragmentFrame.maxY + origin.y
+                return bottom < frame.minY + clip.bounds.height
+            }
+        }
+        let laidOut = max(bottom, layoutManager.usageBoundsForTextContainer.maxY + origin.y) + textView.textContainerInset.height
+        if textView.frame.height < laidOut {
+            textView.setFrameSize(CGSize(width: textView.frame.width, height: laidOut))
+        }
+        return frame
+    }
+
+    private func land(_ index: Int, hit: NSRange?, again: Bool) {
+        let clip = scrollView.contentView
+        guard let frame = reach(index) else { return }
+        var y: CGFloat
+        if index == 0 {
+            y = 0
+        } else if let hit, let rect = rects(hit).first {
+            // A hit already in sight stays where it is; one out of sight comes to the middle.
+            let visible = clip.documentVisibleRect.insetBy(dx: 0, dy: 40)
+            if visible.contains(rect) { return }
+            y = rect.midY - clip.bounds.height / 2
+        } else {
+            y = frame.minY - 12
+        }
+        y = min(max(0, y), max(0, textView.frame.height - clip.bounds.height))
+        clip.scroll(to: CGPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(clip)
+        if again {
+            Task { @MainActor [weak self] in
+                self?.land(index, hit: hit, again: false)
+            }
+        }
+    }
+
+    /// How far below the pane's top a block counts as the top one: a jump puts its block
+    /// 12 pt below the top.
+    private static let topProbe: CGFloat = 16
+
+    /// The first block that shows, for the outline's current section and the way back.
+    @objc func didScroll() {
+        if let landing, Date() < landing.until, !relandScheduled {
+            relandScheduled = true
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                relandScheduled = false
+                guard let landing = self.landing, Date() < landing.until, let index = drawnIndex(for: landing.at) else { return }
+                land(index, hit: landing.hit, again: false)
+            }
+        }
+        gutter.refresh()
+        guard file == .document, let at = topBlock() else { return }
+        if model.topBlock != at {
+            model.topBlock = at
+        }
+        model.reached(at)
+    }
+
+    /// The reader scrolled, clicked or typed: the place is theirs now, not a jump's.
+    @objc func readerMoved() {
+        landing = nil
+    }
+
+    func topBlock() -> BlockAt? {
+        let visible = scrollView.contentView.documentVisibleRect
+        let origin = textView.textContainerOrigin
+        let point = CGPoint(x: 0, y: max(0, visible.minY + Self.topProbe - origin.y))
+        guard let fragment = layoutManager.textLayoutFragment(for: point) ?? layoutManager.textLayoutFragment(for: contentStorage.documentRange.location) else { return nil }
+        var offset = offset(fragment.rangeInElement.location)
+        // A fragment that ends above the top belongs to the block before the one in sight.
+        if fragment.layoutFragmentFrame.maxY + origin.y < visible.minY + Self.topProbe {
+            offset = self.offset(fragment.rangeInElement.endLocation)
+        }
+        guard let index = segmentIndex(at: offset) else { return nil }
+        return segments[index].at ?? segments.lazy.compactMap(\.at).first
+    }
+
+    // MARK: Decorations
+
+    func refreshHighlights() {
+        // The current hit's own ink, solid on the accent, is a rendering attribute: the
+        // text storage is never edited for a highlight.
+        layoutManager.removeRenderingAttribute(.foregroundColor, for: contentStorage.documentRange)
+        if file == .document, inputs.hits.indices.contains(inputs.currentHit) {
+            let hit = inputs.hits[inputs.currentHit]
+            if let found = hit.range, let blockRange = range(of: hit.at), let textRange = textRange(NSRange(location: blockRange.location + found.location, length: found.length)) {
+                layoutManager.addRenderingAttribute(.foregroundColor, value: NSColor.white, for: textRange)
+            }
+        }
+        textView.needsDisplay = true
+    }
+
+    /// What the web draws around the text, under it: quote bars, rules, contents leaders,
+    /// the notes' section hairlines, the keyboard's selected blocks, find hits and the wash.
+    func drawDecorations(in rect: NSRect) {
+        guard !segments.isEmpty, let storage = textView.textStorage else { return }
+        let origin = textView.textContainerOrigin
+        let point = CGPoint(x: 0, y: max(0, rect.minY - origin.y))
+        let start = layoutManager.textLayoutFragment(for: point)?.rangeInElement.location ?? contentStorage.documentRange.location
+        var first: Int?
+        var last = 0
+        layoutManager.enumerateTextLayoutFragments(from: start, options: []) { fragment in
+            let frame = fragment.layoutFragmentFrame.offsetBy(dx: origin.x, dy: origin.y)
+            if frame.minY > rect.maxY { return false }
+            let location = offset(fragment.rangeInElement.location)
+            let end = offset(fragment.rangeInElement.endLocation)
+            first = first ?? location
+            last = end
+            guard location < storage.length else { return true }
+            drawParagraph(fragment, frame: frame, location: location, end: end, storage: storage)
+            return true
+        }
+        if let line = editor.dropLine {
+            NSColor.controlAccentColor.setFill()
+            CGRect(x: origin.x, y: line - 1, width: column, height: 2).fill()
+        }
+        guard let first else { return }
+        // The keyboard's selected blocks and the wash.
+        let lower = segmentIndex(at: first) ?? 0
+        let upper = segmentIndex(at: max(first, last - 1)) ?? lower
+        for index in lower...upper {
+            guard let at = segments[index].at else { continue }
+            if inputs.selection.contains(at) || washed == at, case .block = segments[index].role, let frame = blockFrame(index) {
+                let color = washed == at ? NSColor.controlAccentColor.withAlphaComponent(dark ? 0.24 : 0.14) : NSColor.controlAccentColor.withAlphaComponent(0.1)
+                color.setFill()
+                NSBezierPath(roundedRect: frame.insetBy(dx: -8, dy: -4), xRadius: 6, yRadius: 6).fill()
+            }
+        }
+        // Find hits: the accent's wash, the current one solid.
+        guard file == .document, !inputs.hits.isEmpty else { return }
+        for index in lower...upper {
+            guard case .block(let at) = segments[index].role else { continue }
+            let blockStart = starts[index]
+            for (position, hit) in inputs.hits.enumerated() where hit.at == at {
+                guard let range = hit.range else {
+                    if position == inputs.currentHit, let frame = blockFrame(index) {
+                        NSColor.controlAccentColor.withAlphaComponent(0.5).setStroke()
+                        let path = NSBezierPath(roundedRect: frame.insetBy(dx: -8, dy: -4), xRadius: 6, yRadius: 6)
+                        path.lineWidth = 2
+                        path.stroke()
+                    }
+                    continue
+                }
+                let current = position == inputs.currentHit
+                let color = current ? NSColor.controlAccentColor : NSColor.controlAccentColor.withAlphaComponent(dark ? 0.3 : 0.18)
+                color.setFill()
+                for var line in rects(NSRange(location: blockStart + range.location, length: range.length)) {
+                    let font = storage.attribute(.font, at: min(storage.length - 1, blockStart + range.location), effectiveRange: nil) as? NSFont
+                    let glyphs = ((font?.ascender ?? 14) - (font?.descender ?? -4)).rounded(.up) + 4
+                    if line.height > glyphs {
+                        line.origin.y = line.maxY - glyphs
+                        line.size.height = glyphs
+                    }
+                    NSBezierPath(roundedRect: line.insetBy(dx: -1, dy: 0), xRadius: 3, yRadius: 3).fill()
+                }
+            }
+        }
+    }
+
+    private func drawParagraph(_ fragment: NSTextLayoutFragment, frame: CGRect, location: Int, end: Int, storage: NSTextStorage) {
+        let attributes = storage.attributes(at: location, effectiveRange: nil)
+        let lines = fragment.textLineFragments
+        let textTop = frame.minY + (lines.first?.typographicBounds.minY ?? 0)
+        let textBottom = frame.minY + (lines.last?.typographicBounds.maxY ?? frame.height)
+        let isQuoted = (attributes[.emaLine] as? String)?.hasPrefix("q") == true || attributes[.emaQuoted] != nil
+        if isQuoted {
+            var bottom = textBottom
+            if end < storage.length {
+                let next = storage.attributes(at: end, effectiveRange: nil)
+                if (next[.emaLine] as? String)?.hasPrefix("q") == true || next[.emaQuoted] != nil {
+                    bottom = frame.maxY
+                }
+            }
+            NSColor.separatorColor.setFill()
+            CGRect(x: textView.textContainerOrigin.x, y: textTop, width: type.quoteBar, height: bottom - textTop).fill()
+        }
+        if attributes[.emaRule] != nil {
+            NSColor.separatorColor.setFill()
+            CGRect(x: textView.textContainerOrigin.x, y: (textTop + textBottom) / 2, width: (column * 0.33).rounded(), height: 1).fill()
+        }
+        if attributes[.emaSectionRule] != nil {
+            NSColor.separatorColor.setFill()
+            CGRect(x: textView.textContainerOrigin.x, y: frame.minY, width: column, height: 1).fill()
+        }
+        storage.enumerateAttribute(.emaLeader, in: NSRange(location: location, length: max(0, end - location))) { value, range, _ in
+            guard value != nil else { return }
+            for rect in rects(range, type: .standard) {
+                let dots = NSBezierPath()
+                let y = rect.maxY - 7.5
+                dots.move(to: CGPoint(x: rect.minX + 8, y: y))
+                dots.line(to: CGPoint(x: rect.maxX - 8, y: y))
+                dots.lineWidth = 1
+                dots.setLineDash([1, 3], count: 2, phase: 0)
+                NSColor.tertiaryLabelColor.setStroke()
+                dots.stroke()
+            }
+        }
+    }
+
+    // MARK: Links and boxes
+
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        guard let url = link as? URL else { return true }
+        switch url.scheme {
+        case EditorSegments.foldScheme:
+            let parts = url.absoluteString.dropFirst(EditorSegments.foldScheme.count + 1).split(separator: ".").compactMap { Int($0) }
+            if parts.count == 2 { model.toggleFold(BlockAt(page: parts[0], index: parts[1])) }
+        case EditorSegments.newScheme:
+            Task { await model.openNew(file); startEditing() }
+        case ProseRenderer.citeScheme:
+            if let cite = ProseRenderer.cite(url) {
+                let passage = segmentIndex(at: charIndex).flatMap { segments[$0].at }.flatMap { model.passage(beforeLinkAt: $0) }
+                model.locate(label: cite.label, anchor: cite.anchor, passage: passage)
+                hooks.showDocument()
+            }
+        default:
+            // Nothing else in a document's text is a link to follow.
+            break
+        }
+        return true
+    }
+}
