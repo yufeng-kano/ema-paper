@@ -20,6 +20,9 @@ struct OpenDocumentView: View {
     @AppStorage("editor.notes.beside") private var notesBeside = false
     @AppStorage("editor.notes.width") private var notesWidth = 320.0
     @State private var pane: DocumentPane?
+    /// `lastPane` as it was when this view appeared: a pick in another window writes it, and
+    /// must not move this one.
+    @State private var openedPane: String?
     @State private var showsOutline = false
     @FocusState private var findFocused: Bool
     @State private var parseSheet: ParseSheet?
@@ -27,11 +30,15 @@ struct OpenDocumentView: View {
     @State private var convertsAfterConsent = false
     /// The file Quick Look's panel shows.
     @State private var preview: URL?
+    /// The downloaded original under the document's name, for *Share…*.
+    @State private var namedFile: URL?
     @State private var exporting = false
     /// Export was chosen before the file had arrived: the exporter opens when it does.
     @State private var exportsWhenLoaded = false
     /// A markdown document's text under its name, for the save panel.
     @State private var exportFile: URL?
+    /// A markdown document's text is on its way to the save panel.
+    @State private var exportingText = false
 
     private var controller: OriginalController { .of(model) }
 
@@ -61,10 +68,10 @@ struct OpenDocumentView: View {
         return panes
     }
 
-    /// The pane shown: the one picked, else the one last shown, else `default_view` of
-    /// `GET /api/me` the first time (docs/ios.md § Screens, *Document*).
+    /// The pane shown: the one picked, else the one last shown when this view appeared, else
+    /// `default_view` of `GET /api/me` the first time (docs/ios.md § Screens, *Document*).
     private var current: DocumentPane? {
-        let preferred = pane ?? DocumentPane(rawValue: lastPane) ?? (app.me?.defaultView == "original" ? .original : .document)
+        let preferred = pane ?? DocumentPane(rawValue: openedPane ?? lastPane) ?? (app.me?.defaultView == "original" ? .original : .document)
         return panes.contains(preferred) ? preferred : panes.first
     }
 
@@ -97,8 +104,9 @@ struct OpenDocumentView: View {
             state.pendingAsk = ask
             state.showsAgent = true
         }
-        // *Show in Original* is absent on a markdown document.
-        if model.document.kind != "markdown" {
+        // *Show in Original* is absent on a markdown document and on a parse whose original
+        // was not kept: there is no Original to show.
+        if source != nil {
             hooks.onReveal = { page, box in
                 guard panes.contains(.original) else { return }
                 // The jump lands in the Original, with the way back to the text
@@ -123,6 +131,7 @@ struct OpenDocumentView: View {
 
     var body: some View {
         paneContent
+            .safeAreaInset(edge: .top, spacing: 0) { exportDownload }
             .navigationTitle(model.document.name)
             .navigationSubtitle(isNotSaved ? Text("editor.not_saved") : Text(verbatim: ""))
             .toolbar { toolbar }
@@ -130,13 +139,16 @@ struct OpenDocumentView: View {
                 isPresented: $exporting,
                 document: loader?.file.map { OriginalFileDocument(file: $0) },
                 contentType: loader?.contentType ?? .data,
-                defaultFilename: exportName
+                defaultFilename: NamedOriginal.exportName(model.document.name, contentType: loader?.contentType)
             ) { result in
                 if case .failure(let failure) = result, (failure as? CocoaError)?.code != .userCancelled {
                     model.error = failure.localizedDescription
                 }
             }
-            .fileMover(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { finishExport() } }), file: exportFile) { _ in
+            .fileMover(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { finishExport() } }), file: exportFile) { result in
+                if case .failure(let failure) = result, (failure as? CocoaError)?.code != .userCancelled {
+                    model.error = failure.localizedDescription
+                }
                 finishExport()
             }
             .quickLookPreview($preview)
@@ -150,6 +162,10 @@ struct OpenDocumentView: View {
             }
             .focusedSceneValue(\.documentCommands, commands)
             .task { await model.load(withText: false) }
+            // *Share…* hands over the file under the document's name, linked once it arrives.
+            .task(id: [loader?.file?.path, model.document.name]) {
+                namedFile = loader?.file.map { NamedOriginal.link($0, name: model.document.name) }
+            }
             // The row's state as the library's poll reads it: a parse that finishes opens.
             .onChange(of: row.status) {
                 Task {
@@ -181,7 +197,12 @@ struct OpenDocumentView: View {
                 }
             }
             .onChange(of: controller.findFocusRequest) { findFocused = true }
-            .onAppear { state.documentLink = documentLink }
+            .onAppear {
+                if openedPane == nil {
+                    openedPane = lastPane
+                }
+                state.documentLink = documentLink
+            }
             .onDisappear {
                 if state.documentLink?.documentID == model.documentID {
                     state.documentLink = nil
@@ -509,11 +530,12 @@ struct OpenDocumentView: View {
     @ViewBuilder
     private var fileItems: some View {
         Button("originals.export") { export() }
-            .disabled(loader?.isLoading == true || APIClient.downloadRoute(for: model.document) == nil)
+            .disabled(loader?.isLoading == true || exportingText || APIClient.downloadRoute(for: model.document) == nil)
         if let file = loader?.file {
-            ShareLink(item: file) { Text("originals.share") }
-            Button("action.quick_look") { preview = file }
-            Button("originals.open_default") { openURL(file) }
+            // Each under the document's name, not the cache's `<id>.<ext>`.
+            ShareLink(item: namedFile ?? file) { Text("originals.share") }
+            Button("action.quick_look") { preview = NamedOriginal.link(file, name: model.document.name) }
+            Button("originals.open_default") { openURL(NamedOriginal.link(file, name: model.document.name)) }
         } else if let source, let loader, !source.downloadsOnOpen {
             Button("originals.download") { Task { await loader.load() } }
                 .disabled(loader.isLoading)
@@ -548,11 +570,7 @@ struct OpenDocumentView: View {
     /// § Export).
     private func export() {
         guard let loader else {
-            Task {
-                if let file = await library.download(model.document) {
-                    exportFile = file
-                }
-            }
+            exportText()
             return
         }
         if loader.file != nil {
@@ -564,28 +582,59 @@ struct OpenDocumentView: View {
             await loader.load()
             if exportsWhenLoaded, loader.file != nil {
                 exporting = true
+            } else if exportsWhenLoaded, current != .original, case .failed(let failure) = loader.state {
+                // The Original pane shows a failure itself; another pane shows it here. A
+                // Cancel is the reader's own, and signing out has its own screen.
+                switch failure {
+                case .network: model.error = String(localized: "originals.failure.network")
+                case .gone: model.error = String(localized: "originals.failure.gone")
+                case .refused(let message): model.error = message
+                case .stopped, .signedOut: break
+                }
             }
             exportsWhenLoaded = false
+        }
+    }
+
+    /// A markdown document's text, downloaded under its name. A failure is this screen's
+    /// alert, not the Files list's banner, which `LibraryModel.download` would report to.
+    private func exportText() {
+        exportingText = true
+        Task {
+            defer { exportingText = false }
+            do {
+                exportFile = try await app.api.downloadNamed(model.document)
+            } catch {
+                // Signing out has its own screen, and a cancel is the reader's own.
+                switch error {
+                case is SignedOutError, is CancellationError: break
+                case let failure as URLError where failure.code == .cancelled: break
+                default: model.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    /// Export… on the Document or the Notes pane downloads the original where its pane, which
+    /// shows the download, is not on screen: its progress and Cancel over this pane
+    /// (docs/ios-originals.md § Export).
+    @ViewBuilder
+    private var exportDownload: some View {
+        if exportsWhenLoaded, current != .original, let loader {
+            DownloadBanner(loader: loader)
         }
     }
 
     private func quickLook() {
         guard let loader else { return }
         if let file = loader.file {
-            preview = file
+            preview = NamedOriginal.link(file, name: model.document.name)
             return
         }
         Task {
             await loader.load()
-            preview = loader.file
+            preview = loader.file.map { NamedOriginal.link($0, name: model.document.name) }
         }
-    }
-
-    /// The exporter adds the extension of the type it is given; with none known, the name
-    /// keeps its own.
-    private var exportName: String {
-        let name = model.document.name
-        return loader?.contentType == nil ? name : (name as NSString).deletingPathExtension
     }
 
     private func finishExport() {
@@ -633,7 +682,7 @@ struct OpenDocumentView: View {
         default:
             break
         }
-        if APIClient.downloadRoute(for: model.document) != nil, loader?.isLoading != true {
+        if APIClient.downloadRoute(for: model.document) != nil, loader?.isLoading != true, !exportingText {
             commands.exportOriginal = { export() }
         }
         return commands

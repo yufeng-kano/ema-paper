@@ -142,6 +142,11 @@ private struct PDFReader: View {
         .onAppear {
             find.attach(document)
             controller.pdfReady = true
+            // A query typed in the toolbar's field while the file downloaded or asked for its
+            // password: the change above came before this view, so it is searched now.
+            if !find.query.isEmpty {
+                find.search(find.query, anchorPage: currentPage - 1)
+            }
         }
         // Shows on a scroll and fades 2 s after the last one.
         .task(id: scrolls) {

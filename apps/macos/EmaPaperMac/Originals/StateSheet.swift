@@ -87,6 +87,29 @@ struct DownloadProgress: View {
     }
 }
 
+/// A download the reader asked for while the view shows something else — a streamed video,
+/// a text file's first bytes, the document while its original downloads for export — over
+/// that view: the bar, and Cancel.
+struct DownloadBanner: View {
+    let loader: OriginalLoader
+
+    var body: some View {
+        if case .loading(let fraction) = loader.state {
+            HStack(spacing: 12) {
+                if let fraction {
+                    ProgressView(value: fraction)
+                } else {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("action.cancel") { loader.cancel() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+}
+
 /// A spinner that shows once the wait has taken 0.4 s.
 struct DelayedSpinner: View {
     @State private var shows = false

@@ -94,11 +94,13 @@ final class PDFContainerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // Space and the page keys reach the PDF while it shows.
+        // Space and the page keys reach the PDF while it shows. It mounts when the download
+        // ends, too: a field the reader is typing in meanwhile (the Agent's composer, the
+        // find field) keeps the keys.
         if window != nil {
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.window?.makeFirstResponder(self.pdfView)
+                guard let self, let window = self.window, !(window.firstResponder is NSText) else { return }
+                window.makeFirstResponder(self.pdfView)
             }
         }
     }
