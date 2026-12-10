@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from ..auth.deps import AppSettings, CsrfGuard, DbSession, SessionUser
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..billing import codes, ledger, pay
 from ..db.models import (
     Checkout,
@@ -157,7 +157,7 @@ def rates(settings: AppSettings) -> dict:
 
 
 @router.get("")
-async def billing(request: Request, user: SessionUser, db: DbSession, settings: AppSettings):
+async def billing(request: Request, user: AppUser, db: DbSession, settings: AppSettings):
     reachable = await _refresh(request, db, settings, user.id)
     sale = await _on_sale(request, settings) if reachable else None
     balance = await ledger.read_balance(db, settings, user.id)
@@ -300,6 +300,8 @@ def _unavailable(exc: Exception) -> ApiError:
     return ApiError(503, "pay_unavailable", "The payment service is unavailable; try again")
 
 
+# The checkouts, the portal and redeem take the session alone, never the app's token: the
+# app offers no purchase (docs/api.md § The app's bearer, docs/mac.md § App Store).
 @router.post("/checkout", dependencies=[CsrfGuard])
 async def checkout(
     body: CheckoutRequest,
