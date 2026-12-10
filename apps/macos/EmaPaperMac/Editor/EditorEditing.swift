@@ -500,9 +500,12 @@ extension EditorController {
     // MARK: Undo of block actions
 
     /// Runs a block action and, when it changed a file, puts its undo on the window's undo
-    /// manager (docs/ios-editor.md § Editing, *Undo*).
+    /// manager (docs/ios-editor.md § Editing, *Undo*). An open editor is written back and
+    /// closed first: it writes into the file as it was when it opened, which would put back
+    /// what the action changed.
     func act(_ action: @escaping @MainActor () async -> Void) {
         Task {
+            await closeEditor()
             let before = (model.text(.document), model.text(.notes))
             await action()
             if (model.text(.document), model.text(.notes)) != before, model.canUndo {
@@ -511,11 +514,21 @@ extension EditorController {
         }
     }
 
+    /// Writes the open editor back and closes it, in either file.
+    func closeEditor() async {
+        guard model.editing != nil else { return }
+        await model.close()
+        applyPlan()
+    }
+
     private func registerUndo() {
         guard let manager = textView.window?.undoManager else { return }
         manager.registerUndo(withTarget: self) { controller in
             controller.registerRedo()
-            Task { await controller.model.undo() }
+            Task {
+                await controller.closeEditor()
+                await controller.model.undo()
+            }
         }
     }
 
@@ -523,7 +536,10 @@ extension EditorController {
         guard let manager = textView.window?.undoManager else { return }
         manager.registerUndo(withTarget: self) { controller in
             controller.registerUndo()
-            Task { await controller.model.redo() }
+            Task {
+                await controller.closeEditor()
+                await controller.model.redo()
+            }
         }
     }
 
