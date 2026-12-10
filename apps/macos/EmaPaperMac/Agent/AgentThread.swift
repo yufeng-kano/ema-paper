@@ -1,0 +1,680 @@
+import AppKit
+import SwiftUI
+
+/// What every row of the thread needs besides its item: the model, the scope and the
+/// thread's own callbacks (docs/ios-agent.md § The thread).
+@MainActor
+struct AgentThreadContext {
+    let model: AgentModel
+    /// The reader opened something: the thread stops following.
+    let onExpand: () -> Void
+    let locale: String
+
+    var scope: AgentScope { model.scope }
+    var labels: StepLabels { StepLabels(library: scope.isLibrary) }
+    var isLive: Bool { model.liveTurnID != nil }
+
+    func isOpen(_ key: String) -> Bool { model.expanded.contains(key) }
+
+    func toggle(_ key: String) {
+        if model.expanded.contains(key) {
+            model.expanded.remove(key)
+        } else {
+            model.expanded.insert(key)
+            onExpand()
+        }
+    }
+
+    func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+/// The thread: the record and the stream as rows, following a live turn while it is at its
+/// end (docs/ios-agent.md § Following a live turn), or the empty state on the draft.
+struct AgentThreadView: View {
+    let model: AgentModel
+    /// Bumped by a send and by opening a conversation: go to the end and follow again.
+    let followRequest: Int
+    let locale: String
+    @State private var following = true
+    @State private var position = ScrollPosition(edge: .bottom)
+
+    var body: some View {
+        let thread = model.thread
+        let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in
+                    AgentThreadRow(item: item, context: context)
+                        // What the agent no longer sees, above the latest compaction.
+                        .opacity(index < thread.dimBefore ? 0.5 : 1)
+                }
+                if !thread.items.isEmpty {
+                    Text("agent.disclaimer")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 14)
+        }
+        .scrollPosition($position)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // A wheel or a drag stops the following at once; it resumes at the end.
+        .onScrollPhaseChange { _, phase, context in
+            if phase == .interacting || phase == .tracking {
+                following = false
+            } else if phase == .idle {
+                let geometry = context.geometry
+                following = geometry.visibleRect.maxY >= geometry.contentSize.height - 32
+            }
+        }
+        // What arrives keeps the last line in view while following.
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+            if following {
+                position.scrollTo(edge: .bottom)
+            }
+        }
+        .onChange(of: followRequest) {
+            following = true
+            position.scrollTo(edge: .bottom)
+        }
+        .overlay {
+            if thread.items.isEmpty && !model.isLoading {
+                if model.loadFailed {
+                    ContentUnavailableView {
+                        Label("error.title", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("action.retry") { Task { await model.load() } }
+                    }
+                } else {
+                    VStack(spacing: 6) {
+                        Text("agent.empty")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(model.scope.isLibrary ? "agent.empty.library" : "agent.empty.document")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(24)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+}
+
+/// One row of the thread.
+struct AgentThreadRow: View {
+    let item: ThreadItem
+    let context: AgentThreadContext
+
+    var body: some View {
+        switch item.kind {
+        case .user(let message):
+            AgentUserMessage(message: message, context: context)
+        case .text(let markdown):
+            AgentAnswerView(markdown: markdown, library: context.scope.isLibrary)
+                .contextMenu {
+                    Button("agent.copy") { context.copy(markdown) }
+                }
+        case .memory(let line):
+            AgentMemoryLine(line: line, context: context)
+        case .foot(let foot):
+            AgentAnswerFoot(foot: foot, context: context)
+        case .steps(let steps, let live):
+            AgentStepGroup(key: item.id, steps: steps, live: live, context: context)
+        case .subagent(let card):
+            AgentSubagentCard(card: card, context: context)
+        case .error(let error):
+            Label {
+                Text(verbatim: agentString(ChatThread.turnErrorKey(error, library: context.scope.isLibrary)))
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(.red)
+            // The worker's own words, for a bug report.
+            .help(error)
+            .accessibilityHint(Text(verbatim: error))
+        case .cancelled:
+            Label("agent.stopped", systemImage: "stop.circle")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        case .working:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("agent.working").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+        case .compacting:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("agent.compacting").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+        case .compact(let compact):
+            AgentCompactDivider(id: item.id, compact: compact, context: context)
+        }
+    }
+}
+
+// MARK: The reader's message
+
+/// The reader's message: what went with it above, the bubble in the accent, its chips under
+/// it, and on hover Copy, Edit and the versions pager (docs/ios-agent.md § Editing a sent
+/// message).
+private struct AgentUserMessage: View {
+    let message: UserMessage
+    let context: AgentThreadContext
+    @State private var hovering = false
+    @State private var copied = false
+
+    private var model: AgentModel { context.model }
+    private var isEditing: Bool { model.editingMessageID == message.messageID }
+    private var copyText: String { message.command.map { "/\($0) \(message.text)" } ?? message.text }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            ForEach(message.attachments, id: \.key) { file in
+                if file.image {
+                    AgentAttachedImage(model: model, messageID: message.messageID, index: file.index, name: file.name)
+                } else {
+                    Label { Text(verbatim: file.name) } icon: { Image(systemName: "doc") }
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let quote = message.quote {
+                Label { Text(verbatim: quote).lineLimit(1) } icon: { Image(systemName: "arrowshape.turn.up.left") }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            if !message.picked.isEmpty {
+                Text(verbatim: pickedLine)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            if isEditing {
+                AgentMessageEditor(message: message, context: context)
+            } else {
+                bubble
+            }
+            if !isEditing, message.selection != nil || !message.sections.isEmpty {
+                AgentFlow(spacing: 5) {
+                    if let selection = message.selection {
+                        AgentChip(symbol: "text.quote", text: selection)
+                    }
+                    ForEach(message.sections, id: \.self) { heading in
+                        AgentChip(symbol: "number", text: String(localized: "agent.context.section \(heading)"))
+                    }
+                }
+            }
+            if !isEditing && !context.isLive {
+                controls
+                    .opacity(hovering ? 1 : 0)
+            }
+        }
+        .padding(.leading, 36)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .onHover { hovering = $0 }
+    }
+
+    /// *3 selected: a.pdf, b.pdf, c.pdf*, the first three names and an ellipsis past them.
+    private var pickedLine: String {
+        let names = message.picked.prefix(3).map { Steps.basename($0) }.joined(separator: String(localized: "agent.list.separator"))
+        return String(localized: "agent.context.sent_selection \(message.picked.count) \(message.picked.count > 3 ? names + "…" : names)")
+    }
+
+    @ViewBuilder private var bubble: some View {
+        if !message.text.isEmpty || message.command != nil {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if let command = message.command {
+                    Text(verbatim: "/\(command)")
+                        .font(.system(size: 13).monospaced())
+                        .fontWeight(.medium)
+                }
+                if !message.text.isEmpty {
+                    Text(verbatim: message.text)
+                        .font(.system(size: 13))
+                }
+            }
+            .foregroundStyle(.white)
+            .textSelection(.enabled)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16))
+            .contextMenu {
+                Button("agent.message.copy") { context.copy(copyText) }
+                if !context.isLive {
+                    Button("agent.message.edit") { model.beginEdit(message) }
+                }
+            }
+        }
+    }
+
+    /// Copy and Edit at the right, the pager at the left when there are versions.
+    private var controls: some View {
+        HStack(spacing: 12) {
+            if let versions = model.versions(ofTurn: message.turnID), versions.count > 1,
+               let index = versions.firstIndex(of: message.turnID) {
+                HStack(spacing: 4) {
+                    Button("agent.version.previous", systemImage: "chevron.left") {
+                        Task { await model.showVersion(versions[index - 1]) }
+                    }
+                    .disabled(index == 0)
+                    Text("agent.version \(index + 1) \(versions.count)")
+                        .monospacedDigit()
+                    Button("agent.version.next", systemImage: "chevron.right") {
+                        Task { await model.showVersion(versions[index + 1]) }
+                    }
+                    .disabled(index == versions.count - 1)
+                }
+            }
+            Spacer(minLength: 0)
+            Button("agent.message.copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                context.copy(copyText)
+                copied = true
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
+            }
+            .help(Text("agent.message.copy"))
+            Button("agent.message.edit", systemImage: "pencil") { model.beginEdit(message) }
+                .help(Text("agent.message.edit"))
+        }
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// The bubble as an editor in place: the text on a sunken surface, then Cancel and Save.
+/// Return saves, ⇧Return breaks the line, Esc cancels.
+private struct AgentMessageEditor: View {
+    let message: UserMessage
+    let context: AgentThreadContext
+    @FocusState private var focused: Bool
+
+    private var model: AgentModel { context.model }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .lineLimit(1...10)
+                .focused($focused)
+                .padding(8)
+                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10))
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers.contains(.shift) {
+                        return .ignored
+                    }
+                    save()
+                    return .handled
+                }
+                .onExitCommand { model.cancelEdit() }
+            if let error = model.editError {
+                Text(verbatim: error).font(.system(size: 11)).foregroundStyle(.red)
+            }
+            HStack {
+                Button("action.cancel") { model.cancelEdit() }
+                Button("action.save") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!model.canSaveEdit(message))
+            }
+            .controlSize(.small)
+        }
+        .onAppear { focused = true }
+    }
+
+    private func save() {
+        guard model.canSaveEdit(message) else { return }
+        Task { await model.saveEdit(message, locale: context.locale) }
+    }
+}
+
+/// An image attached to a stored message, asked for by its block's index.
+private struct AgentAttachedImage: View {
+    let model: AgentModel
+    let messageID: Int
+    let index: Int
+    let name: String
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .accessibilityLabel(Text(verbatim: name))
+            } else {
+                Label { Text(verbatim: name) } icon: { Image(systemName: "photo") }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task {
+            image = await model.attachedImage(messageID: messageID, index: index).flatMap(NSImage.init(data:))
+        }
+    }
+}
+
+/// A chip of what a message carries: a glyph and one line of text, with a remove control
+/// in the composer.
+struct AgentChip: View {
+    let symbol: String
+    let text: String
+    var tint: Color = .secondary
+    var onRemove: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 10))
+            Text(verbatim: text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            if let onRemove {
+                Button("agent.context.remove", systemImage: "xmark", action: onRemove)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 9, weight: .semibold))
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(tint)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(.fill.tertiary, in: Capsule())
+        .help(text)
+    }
+}
+
+/// Lays its subviews out in rows, each as wide as fits: the chips.
+struct AgentFlow: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var row: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.init(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                y += row + spacing
+                x = 0
+                row = 0
+            }
+            x += size.width + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(widest, width), height: y + row)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var row: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.init(width: bounds.width, height: nil))
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                y += row + spacing
+                x = bounds.minX
+                row = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: .init(width: min(size.width, bounds.width), height: size.height))
+            x += size.width + spacing
+            row = max(row, size.height)
+        }
+    }
+}
+
+// MARK: Under an answer
+
+/// Under a finished answer: Copy and Share, the turn's credits, then what it used.
+private struct AgentAnswerFoot: View {
+    let foot: ThreadItem.Foot
+    let context: AgentThreadContext
+    @State private var copied = false
+    @State private var showsInstructions = false
+    @State private var showsMemories = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 12) {
+                Button("agent.copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+                    context.copy(foot.text)
+                    copied = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(1.5))
+                        copied = false
+                    }
+                }
+                .help(Text("agent.copy"))
+                ShareLink(item: foot.text) {
+                    Label("agent.share", systemImage: "square.and.arrow.up")
+                }
+                .help(Text("agent.share"))
+                if let credits = foot.credits {
+                    Text("agent.credits \(credits.formatted(.number.precision(.fractionLength(0...2))))")
+                        .foregroundStyle(.tint)
+                }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+            if let used = foot.used {
+                // The links keep their words whole; a narrow column wraps the line between them.
+                AgentFlow(spacing: 4) {
+                    Text("agent.used.label")
+                    if used.instructions {
+                        Button("agent.used.instructions") { showsInstructions = true }
+                            .popover(isPresented: $showsInstructions) {
+                                AgentInstructionsCard(instructions: context.model.chatSettings?.instructions)
+                            }
+                    }
+                    if used.instructions && !used.memoryIDs.isEmpty {
+                        Text(verbatim: "·")
+                    }
+                    if !used.memoryIDs.isEmpty {
+                        Button(used.memoryIDs.count == 1 ? String(localized: "agent.used.memories.one") : String(localized: "agent.used.memories \(used.memoryIDs.count)")) {
+                            showsMemories = true
+                        }
+                        .popover(isPresented: $showsMemories) {
+                            AgentMemoriesCard(ids: used.memoryIDs, memories: context.model.memories)
+                        }
+                    }
+                }
+                .buttonStyle(.link)
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+    }
+}
+
+private struct AgentInstructionsCard: View {
+    let instructions: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("agent.used.instructions.title").font(.system(size: 13, weight: .semibold))
+            if let instructions, !instructions.isEmpty {
+                ScrollView {
+                    Text(verbatim: instructions)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 260)
+            } else {
+                Text("agent.used.instructions.none").foregroundStyle(.secondary)
+            }
+        }
+        .font(.system(size: 12))
+        .padding(14)
+        .frame(width: 300)
+    }
+}
+
+/// The memories a turn loaded, by id; one deleted since says so.
+private struct AgentMemoriesCard: View {
+    let ids: [Int]
+    let memories: [ChatMemory]?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("agent.used.memories.title").font(.system(size: 13, weight: .semibold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(ids, id: \.self) { id in
+                        if let memory = memories?.first(where: { $0.id == id }) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: appString("agent.memory.kind.\(memory.kind)")).font(.system(size: 11)).foregroundStyle(.secondary)
+                                Text(verbatim: memory.text)
+                            }
+                        } else if memories != nil {
+                            Text("agent.memory.deleted_since").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 260)
+        }
+        .font(.system(size: 12))
+        .padding(14)
+        .frame(width: 300)
+    }
+}
+
+/// A key of the app's own catalog made at run time: a memory's kind, its noun and what the
+/// call did live there, not in EmaCore's `Core` table that `agentString` reads.
+private func appString(_ key: String) -> String {
+    Bundle.main.localizedString(forKey: key, value: nil, table: nil)
+}
+
+/// A `memory` call: a quiet line under the answer with View and the action its memory's
+/// state offers (docs/ios-agent.md § The thread, *Memory lines*).
+private struct AgentMemoryLine: View {
+    let line: MemoryLine
+    let context: AgentThreadContext
+    @State private var viewing = false
+
+    private var state: ChatThread.MemoryLineState {
+        ChatThread.memoryLineState(line, memories: context.model.memories, undoneHere: context.model.memoryUndone.contains(line.toolUseID))
+    }
+
+    private var kind: String { appString("agent.memory.kind.\(line.memory.kind)") }
+    private var noun: String { appString("agent.memory.noun.\(line.memory.kind)") }
+
+    private var sentence: String {
+        switch state {
+        case .unsaved: String(localized: "agent.memory.unsaved \(noun)")
+        case .reverted: String(localized: "agent.memory.reverted \(noun)")
+        case .restored: String(localized: "agent.memory.restored \(noun)")
+        case .removed: String(localized: "agent.memory.gone \(kind) \(line.memory.text)")
+        default: String(format: appString("agent.memory.\(line.action.rawValue) %@ %@"), locale: .current, kind, line.memory.text)
+        }
+    }
+
+    private var action: LocalizedStringKey? {
+        switch state {
+        case .saved, .forgotten: "agent.memory.undo"
+        case .updated: line.previous == nil ? nil : "agent.memory.undo"
+        case .unsaved, .removed: "agent.memory.save_again"
+        case .reverted: "agent.memory.apply_again"
+        case .restored: "agent.memory.remove_again"
+        case .loading, .elsewhere, .changed: nil
+        }
+    }
+
+    private var row: ChatMemory? {
+        switch state {
+        case .saved(let row), .elsewhere(let row), .updated(let row), .reverted(let row), .restored(let row): row
+        case .changed(let row): row
+        default: nil
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "brain")
+            Text(verbatim: sentence).lineLimit(2)
+            if let row {
+                Button("agent.memory.view") { viewing = true }
+                    .fixedSize()
+                    .popover(isPresented: $viewing) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: appString("agent.memory.kind.\(row.kind)")).font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(verbatim: row.text).textSelection(.enabled)
+                            if row.pinned {
+                                Label("agent.memory.pinned", systemImage: "pin").font(.system(size: 11))
+                            }
+                        }
+                        .font(.system(size: 12))
+                        .padding(14)
+                        .frame(width: 280, alignment: .leading)
+                    }
+            }
+            if let action {
+                Button(action) { Task { await context.model.act(on: line) } }
+                    .disabled(context.model.memoryPending.contains(line.toolUseID))
+                    .fixedSize()
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .buttonStyle(.link)
+    }
+}
+
+/// A compaction done: a hairline, *Conversation compacted* and the focus, View summary and
+/// what it cost.
+private struct AgentCompactDivider: View {
+    let id: String
+    let compact: ThreadItem.Compact
+    let context: AgentThreadContext
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                line
+                Text("agent.compacted").font(.system(size: 11, weight: .medium))
+                if let focus = compact.focus {
+                    Text(verbatim: focus).font(.system(size: 11)).lineLimit(1)
+                }
+                line
+            }
+            HStack(spacing: 14) {
+                Button(context.isOpen(id) ? LocalizedStringKey("agent.summary.hide") : LocalizedStringKey("agent.summary.view")) { context.toggle(id) }
+                    .buttonStyle(.link)
+                if let credits = compact.credits {
+                    Text("agent.credits \(credits.formatted(.number.precision(.fractionLength(0...2))))").foregroundStyle(.tint)
+                }
+            }
+            .font(.system(size: 11))
+            if context.isOpen(id) {
+                AgentAnswerView(markdown: compact.summary, library: context.scope.isLibrary)
+                    .foregroundStyle(.primary)
+            }
+        }
+        .foregroundStyle(.secondary)
+    }
+
+    private var line: some View {
+        Rectangle().fill(.separator).frame(height: 1)
+    }
+}
