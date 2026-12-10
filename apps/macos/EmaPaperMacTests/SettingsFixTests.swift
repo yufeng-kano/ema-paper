@@ -137,6 +137,61 @@ import Testing
         try await Task.sleep(for: .milliseconds(300))
         #expect(Self.textViews(window).first?.string == "Be brief. Cite the page.")
     }
+
+    /// The memory file shown again while the model still holds an earlier read: until the
+    /// new read lands there is no editor to type in.
+    @Test @MainActor func theMemoryFileWaitsForItsRead() async throws {
+        let (app, stub) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.loadMemoryFile()
+        let file = try #require(store.agents.memoryFile?.text)
+        stub.held.withLock { $0 = "GET /api/agents/chat/memory-file" }
+        let window = Self.host(Form { SettingsMemoryFileSection(model: store.agents) }.formStyle(.grouped), app: app)
+        defer { window.close() }
+        try await Self.until { stub.count("GET /api/agents/chat/memory-file") == 2 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(Self.textViews(window).allSatisfy { !$0.isEditable })
+
+        stub.held.withLock { $0 = nil }
+        stub.gate.signal()
+        try await Self.until { Self.textViews(window).first?.string == file }
+        #expect(Self.textViews(window).first?.string == file)
+        #expect(Self.textViews(window).first?.isEditable == true)
+    }
+
+    /// A read made when the tab opens again reaches an editor the reader has not typed in;
+    /// a draft stays over it.
+    @Test @MainActor func aFreshReadOfTheMemoryFileReachesTheEditorWithoutADraft() async throws {
+        let (app, stub) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        let tabs = TabsShown()
+        let window = Self.host(Tabs(shown: tabs) { Form { SettingsMemoryFileSection(model: store.agents) }.formStyle(.grouped) }, app: app)
+        defer { window.close() }
+        try await Self.until { Self.textViews(window).first?.string == "# Notes\n- The reader writes in Traditional Chinese.\n- Units are SI.\n" }
+        #expect(Self.textViews(window).first?.string == "# Notes\n- The reader writes in Traditional Chinese.\n- Units are SI.\n")
+
+        // The agent wrote to the file meanwhile.
+        stub.memoryFile.withLock { $0 = ##"{"text": "# Notes\n- Units are SI.\n- Cite the page.\n", "max_chars": 8000}"## }
+        tabs.tab = 1
+        try await Self.until { Self.textViews(window).isEmpty }
+        tabs.tab = 0
+        try await Self.until { Self.textViews(window).first?.string == "# Notes\n- Units are SI.\n- Cite the page.\n" }
+        #expect(stub.count("GET /api/agents/chat/memory-file") == 2)
+        #expect(Self.textViews(window).first?.string == "# Notes\n- Units are SI.\n- Cite the page.\n")
+
+        // Typed in, the editor keeps the draft over the next read.
+        Self.type("- Draft.\n", into: try #require(Self.textViews(window).first))
+        stub.memoryFile.withLock { $0 = ##"{"text": "# Notes\n", "max_chars": 8000}"## }
+        tabs.tab = 1
+        try await Self.until { Self.textViews(window).isEmpty }
+        tabs.tab = 0
+        try await Self.until { stub.count("GET /api/agents/chat/memory-file") == 3 && store.agents.memoryFile?.text == "# Notes\n" }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.agents.memoryFile?.text == "# Notes\n")
+        #expect(Self.textViews(window).first?.string == "# Notes\n- Units are SI.\n- Cite the page.\n- Draft.\n")
+    }
 }
 
 /// Which of `Tabs`' two tabs shows.

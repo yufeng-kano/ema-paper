@@ -346,7 +346,7 @@ struct SettingsContextSheet: View {
 struct SettingsMemoryFileSection: View {
     let model: AgentSettingsModel
     @State private var text = ""
-    /// The text the editor started from; nil until the file was read.
+    /// The file as the editor last took it; nil until it was read.
     @State private var base: String?
     @State private var isSaving = false
 
@@ -355,7 +355,9 @@ struct SettingsMemoryFileSection: View {
 
     var body: some View {
         Section {
-            if model.memoryFile == nil, model.memoryFileError == nil {
+            // Until this editor has read the file it has nothing to edit, even when the
+            // model holds an earlier read: Save would write an empty text over the file.
+            if base == nil, model.memoryFileError == nil {
                 ProgressView()
                     .frame(maxWidth: .infinity)
             } else {
@@ -363,7 +365,7 @@ struct SettingsMemoryFileSection: View {
                     .font(.system(size: 12).monospaced())
                     .autocorrectionDisabled()
                     .settingsEditorBox(placeholder: "settings.memory_file.placeholder", isEmpty: text.isEmpty, height: 140)
-                    .disabled(model.memoryFile == nil)
+                    .disabled(base == nil)
             }
             HStack {
                 SettingsErrorText(message: model.memoryFileError)
@@ -373,12 +375,13 @@ struct SettingsMemoryFileSection: View {
                     .disabled(text == (base ?? ""))
                 Button("action.save") { save() }
                     .buttonStyle(.borderedProminent)
-                    .disabled(isSaving || saved == nil || text == base || isOver)
+                    .disabled(isSaving || base == nil || text == base || isOver)
             }
             .task {
                 await model.loadMemoryFile()
-                // A read never replaces what the reader typed.
-                if base == nil, let saved {
+                // A read never replaces what the reader typed. Untouched, the editor takes
+                // the file as it is now: the agent may have written to it meanwhile.
+                if let saved, base == nil || text == base {
                     text = saved
                     base = saved
                 }
