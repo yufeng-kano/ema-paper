@@ -118,10 +118,6 @@ struct SettingsAPI: Sendable {
         try await decoded(APIKeysAnswer.self, "GET", "/api/keys").0.keys
     }
 
-    func createKey(name: String) async throws -> CreatedAPIKey {
-        try await decoded(CreatedAPIKey.self, "POST", "/api/keys", json: ["name": .string(name)]).0
-    }
-
     func revokeKey(_ id: Int) async throws {
         _ = try await body("DELETE", "/api/keys/\(id)")
     }
@@ -367,14 +363,6 @@ struct APIKeySummary: Decodable, Sendable, Identifiable, Equatable {
         case createdAt = "created_at"
         case lastUsedAt = "last_used_at"
     }
-}
-
-/// `POST /api/keys`' answer: the only time the plaintext `key` is ever sent.
-struct CreatedAPIKey: Decodable, Sendable, Identifiable, Equatable {
-    let id: Int
-    let name: String
-    let prefix: String
-    let key: String
 }
 
 /// `GET /api/billing`, of which the app reads the facts and none of what is on sale

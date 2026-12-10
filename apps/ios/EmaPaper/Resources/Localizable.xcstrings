@@ -8010,54 +8010,6 @@
         }
       }
     },
-    "settings.keys.create": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create Key"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "建立金鑰"
-          }
-        }
-      }
-    },
-    "settings.keys.created %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Your new key: %@"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "新金鑰：%@"
-          }
-        }
-      }
-    },
-    "settings.keys.created.warning": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Copy it now — it is never shown again."
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請立即複製，之後不會再顯示。"
-          }
-        }
-      }
-    },
     "settings.keys.created_at %@": {
       "localizations": {
         "en": {
@@ -8095,13 +8047,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A key authorizes /v1 requests. Create one to start parsing."
+            "value": "A key authorizes /v1 requests. Create one in Ema Paper in a browser."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "金鑰用來授權 /v1 請求。建立一組即可開始解析。"
+            "value": "金鑰用來授權 /v1 請求，請在瀏覽器登入 Ema Paper 後建立。"
           }
         }
       }
@@ -8118,22 +8070,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "最後使用 %@"
-          }
-        }
-      }
-    },
-    "settings.keys.name": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Key name"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "金鑰名稱"
           }
         }
       }

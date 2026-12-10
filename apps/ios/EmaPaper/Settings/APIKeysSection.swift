@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// API keys: create with a one-time reveal, the active keys, revoke, and the REST example
-/// (docs/ios-settings.md § API keys).
+/// API keys: the active keys, revoke, and the REST example (docs/ios-settings.md § API
+/// keys). The app creates none.
 struct APIKeysSection: View {
     @Environment(AppModel.self) private var app
     let model: APIKeysModel
-    @State private var asksName = false
-    @State private var newName = ""
     @State private var revoking: APIKeySummary?
 
     private var curlExample: String {
@@ -16,24 +14,6 @@ struct APIKeysSection: View {
 
     var body: some View {
         Form {
-            if let revealed = model.revealed {
-                Section {
-                    Text(verbatim: revealed.key)
-                        .font(.callout.monospaced())
-                        .textSelection(.enabled)
-                        .privacySensitive()
-                    HStack {
-                        SettingsCopyButton(text: revealed.key)
-                        Spacer()
-                        Button("action.done") { model.dismissReveal() }
-                    }
-                    .buttonStyle(.bordered)
-                } header: {
-                    Text("settings.keys.created \(revealed.name)")
-                } footer: {
-                    Label("settings.keys.created.warning", systemImage: "exclamationmark.triangle")
-                }
-            }
             Section {
                 if model.keys.isEmpty {
                     if model.hasLoaded {
@@ -84,25 +64,6 @@ struct APIKeysSection: View {
         .formStyle(.grouped)
         .navigationTitle("settings.section.keys")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("settings.keys.create", systemImage: "plus") {
-                    newName = ""
-                    asksName = true
-                }
-                .disabled(model.isCreating)
-            }
-        }
-        .alert("settings.keys.create", isPresented: $asksName) {
-            TextField("settings.keys.name", text: $newName)
-                .textInputAutocapitalization(.never)
-            Button("action.cancel", role: .cancel) {}
-            Button("action.create") {
-                let name = String(newName.prefix(255))
-                Task { await model.create(name: name) }
-            }
-            .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
         .confirmationDialog("settings.keys.revoke.title", isPresented: Binding(
             get: { revoking != nil },
             set: { if !$0 { revoking = nil } }
@@ -116,8 +77,6 @@ struct APIKeysSection: View {
         }
         .task { await model.load() }
         .refreshable { await model.load() }
-        // Leaving the section forgets the plaintext: it is shown once.
-        .onDisappear { model.dismissReveal() }
     }
 
     private func meta(_ key: APIKeySummary) -> String {

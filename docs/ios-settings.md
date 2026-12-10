@@ -1,6 +1,6 @@
 # The app's settings
 
-The native app's settings (iPhone, iPad and the Mac): the web's settings dialog ([web.md](./web.md) § The settings dialog) without anything that buys. It is the *Settings* part of [mac.md](./mac.md) § Parts, and its code is `apps/ios/EmaPaper/Settings/`.
+The native apps' settings (iPhone, iPad, and the Mac app's Settings window): the web's settings dialog ([web.md](./web.md) § The settings dialog) without anything that buys. The Mac app follows it ([mac.md](./mac.md) § Screens, *Settings*). The models are `apps/shared/EmaCore/Settings/`; the iOS views are `apps/ios/EmaPaper/Settings/`.
 
 ## The screen
 
@@ -43,7 +43,7 @@ The Account tab's own content (`AccountView`, [ios.md](./ios.md) § Screens, *Ac
 
 ## Usage
 
-The plan, the credits and the limits the API reports, as facts ([billing.md](./billing.md) § The billing answer). App Store guidelines 3.1.1 and 3.1.3 shape it ([mac.md](./mac.md) § App Store):
+The plan, the credits and the limits the API reports, as facts ([billing.md](./billing.md) § The billing answer). App Store guidelines 3.1.1 and 3.1.3 shape it ([mac.md](./mac.md) § Platform and App Store):
 
 - No *Upgrade*, *Subscribe*, *Manage subscription* or *Top up*; no checkout and no portal.
 - No price, no plan to buy and no pack on sale; `GET /api/billing/catalog` is never read.
@@ -147,12 +147,10 @@ There are no upstreams to choose and no keys to paste, as on the web.
 
 ## API keys
 
-- **Create Key** asks for a name (1 to 255 characters) and sends `POST /api/keys`.
-- The answer's plaintext `key` shows once, at the top of the section, monospaced with *Copy* and the line that it is never shown again. *Done* forgets it.
-- The plaintext is kept in memory only: never in a cache, a log or the app's settings. Leaving the section forgets it too.
+- The app creates no key. `POST /api/keys` takes the signed-in web session alone ([api.md](./api.md) § The app's bearer): a leaked app token must not mint a credential that outlives it.
 - The active keys (`GET /api/keys`), newest first: the name, the prefix, when it was made and last used.
 - A row's swipe and context menu hold *Revoke*, asked first (`DELETE /api/keys/{id}`, 204). A revoked key leaves the list.
-- With none: one line saying a key authorizes `/v1` requests.
+- With none: one line saying a key authorizes `/v1` requests and is created in Ema Paper in a browser. It is text, not a link.
 - **REST API**: the `curl` example for `POST {EMA_API_URL}/v1/parse` with a placeholder key, with *Copy*.
 - The keys are not cached.
 
@@ -216,5 +214,5 @@ Swift Testing on stub `URLProtocol`s ([ios.md](./ios.md) § Tests), in `EmaPaper
 - a stored model the catalog no longer carries is still the current one;
 - the memories' order, filter and search; a refused pin is put back; a memory widened to every document sends `document_id: null`;
 - a skill's name rule, a subagent's tools in the API's order with `bash` only beside `writes`, and a refused skill toggle put back;
-- a created key's plaintext shows once, is on no disk, does not come back with a reload, and is gone once dismissed or revoked; an empty name sends nothing;
+- the keys list from `GET /api/keys`, and a revoked key leaves it; nothing sends `POST /api/keys`;
 - a refused preference is put back, the theme is kept per account, a stored margin that is no step reads as `standard`, and a count is the trimmed text's code points.

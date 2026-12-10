@@ -371,48 +371,21 @@ import Testing
 
     // MARK: API keys
 
-    @Test @MainActor func aCreatedKeysPlaintextShowsOnceAndIsKeptNowhere() async throws {
-        let plaintext = "sr_ab12_secret_value"
-        let (api, _) = Self.api { request, _ in
+    @Test @MainActor func theKeysAreListedAndRevokedAndNoneIsCreated() async throws {
+        let (api, seen) = Self.api { request, _ in
             switch (request.httpMethod, request.url!.path()) {
-            case ("POST", "/api/keys"):
-                .json(#"{"id": 9, "name": "laptop", "prefix": "sr_ab12", "created_at": "2026-12-01T00:00:00Z", "key": "\#(plaintext)"}"#, status: 201)
             case ("GET", "/api/keys"): .json(Self.keys)
             case ("DELETE", "/api/keys/9"): .init(status: 204)
             default: .json("{}", status: 404)
             }
         }
-        let caches = Self.caches()
-        let store = SettingsStore(api: api.api, caches: caches, userID: 7)
-        #expect(await store.keys.create(name: "  laptop "))
-        #expect(store.keys.revealed?.key == plaintext)
-        #expect(store.keys.keys.map(\.id) == [9])
-
-        // Nothing on disk holds it.
-        let files = FileManager.default.enumerator(at: caches.cachesRoot, includingPropertiesForKeys: nil)?.allObjects as? [URL] ?? []
-        for file in files {
-            let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            #expect(!text.contains(plaintext))
-        }
-
-        // Dismissed, it is gone; a reload never brings it back.
-        store.keys.dismissReveal()
-        #expect(store.keys.revealed == nil)
-        await store.keys.load()
-        #expect(store.keys.revealed == nil)
-
-        // Revoking the key just revealed forgets it too.
-        #expect(await store.keys.create(name: "laptop"))
-        await store.keys.revoke(9)
-        #expect(store.keys.revealed == nil)
-        #expect(store.keys.keys.isEmpty)
-    }
-
-    @Test @MainActor func anEmptyKeyNameSendsNothing() async {
-        let (api, seen) = Self.api { _, _ in .json(Self.keys) }
         let model = APIKeysModel(api: api)
-        #expect(await model.create(name: "   ") == false)
-        #expect(seen.withLock { $0.isEmpty })
+        await model.load()
+        #expect(model.keys.map(\.id) == [9])
+        await model.revoke(9)
+        #expect(model.keys.isEmpty)
+        #expect(model.error == nil)
+        #expect(seen.withLock { $0.allSatisfy { $0.0 != "POST" } })
     }
 
     // MARK: Preferences and the theme
