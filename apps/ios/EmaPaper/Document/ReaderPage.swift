@@ -40,6 +40,10 @@ final class ReaderPage: NSObject, WKNavigationDelegate {
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
         webView.scrollView.isScrollEnabled = mode == .document
+        // An answer in the thread is as tall as its text: on the Mac its scroll view would
+        // otherwise show a scroll bar for the fraction of a point the height is rounded by.
+        webView.scrollView.showsVerticalScrollIndicator = mode == .document
+        webView.scrollView.showsHorizontalScrollIndicator = mode == .document
         webView.load(URLRequest(url: ReaderURL.page))
     }
 

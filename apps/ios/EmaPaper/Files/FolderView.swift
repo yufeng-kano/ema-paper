@@ -101,6 +101,7 @@ struct FolderView: View {
     var body: some View {
         list
             .listStyle(.plain)
+            .labelStyle(RowLabelStyle())
             .environment(\.editMode, $editMode)
             .overlay {
                 if library.library == nil {
@@ -719,6 +720,24 @@ private struct SwipeActions: ViewModifier {
             Button("files.move", systemImage: "folder") { actions.move([item]) }
             Button("action.rename", systemImage: "pencil") { actions.startRename(item) }
         }
+    }
+}
+
+/// The library rows' labels, here and in the Trash. The Mac's list puts each icon in a column
+/// only as wide as a text-sized one, which the rows' title-sized icons fill to the text; there
+/// the icon has a column of its own and a gap before the text.
+struct RowLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        #if targetEnvironment(macCatalyst)
+        HStack(spacing: 10) {
+            configuration.icon.frame(width: 36)
+            configuration.title
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+        }
+        .padding(.vertical, 4)
+        #else
+        Label(configuration)
+        #endif
     }
 }
 

@@ -107,6 +107,7 @@ struct TrashView: View {
             }
         }
         .listStyle(.plain)
+        .labelStyle(RowLabelStyle())
         .navigationTitle("trash.title")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
