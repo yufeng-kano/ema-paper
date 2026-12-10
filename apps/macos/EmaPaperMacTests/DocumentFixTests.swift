@@ -1,0 +1,101 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import EmaPaper
+
+/// The original's fixes, on the fixture answers of `DocumentScreenTests`: the jump the
+/// Original's closing drops, find typed before the PDF opens, and the keys a text field keeps.
+@Suite(.serialized) struct DocumentFixTests {
+    /// A jump made while the Original could not land it — the file downloading, cancelled or
+    /// damaged — goes when the pane closes: no stale box or Back pill the next time.
+    @Test @MainActor func jumpGoesWithThePane() async throws {
+        let (app, library, _) = try await DocumentScreenTests.signedIn()
+        let models = try DocumentScreenTests.models(13, app: app, library: library)
+        let controller = OriginalController.of(models.document)
+        let shown = Shown()
+        let window = Self.host(PaneHost(shown: shown, model: models.document, controller: controller), app: app, defaults: DocumentScreenTests.settings(pane: "original"))
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(200))
+        controller.reveal(page: 2, box: [100, 100, 400, 900], back: OriginalController.Back(label: "Back") {})
+        #expect(controller.pendingReveal != nil)
+        shown.value = false
+        try await DocumentScreenTests.wait { controller.pendingReveal == nil && controller.activeReveal == nil && controller.back == nil }
+    }
+
+    /// A query typed in the toolbar's field before the PDF opened is searched once it does.
+    @Test @MainActor func findTypedBeforeThePDFOpens() async throws {
+        let (app, library, _) = try await DocumentScreenTests.signedIn()
+        let models = try DocumentScreenTests.models(13, app: app, library: library)
+        let controller = OriginalController.of(models.document)
+        controller.find.query = "attention"
+        let state = WindowState()
+        state.go(.document(13))
+        let window = DocumentScreenTests.host(DocumentScreen(documentID: 13, library: library, models: models).environment(state), app: app, pane: "original")
+        defer { window.close() }
+        try await DocumentScreenTests.wait { controller.pdfReady }
+        try await DocumentScreenTests.wait { controller.find.state.hits.count == 3 }
+        controller.find.close()
+    }
+
+    /// The PDF view mounts when its download ends: a text view the reader is typing in keeps
+    /// the keys, and with none the PDF takes them.
+    @Test @MainActor func pdfViewLeavesTypingAlone() async throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
+        window.contentView = content
+        window.orderFrontRegardless()
+        defer { window.close() }
+        let composer = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 40))
+        content.addSubview(composer)
+        #expect(window.makeFirstResponder(composer))
+        content.addSubview(PDFContainerView(frame: CGRect(x: 0, y: 60, width: 320, height: 240)))
+        // The container takes focus on the main queue's next turn.
+        await Self.mainQueueTurn()
+        #expect(window.firstResponder === composer)
+        window.makeFirstResponder(nil)
+        let idle = PDFContainerView(frame: CGRect(x: 320, y: 60, width: 320, height: 240))
+        content.addSubview(idle)
+        await Self.mainQueueTurn()
+        #expect(window.firstResponder === idle.pdfView)
+    }
+
+    /// A window that stays open on `defaults` while a test drives it; the caller closes it.
+    @MainActor static func host(_ view: some View, app: AppModel, defaults: UserDefaults) -> NSWindow {
+        let root = view.environment(app).defaultAppStorage(defaults)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.setContentSize(CGSize(width: 900, height: 600))
+        window.orderFrontRegardless()
+        return window
+    }
+
+    /// Returns once the main queue has run what was queued on it before.
+    @MainActor static func mainQueueTurn() async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+}
+
+/// Whether the Original pane shows, switched by a test.
+@MainActor @Observable private final class Shown {
+    var value = true
+}
+
+/// The Original pane of a document with no original, until the test closes it.
+private struct PaneHost: View {
+    let shown: Shown
+    let model: DocumentModel
+    let controller: OriginalController
+
+    var body: some View {
+        if shown.value {
+            OriginalPane(model: model, controller: controller, source: nil, loader: nil, export: {}, quickLook: {})
+        } else {
+            Color.clear
+        }
+    }
+}

@@ -44,6 +44,10 @@ struct OriginalPane: View {
                 .background(Color(nsColor: .windowBackgroundColor))
             }
         }
+        // A jump goes when the Original closes, landed or not: one made while the file
+        // downloaded must not land the next time the pane opens (docs/ios-originals.md § The
+        // jump from the document).
+        .onDisappear { controller.dismissReveal() }
     }
 
     @ViewBuilder
