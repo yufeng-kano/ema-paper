@@ -138,7 +138,7 @@ private struct SettingsNoticesSheet: View {
 /// goes, the address signed in typed to confirm, and a destructive button disabled until it
 /// matches, trimmed and in any letter case. A 204 leaves as Sign Out leaves; a refusal shows
 /// here, and the sheet cannot be closed while the request runs.
-private struct SettingsDeleteAccountSheet: View {
+struct SettingsDeleteAccountSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var typedEmail = ""

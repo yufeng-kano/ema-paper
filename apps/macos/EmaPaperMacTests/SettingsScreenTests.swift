@@ -131,16 +131,61 @@ import Testing
         }
     }
 
+    /// Parse and Chat each laid out tall enough to show every group.
     @Test @MainActor func agent() async throws {
         for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
             let (app, seen) = Self.app()
             await app.loadMe()
             let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
-            try await ScreenTests.show("settings-agent\(dark ? "-dark" : "")", SettingsAgentPane(store: store), app: app, size: CGSize(width: 680, height: 640), dark: dark) {
-                true
+            try await ScreenTests.show("settings-agent-parse\(suffix)", SettingsAgentPane(store: store), app: app, size: CGSize(width: 680, height: 900), dark: dark) {
+                store.agents.agent("check") != nil
             }
+            #expect(store.agents.tabs.map(\.name) == ["parse", "chat"])
+            // A window is no taller than the screen: Chat's lower groups are drawn on their own.
+            try await ScreenTests.show("settings-agent-chat\(suffix)", SettingsAgentPane(store: store, tab: "chat"), app: app, size: CGSize(width: 680, height: 1300), dark: dark) {
+                store.agents.memoryFile != nil && store.memories.hasLoaded && !store.extensions.subagents.isEmpty && !store.agents.models.isEmpty
+            }
+            let lower = Form {
+                SettingsMemoryFileSection(model: store.agents)
+                Section("settings.agent.tools") {
+                    SettingsChips(names: store.agents.agent("chat")?.tools ?? [])
+                }
+                SettingsExtensionsSections(model: store.extensions, agents: store.agents, promptMaxChars: app.me?.limits.promptMaxChars)
+            }
+            .formStyle(.grouped)
+            try await ScreenTests.show("settings-agent-chat-lower\(suffix)", lower, app: app, size: CGSize(width: 680, height: 820), dark: dark) {
+                store.agents.memoryFile != nil
+            }
+            // A stored model the catalog lacks would be listed first; this one names none.
+            #expect(store.agents.currentModel == "model-a")
+            #expect(store.memories.shown.map(\.id) == [2, 3, 1])
             Self.expectOnlyReads(seen)
         }
+    }
+
+    /// The sheets the Agent tab and the Account tab open, laid out on their own.
+    @Test @MainActor func editors() async throws {
+        let (app, seen) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        await store.memories.load()
+        await store.extensions.load()
+        let limits = app.me?.limits
+        try await ScreenTests.show("settings-prompt", SettingsPromptSheet(model: store.agents, agentName: "parse", maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 640, height: 520)) { true }
+        try await ScreenTests.show("settings-context", SettingsContextSheet(model: store.agents), app: app, size: CGSize(width: 560, height: 520)) {
+            store.agents.context != nil
+        }
+        let term = try #require(store.memories.memories.first { $0.id == 2 })
+        try await ScreenTests.show("settings-memory-editor", SettingsMemoryEditor(model: store.memories, editing: .existing(term), maxChars: limits?.memoryMaxChars), app: app, size: CGSize(width: 480, height: 320)) { true }
+        let skill = try #require(store.extensions.skills.first)
+        try await ScreenTests.show("settings-skill-editor", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 640)) { true }
+        let subagent = try #require(store.extensions.subagents.first)
+        try await ScreenTests.show("settings-subagent-editor", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680)) { true }
+        try await ScreenTests.show("settings-delete-account", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360)) { true }
+        try await ScreenTests.show("settings-delete-account-dark", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: true) { true }
+        Self.expectOnlyReads(seen)
     }
 
     /// The whole window on the account menu's *Usage*: the request is taken and cleared.
