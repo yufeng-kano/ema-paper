@@ -59,6 +59,7 @@ apps/
 - No purchase and no way to one (guideline 3.1.1 and 3.1.3): no plans to buy, no checkout, no portal, no *Upgrade*, no price, no redeem code. Usage shows the plan, the credits and the limits as facts. The app cannot create an API key; it lists and revokes them ([api.md](./api.md) § The app's bearer).
 - No link to the web app; the legal pages are the only web links.
 - `LSApplicationCategoryType` `public.app-category.productivity`.
+- The privacy manifest is the iOS app's (`PrivacyInfo.xcprivacy`): the email address and the reader's content, linked and for the app's function, no tracking; `UserDefaults` read for the app's own settings.
 - Account deletion and the AI data notice are the iOS app's ([ios.md](./ios.md) § Screens).
 
 ## Design
