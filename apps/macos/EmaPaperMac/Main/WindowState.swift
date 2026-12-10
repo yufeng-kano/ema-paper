@@ -125,6 +125,23 @@ extension WindowState {
             send()
         }
     }
+
+    /// An address from outside the app (docs/ios.md § Screens, *Files*, *Addresses*): a
+    /// folder, or the folder holding a document with its row selected. An id the library
+    /// does not hold opens the top level.
+    func open(_ address: FilesAddress, in library: LibraryModel) {
+        switch address {
+        case .folder(let id):
+            go(.folder(id.flatMap { library.folder($0) == nil ? nil : $0 }))
+        case .document(let id):
+            guard let document = library.document(id) else {
+                go(.folder(nil))
+                return
+            }
+            pendingSelection = .document(id)
+            go(.folder(document.folderID))
+        }
+    }
 }
 
 enum SidebarItem: Hashable {
