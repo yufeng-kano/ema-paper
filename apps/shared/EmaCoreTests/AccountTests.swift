@@ -11,7 +11,7 @@ import Testing
         let deletes = Locked<[URLRequest]>([])
         let (session, config) = StubURLProtocol.session { request, _ in
             switch (request.httpMethod, request.url!.path()) {
-            case ("GET", "/api/me"): return .json(ScreenTests.me)
+            case ("GET", "/api/me"): return .json(Fixtures.me)
             case ("DELETE", "/api/account"):
                 deletes.withLock { $0.append(request) }
                 return answer

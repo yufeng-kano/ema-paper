@@ -113,6 +113,8 @@ targets:
     platform: iOS
     sources:
       - path: EmaPaperTests
+      # The model layer's tests, which the Mac app's test target runs too.
+      - path: ../shared/EmaCoreTests
     dependencies:
       - target: EmaPaper
     settings:

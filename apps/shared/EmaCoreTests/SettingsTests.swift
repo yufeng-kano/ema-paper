@@ -396,7 +396,7 @@ import Testing
                 ? Self.error("invalid_request")
                 : .json(Self.stored())
         }
-        let me = try APIClient.decoder.decode(Me.self, from: Data(ScreenTests.me.utf8))
+        let me = try APIClient.decoder.decode(Me.self, from: Data(Fixtures.me.utf8))
         let model = PreferencesModel(api: api)
         model.sync(from: me)
         #expect(model.autoConvert == true)

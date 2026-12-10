@@ -222,23 +222,6 @@ private struct Sidebar: View {
     }
 }
 
-/// The folders as the sidebar's outline.
-struct FolderNode: Identifiable {
-    let folder: Library.Folder
-    let children: [FolderNode]?
-    var id: Int { folder.id }
-
-    static func tree(_ folders: [Library.Folder], parent: Int?) -> [FolderNode] {
-        folders
-            .filter { $0.parentID == parent }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            .map { folder in
-                let children = tree(folders, parent: folder.id)
-                return FolderNode(folder: folder, children: children.isEmpty ? nil : children)
-            }
-    }
-}
-
 /// What the library has to say over any screen: why the account is not read yet, a failure,
 /// and the status note with its Undo (docs/ios.md § Screens, *Files*). Inside a tab it stands
 /// above the tab bar.

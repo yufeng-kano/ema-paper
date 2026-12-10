@@ -189,7 +189,7 @@ extension SignInTests {
             guard request.url!.path() == "/api/me" else { return .json("{}", status: 404) }
             return asked.withLock { $0 += 1; return $0 } < 3
                 ? .json(#"{"error": {"type": "internal", "message": "Try again"}}"#, status: 500)
-                : .json(ScreenTests.me)
+                : .json(Fixtures.me)
         }
         let model = AppModel(
             config: config, session: session,

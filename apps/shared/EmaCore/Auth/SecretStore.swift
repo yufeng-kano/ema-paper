@@ -19,8 +19,10 @@ struct KeychainStore: SecretStore {
         "\(Bundle.main.bundleIdentifier ?? "EmaPaper") \(config.apiURL.absoluteString)"
     }
 
+    /// The data protection keychain on the Mac too, the one iOS always uses, so the items
+    /// behave alike on both: no login keychain, no access prompt.
     private func query(_ key: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: key, kSecUseDataProtectionKeychain: true]
     }
 
     func read(_ key: String) -> Data? {

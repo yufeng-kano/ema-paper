@@ -8,14 +8,7 @@ import UIKit
 /// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is also written there as
 /// a PNG to look at.
 @Suite(.serialized) struct ScreenTests {
-    static let me = """
-        {"user": {"id": 7, "email": "reader@example.invalid", "name": "Reader", "picture": null},
-         "plan": "free", "credits_remaining": 3.5, "period_end": "2027-01-01T00:00:00Z", "chat_min_credits": 5,
-         "pack_checkout_available": false, "auto_convert": true, "default_view": "markdown", "console": false,
-         "limits": {"upload_max_bytes": 134217728, "accepted_media_types": ["application/pdf", "image/png", "image/jpeg", "text/markdown"],
-                    "markdown_media_types": ["text/markdown"], "attachment_max_bytes": 20971520, "attachments_per_message": 8,
-                    "attachment_extensions": [".png", ".jpg", ".pdf", ".txt"], "selection_max_chars": 20000, "trash_retention_days": 30}}
-        """
+    static let me = Fixtures.me
 
     private static let library = """
         {"folders": [{"id": 12, "parent_id": null, "name": "Deep learning", "path": "Deep learning"},
