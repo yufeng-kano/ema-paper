@@ -46,6 +46,7 @@
 		4A3C8E7855DE3B83BEFFAFCC /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A8960CE694E848E8A7B1009 /* EditorModel.swift */; };
 		4A797FAC8FCF83EE7D6A12FE /* BlockRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = 588BFFC47BCD1167F0FDE621 /* BlockRules.swift */; };
 		4EFD61AFD5C745D9DFB3A7CA /* MainWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 254FA90694E916BFD1B20344 /* MainWindow.swift */; };
+		4FE587AFDF20CF648B5CC2D8 /* WindowStateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FB8F2AE93091064597DD2E1 /* WindowStateTests.swift */; };
 		511B035A8913D199B5CE213C /* OriginalController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A88134F724A46422387F449F /* OriginalController.swift */; };
 		52665627C8C5B7EADEA3783E /* Steps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8423E83E98B142F9D8DCA6E8 /* Steps.swift */; };
 		532C89DF28049FF0699CF069 /* WindowState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39B5E2FEF3E50758D18F1668 /* WindowState.swift */; };
@@ -146,6 +147,7 @@
 		0DB1E343DEDA9C8ED93F42FE /* APITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APITests.swift; sourceTree = "<group>"; };
 		0E80471C3EB89CDE812844F7 /* EditorBlocksTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorBlocksTests.swift; sourceTree = "<group>"; };
 		0F6A7AE01B94A509F031C3B8 /* EmaPaperMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmaPaperMacApp.swift; sourceTree = "<group>"; };
+		0FB8F2AE93091064597DD2E1 /* WindowStateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowStateTests.swift; sourceTree = "<group>"; };
 		117FF909F791244A1EEDFE98 /* JSText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSText.swift; sourceTree = "<group>"; };
 		16C45F0EBF39CC4DBEA9F32C /* OriginalsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OriginalsTests.swift; sourceTree = "<group>"; };
 		17924010BB2A76267B189C7C /* EditorAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorAPI.swift; sourceTree = "<group>"; };
@@ -408,6 +410,7 @@
 				7BF4D40A99496287E70B3FBC /* DocumentScreenTests.swift */,
 				E647F74AF010FA10DC4C68AC /* ScreenTests.swift */,
 				F681BC7FB5C1191501D60765 /* SettingsScreenTests.swift */,
+				0FB8F2AE93091064597DD2E1 /* WindowStateTests.swift */,
 			);
 			path = EmaPaperMacTests;
 			sourceTree = "<group>";
@@ -874,6 +877,7 @@
 				B48C7F7E27439C82ED5F0AF6 /* SettingsScreenTests.swift in Sources */,
 				EAAC3BD914B925B0A4311AA0 /* SettingsTests.swift in Sources */,
 				1A829774795BE45AD69D3A63 /* Stub.swift in Sources */,
+				4FE587AFDF20CF648B5CC2D8 /* WindowStateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

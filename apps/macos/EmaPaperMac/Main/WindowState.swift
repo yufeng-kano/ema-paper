@@ -40,6 +40,28 @@ final class WindowState {
         search = ""
     }
 
+    /// A drag held over a folder opens it after `springDelay`, as Finder's spring-loaded
+    /// folders do (web.md § Files, *Folders spring open*). Leaving a folder cancels its own
+    /// wait alone: the next folder's enter can arrive before the last one's exit.
+    func springLoad(_ folder: Int?, targeted: Bool) {
+        if targeted {
+            springLoading?.task.cancel()
+            let task = Task { [weak self, delay = springDelay] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self else { return }
+                springLoading = nil
+                go(.folder(folder))
+            }
+            springLoading = (folder, task)
+        } else if let springLoading, springLoading.folder == folder {
+            springLoading.task.cancel()
+            self.springLoading = nil
+        }
+    }
+
+    @ObservationIgnored private var springLoading: (folder: Int?, task: Task<Void, Never>)?
+    @ObservationIgnored var springDelay: Duration = .milliseconds(800)
+
     func back() {
         guard let last = backStack.popLast() else { return }
         forwardStack.append(place)

@@ -149,6 +149,15 @@ struct FilesView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .dropDestination(for: LibraryDrop.self) { drops, _ in
+            // The row's own drop takes the rest of a folder's row; this cell also springs it open.
+            guard case .folder(let id) = row.id else { return false }
+            return drop(drops, into: id)
+        } isTargeted: { targeted in
+            if case .folder(let id) = row.id { state.springLoad(id, targeted: targeted) }
+        }
     }
 
     // MARK: The toolbar

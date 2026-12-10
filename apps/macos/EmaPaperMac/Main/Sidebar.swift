@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The source list (docs/mac.md § Windows and menus): Files with the folder tree under it,
 /// Recently Deleted, and the account row at its foot. Its folders and the Trash take rows
-/// dropped on them, and files from Finder.
+/// dropped on them, and files from Finder; a drag held over a folder opens it.
 struct Sidebar: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
@@ -22,11 +22,15 @@ struct Sidebar: View {
             Section {
                 Label("files.title", systemImage: "folder")
                     .tag(SidebarItem.folder(nil))
-                    .dropDestination(for: LibraryDrop.self) { drops, _ in drop(drops, into: nil) }
+                    .dropDestination(for: LibraryDrop.self) { drops, _ in drop(drops, into: nil) } isTargeted: {
+                        state.springLoad(nil, targeted: $0)
+                    }
                 OutlineGroup(FolderNode.tree(library.library?.folders ?? [], parent: nil), children: \.children) { node in
                     Label(node.folder.name, systemImage: "folder")
                         .tag(SidebarItem.folder(node.id))
-                        .dropDestination(for: LibraryDrop.self) { drops, _ in drop(drops, into: node.id) }
+                        .dropDestination(for: LibraryDrop.self) { drops, _ in drop(drops, into: node.id) } isTargeted: {
+                            state.springLoad(node.id, targeted: $0)
+                        }
                 }
             }
             Section {
