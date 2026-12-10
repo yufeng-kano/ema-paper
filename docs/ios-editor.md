@@ -54,9 +54,9 @@ The copy is editable once `GET /api/library/documents/{id}/content` has answered
 
 - **In place.** A click on a block (on a Mac) or a second tap on a selected block (on a touch screen; the first selects it, as the web's *Two taps to edit*) opens it in an editor drawn as it was read, the caret where the click landed. One block is open at a time. Escape, ⌘↩ or a tap elsewhere closes it and writes it back.
 - **The editor** is a TextKit 2 `UITextView` over lines: paragraphs, headings, list items, quote lines and atoms.
-  - `# ` to `###### ` make a heading, `- ` or `* ` a bulleted item (drawn `•`), `1. ` a numbered one, `> ` a quote, `$$ ` a display formula, ```` ``` ```` a code block; `$x$` becomes a formula as its closing dollar is typed; ⌘B, ⌘I, ⌘E, ⌘. and ⌘, toggle bold, italic, code, superscript and subscript. Return in a heading starts a paragraph, Return on an empty item ends the list, Backspace at a quote line's start lifts it out.
-  - A display formula opens a TeX field over a live preview; ⌘↩ finishes. Code opens a plain monospaced field; a contents run its lines in the prose face; a table a grid of cells with a row and a column to add; a figure or an image its caption.
-  - A block the editor holds inside a quote that has no line form (a formula, code, a table, a heading) is an atom that keeps its source byte for byte.
+  - `# ` to `###### ` make a heading, `- ` or `* ` a bulleted item (drawn `•`), `1. ` a numbered one, `> ` a quote; `$x$` becomes a formula as its closing dollar is typed; ⌘B, ⌘I, ⌘E, ⌘. and ⌘, toggle bold, italic, code, superscript and subscript. Return in a heading starts a paragraph, Return on an empty item ends the list, Backspace at a quote line's start lifts it out.
+  - A display formula opens a TeX field over a live preview; ⌘↩ finishes. Code opens a plain monospaced field; a table a grid of its cells' markdown with a row and a column to add; a figure or an image its caption.
+  - A block with no editor of its own (a contents run, a quote holding a formula, code or a table) opens as its source, byte for byte.
   - **Only changed blocks are rewritten.** The editor's content is serialized in the web's canonical form; when that equals the canonical form of the block as opened, the block's own bytes are written back. A block emptied is deleted. Enter makes new blocks, written as blocks of their own.
 - **Saving.** 1.2 s after the last change, `PUT /api/library/documents/{id}/content` with `{markdown, base_revision}`. A block action is saved at once.
   - Silent while saves succeed: only *Not saved* is drawn, beside the title, with the reason under the toolbar.
@@ -80,7 +80,7 @@ The editor asks through one value, `AgentAsk { selection, section, command, send
 
 ## Notes
 
-- The notes are the same parser and the same editor, the whole file always open, the side columns' three heading levels. An empty file shows a faint line. They are read with the content (`notes`, `notes_revision`) and saved 1.2 s after the last change with `PUT /v1/library/documents/{id}/notes.md`, `If-Match: "<notes_revision>"`, as the app has saved them; **409** offers both copies, as before ([ios.md](./ios.md) § The document view).
+- The notes are the same parser and the same editor, the side columns' three heading levels; a notes block opens with one tap, a touch screen included. An empty file shows a faint line, which starts the first paragraph; a tap below the last block of either file starts a new one there. They are read with the content (`notes`, `notes_revision`) and saved 1.2 s after the last change with `PUT /v1/library/documents/{id}/notes.md`, `If-Match: "<notes_revision>"`, as the app has saved them; **409** offers both copies, as before ([ios.md](./ios.md) § The document view).
 - Unchanged blocks keep their bytes: each line knows the block it came from, and a block whose canonical form did not change is written as it was.
 - **Excerpts.** *Quote in notes* appends the passage as a quote with its section link under the *Excerpts* section (`## Excerpts`, or `## 摘錄`, in either language), never twice: *Already in notes* scrolls to the one there.
 - **Section links** are drawn as chips. A tap on an excerpt's chip **locates**: the document scrolls to the passage, found by its text within the section first, washes its block, and sets the way back; a passage gone leads to its heading.
@@ -91,7 +91,7 @@ The editor asks through one value, `AgentAsk { selection, section, command, send
 
 - **iPhone**: the switch between *Document*, *Notes* and *Original* (ios.md § Screens).
 - **iPad and Mac**: the same switch, and the notes may stand as a column beside the document (*Show Notes Beside*, ⌥⌘N in the toolbar's menu). The column is resized by its grip: 320 pt until dragged, 240–560 pt, the document keeping 360 pt; dragged under 120 pt it hides; a double click resets it. The width and whether it shows are kept in the app's settings (`editor.notes.width`, `editor.notes.beside`).
-- *Locate in original* is the Originals part's: the editor calls `onReveal(page, box)` with the block's page and, for a figure, its `yxyx_norm1000` box ([parsing.md](./parsing.md) § Coordinate contract); a block's page is the page marker it sits under.
+- *Locate in original* is the Originals part's: the editor calls `onReveal(page, box)` with the block's page and, for a figure, its `yxyx_norm1000` box ([parsing.md](./parsing.md) § Coordinate contract), an empty box for any other block; a block's page is the page marker it sits under, a figure's the page its placeholder names. Until the Originals part takes it, the document view opens *Original*.
 
 ## Routes
 
@@ -121,3 +121,9 @@ Swift Testing (`EmaPaperTests/Editor*.swift`): the round trip over the web's fix
 - The outline's floating ticks, the hint bar, the drop line's live announcement.
 - Notes units with handles of their own, and a block reference pasted into the notes rewritten as a chip.
 - Folds follow a heading by its source alone, not by the web's full `followBlocks` pairing.
+- `$$ ` and ```` ``` ```` typed at a line's start: the slash menu's *Formula block* and *Code* do it.
+- The text view's own undo does not cover a line's kind changed by a shortcut, Return or Backspace, nor a style toggled over a selection.
+- The *Two taps to edit* hint, and the status note's *View* on a phone.
+- A table cell edited in place as rich text: the grid edits each cell's markdown.
+- Formula pictures are drawn in the colours of the moment: a switch between light and dark draws the formulas already laid out in the old ones until they are drawn again.
+- `AgentAsk.command` and `send` reach the agent once the Agent part's view takes an `AgentAsk`; until then the document view hands it the passage (a section as its markdown).

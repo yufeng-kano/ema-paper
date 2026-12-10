@@ -154,11 +154,10 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - The page tells the app when it has drawn the text, and a progress indicator shows until then: a long document takes the page a moment.
 - When the system ends the page's process, the page is loaded again and draws what it was showing.
 
-**Notes** are the editor's too ([ios-editor.md](./ios-editor.md) § Notes): the whole file always open, saved 1.2 s after the last change.
+**Notes** are the editor's too ([ios-editor.md](./ios-editor.md) § Notes): blocks edited in place, saved 1.2 s after the last change.
 
-- Empty notes show a line saying what goes there.
-- A *Done* button above the keyboard puts it away: the keyboard covers the switch between the views.
-- The editor is off until the notes have been read. A first read that failed offers *Try Again*.
+- Empty notes show a line saying what goes there; a tap on it starts the first paragraph.
+- Nothing is edited until the content has been read: a save needs the revision it came with.
 - The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the revision held stays the one that text is based on.
 - A save is `PUT …/notes.md` with `If-Match` carrying the revision the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.
 
@@ -233,6 +232,6 @@ apps/ios/
 - Swift Testing, run with `xcodebuild test` on a simulator.
 - No test reaches a network: `URLSession` runs on a stub `URLProtocol` ([testing.md](./testing.md) § Cost safety — users' upstream keys are real money, which holds for the app too).
 - While the app is only the host of its unit tests it makes no model: it reads no Keychain item, cache or network of the app installed under the same bundle id. The tests make their own models on stubs.
-- Covered: PKCE and the authorize URL, the `state` check, the native sign-in (Google's authorize URL, its code redeemed with the verifier, the nonce's hash sent and the raw nonce traded, Apple's code passed on, a refused trade), the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
+- Covered: PKCE and the authorize URL, the `state` check, the native sign-in (Google's authorize URL, its code redeemed with the verifier, the nonce's hash sent and the raw nonce traded, Apple's code passed on, a refused trade), the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload, the undo record's round trip, the notes save and its conflict, the editor (the block round trip over the web's fixtures, the math delimiters, the canonical serializer, moves, excerpts, the undo stack, and saving with the revision: a 409, a failure, a reload during a save), the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).
 - Each signed-in screen is also laid out in the test host's window on fixture answers, at an iPhone's and an iPad's size. With `TEST_RUNNER_EMA_SNAPSHOT_DIR` set, each is written there as a PNG.
 - The app is never pointed at a paid deployment to test it.
