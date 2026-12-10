@@ -78,6 +78,9 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[ios.md](./ios.md)** — the native iPhone and iPad app: its scope, stack and configuration, how it signs in, the routes each screen calls, the document and agent views, its caches, code and tests.
   - Read: anything under `apps/ios`, or a change to a route or a credential the app uses.
   - Not here: the app's grant and its `chat` scope (auth.md § 4); the routes themselves (api.md).
+- **[mac.md](./mac.md)** — the Mac app built from the iOS target with Mac Catalyst, and the plan for bringing the app to the web's features: the platform, the Mac App Store's rules, the Mac shell and its menus, and the parts of the work with their rules.
+  - Read: anything that differs on the Mac, the menu bar, the Mac entitlements, or a feature the app takes over from the web.
+  - Not here: what each part does (its own doc, listed in mac.md § Parts).
 - **[admin.md](./admin.md)** — the operator console: permissions and groups, signing in, the audit log, what an operator sees, the settings the database may override, and the console's routes and pages.
   - Read: anything under `/api/admin` or `/admin`, a new permission, or a setting the console may change.
   - Not here: the rules of the grants and codes it makes (billing.md).
