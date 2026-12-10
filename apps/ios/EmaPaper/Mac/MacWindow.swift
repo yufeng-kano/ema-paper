@@ -51,3 +51,15 @@ private struct WindowConfigurator: UIViewRepresentable {
     }
 }
 #endif
+
+#if targetEnvironment(macCatalyst)
+/// Takes Catalyst's document items (Duplicate, Move, Rename, Export As) out of the File
+/// menu: the library has no open document for them, and Edit holds the library's own
+/// Rename and Duplicate (docs/mac.md § The Mac shell).
+final class MacAppDelegate: UIResponder, UIApplicationDelegate {
+    override func buildMenu(with builder: UIMenuBuilder) {
+        super.buildMenu(with: builder)
+        builder.remove(menu: .document)
+    }
+}
+#endif

@@ -2,6 +2,9 @@ import SwiftUI
 
 @main
 struct EmaPaperApp: App {
+    #if targetEnvironment(macCatalyst)
+    @UIApplicationDelegateAdaptor private var delegate: MacAppDelegate
+    #endif
     /// Nil while the app is only the host of its unit tests: they make their own models on
     /// stubs, and the host must not read the Keychain, the caches or the network of the
     /// app installed under the same bundle id.

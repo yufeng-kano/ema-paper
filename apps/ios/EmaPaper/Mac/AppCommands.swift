@@ -37,7 +37,7 @@ struct AppCommands: Commands {
             item("action.trash", .moveToTrash, .delete)
             item("files.move_here", .moveHere, "v", [.option, .command])
         }
-        CommandGroup(before: .toolbar) {
+        CommandGroup(after: .sidebar) {
             item("document.pane.document", .showDocument, "1")
             item("document.pane.notes", .showNotes, "2")
             item("document.pane.original", .showOriginal, "3")
