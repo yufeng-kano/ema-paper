@@ -13,6 +13,8 @@ struct ImageOriginalView: View {
     let quickLook: () -> Void
     @State private var decoded: (image: NSImage, picture: ImageDecoder.Picture)?
     @State private var failed = false
+    /// The file under the document's name, for *Share…*.
+    @State private var namedFile: URL?
 
     var body: some View {
         Group {
@@ -29,7 +31,7 @@ struct ImageOriginalView: View {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.writeObjects([decoded.image])
                     }
-                    ShareLink(item: file) { Text("originals.share") }
+                    ShareLink(item: namedFile ?? file) { Text("originals.share") }
                     Button("originals.export", action: export)
                     Divider()
                     Button("originals.zoom.fit_window") { controller.zoomToFit() }
@@ -64,6 +66,7 @@ struct ImageOriginalView: View {
             }
             failed = decoded == nil
             controller.pixelSize = picture?.pixelSize
+            namedFile = NamedOriginal.link(file, name: name)
         }
     }
 }
@@ -221,8 +224,12 @@ final class ImageCanvas: NSView, NSDraggingSource {
             clip.scroll(to: clip.constrainBoundsRect(CGRect(origin: origin, size: clip.bounds.size)).origin)
             scrollView.reflectScrolledClipView(clip)
             lastDrag = point
-        } else if let named = namedCopy() {
+        } else if let file {
             lastDrag = nil
+            // The file under the document's name, for a drop in Finder: the one link per
+            // document that *Share…* hands over too, so a drag copies nothing and leaves
+            // nothing behind. The drop copies it, the session allowing nothing else.
+            let named = NamedOriginal.link(file, name: suggestedName ?? file.lastPathComponent)
             let item = NSDraggingItem(pasteboardWriter: named as NSURL)
             item.setDraggingFrame(bounds, contents: imageView.image)
             beginDraggingSession(with: [item], event: event, source: self)
@@ -231,20 +238,6 @@ final class ImageCanvas: NSView, NSDraggingSource {
 
     override func mouseUp(with event: NSEvent) {
         lastDrag = nil
-    }
-
-    /// The file under the document's name, in a folder of its own, for a drop in Finder.
-    private func namedCopy() -> URL? {
-        guard let file else { return nil }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "drag-\(UUID().uuidString)")
-        let named = folder.appending(path: suggestedName ?? file.lastPathComponent)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: file, to: named)
-            return named
-        } catch {
-            return nil
-        }
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {

@@ -30,6 +30,8 @@ struct OpenDocumentView: View {
     @State private var convertsAfterConsent = false
     /// The file Quick Look's panel shows.
     @State private var preview: URL?
+    /// The downloaded original under the document's name, for *Share…*.
+    @State private var namedFile: URL?
     @State private var exporting = false
     /// Export was chosen before the file had arrived: the exporter opens when it does.
     @State private var exportsWhenLoaded = false
@@ -134,7 +136,7 @@ struct OpenDocumentView: View {
                 isPresented: $exporting,
                 document: loader?.file.map { OriginalFileDocument(file: $0) },
                 contentType: loader?.contentType ?? .data,
-                defaultFilename: exportName
+                defaultFilename: NamedOriginal.exportName(model.document.name, contentType: loader?.contentType)
             ) { result in
                 if case .failure(let failure) = result, (failure as? CocoaError)?.code != .userCancelled {
                     model.error = failure.localizedDescription
@@ -154,6 +156,10 @@ struct OpenDocumentView: View {
             }
             .focusedSceneValue(\.documentCommands, commands)
             .task { await model.load(withText: false) }
+            // *Share…* hands over the file under the document's name, linked once it arrives.
+            .task(id: [loader?.file?.path, model.document.name]) {
+                namedFile = loader?.file.map { NamedOriginal.link($0, name: model.document.name) }
+            }
             // The row's state as the library's poll reads it: a parse that finishes opens.
             .onChange(of: row.status) {
                 Task {
@@ -520,9 +526,10 @@ struct OpenDocumentView: View {
         Button("originals.export") { export() }
             .disabled(loader?.isLoading == true || APIClient.downloadRoute(for: model.document) == nil)
         if let file = loader?.file {
-            ShareLink(item: file) { Text("originals.share") }
-            Button("action.quick_look") { preview = file }
-            Button("originals.open_default") { openURL(file) }
+            // Each under the document's name, not the cache's `<id>.<ext>`.
+            ShareLink(item: namedFile ?? file) { Text("originals.share") }
+            Button("action.quick_look") { preview = NamedOriginal.link(file, name: model.document.name) }
+            Button("originals.open_default") { openURL(NamedOriginal.link(file, name: model.document.name)) }
         } else if let source, let loader, !source.downloadsOnOpen {
             Button("originals.download") { Task { await loader.load() } }
                 .disabled(loader.isLoading)
@@ -581,20 +588,13 @@ struct OpenDocumentView: View {
     private func quickLook() {
         guard let loader else { return }
         if let file = loader.file {
-            preview = file
+            preview = NamedOriginal.link(file, name: model.document.name)
             return
         }
         Task {
             await loader.load()
-            preview = loader.file
+            preview = loader.file.map { NamedOriginal.link($0, name: model.document.name) }
         }
-    }
-
-    /// The exporter adds the extension of the type it is given; with none known, the name
-    /// keeps its own.
-    private var exportName: String {
-        let name = model.document.name
-        return loader?.contentType == nil ? name : (name as NSString).deletingPathExtension
     }
 
     private func finishExport() {
