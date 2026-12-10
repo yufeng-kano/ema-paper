@@ -43,6 +43,8 @@ struct SignInView: View {
                     }
                     .signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)
                     .frame(height: Self.buttonHeight)
+                    // The system button keeps the style it was made with: a theme change makes it anew.
+                    .id(colorScheme)
                 }
                 if model.google != nil {
                     Button(action: signInWithGoogle) { googleLabel }
@@ -86,7 +88,7 @@ struct SignInView: View {
                 .frame(width: 15, height: 15)
                 .accessibilityHidden(true)
             Text("signin.google")
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
         }
         .foregroundStyle(dark ? Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE3 / 255) : Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255))
         .frame(maxWidth: .infinity, minHeight: Self.buttonHeight)
@@ -98,7 +100,7 @@ struct SignInView: View {
         .contentShape(RoundedRectangle(cornerRadius: Self.buttonRadius))
     }
 
-    private static let buttonHeight: CGFloat = 36
+    private static let buttonHeight: CGFloat = 30
     private static let buttonRadius: CGFloat = 6
 
     private func signInWithGoogle() {

@@ -48,8 +48,9 @@ import Testing
                    {"id": 32, "kind": "document", "name": "舊的草稿.md", "path": "舊的草稿.md", "trashed_at": "2026-12-10T16:00:00Z"}]}
         """
 
-    @MainActor static func app() -> AppModel {
-        let (session, config) = StubURLProtocol.session { request, _ in
+    /// A signed-in account on the fixtures; `native` turns on Apple's and Google's sign-in.
+    @MainActor static func app(native: Bool = false) -> AppModel {
+        let (session, stub) = StubURLProtocol.session { request, _ in
             switch request.url!.path() {
             case "/api/me": return .json(me)
             case "/v1/library": return .json(library)
@@ -57,6 +58,10 @@ import Testing
             default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
             }
         }
+        let config = AppConfig(
+            apiURL: stub.apiURL, webURL: stub.webURL, redirectURI: stub.redirectURI,
+            signInWithApple: native, googleClientID: native ? "000-test.apps.googleusercontent.com" : nil
+        )
         return AppModel(
             config: config, session: session,
             secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
@@ -149,7 +154,7 @@ import Testing
     }
 
     @Test @MainActor func signIn() async throws {
-        let app = Self.app()
+        let app = Self.app(native: true)
         try await Self.show("sign-in", SignInView().frame(minWidth: 900, minHeight: 600), app: app, size: CGSize(width: 900, height: 600)) { true }
         try await Self.show("sign-in-dark", SignInView().frame(minWidth: 900, minHeight: 600), app: app, size: CGSize(width: 900, height: 600), dark: true) { true }
     }
