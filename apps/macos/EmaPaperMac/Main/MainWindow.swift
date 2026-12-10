@@ -43,10 +43,8 @@ struct MainWindow: View {
         .onDisappear { undoManager?.removeAllActions(withTarget: library) }
         // `files?folder=…` and `files?document=…` from outside the app.
         .onOpenURL { url in
-            switch FilesAddress(url) {
-            case .folder(let id): state.go(.folder(library.folder(id ?? -1) == nil ? nil : id))
-            case .document(let id): state.go(.document(id))
-            case nil: break
+            if let address = FilesAddress(url) {
+                state.open(address, in: library)
             }
         }
         // The account is read when the window comes to the front, and again until it answers.
@@ -54,15 +52,10 @@ struct MainWindow: View {
             guard activeState != .inactive else { return }
             await app.loadMeUntilAnswered()
         }
+        // Read when the window opens. The reads every 2 s while a parse is on its way are the
+        // app's (`AppModel.pollParses`): a document's own window may outlive this one.
+        .task { await library.load() }
         .task { await library.loadTrash() }
-        // The library is read again every 2 s while any parse or re-convert is on its way.
-        .task(id: library.isParsing) {
-            await library.load()
-            while library.isParsing, !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                await library.load()
-            }
-        }
     }
 
     @ViewBuilder

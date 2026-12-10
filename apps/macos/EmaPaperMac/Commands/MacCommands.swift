@@ -6,9 +6,13 @@ struct MacCommands: Commands {
     @FocusedValue(\.windowState) private var state
     @FocusedValue(\.filesCommands) private var files
     @FocusedValue(\.documentCommands) private var document
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
+            // The system's New Window, which replacing this group removes: the main window
+            // again, after it was closed beside a document's own window.
+            Button("menu.new_window") { openWindow(id: "main") }
             Button("files.new_document") { files?.newDocument() }
                 .keyboardShortcut("n")
                 .disabled(files == nil)
@@ -24,6 +28,8 @@ struct MacCommands: Commands {
             }
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(state == nil)
+            Button("menu.open_new_window") { files?.openInNewWindow?() }
+                .disabled(files?.openInNewWindow == nil)
         }
         CommandGroup(replacing: .importExport) {
             Button("menu.export_original") { document?.exportOriginal?() }
@@ -39,7 +45,7 @@ struct MacCommands: Commands {
                 .disabled(files?.duplicate == nil)
             Button("action.rename") { files?.rename?() }
                 .disabled(files?.rename == nil)
-            Button("action.trash") { files?.trash?() }
+            Button("action.trash") { if !textTakesKey() { files?.trash?() } }
                 .keyboardShortcut(.delete)
                 .disabled(files?.trash == nil)
         }
@@ -111,10 +117,10 @@ struct MacCommands: Commands {
             Button("menu.forward") { state?.forward() }
                 .keyboardShortcut("]")
                 .disabled(state?.canGoForward != true)
-            Button("menu.enclosing_folder") { state?.goUp() }
+            Button("menu.enclosing_folder") { if !textTakesKey() { state?.goUp() } }
                 .keyboardShortcut(.upArrow)
                 .disabled(state == nil)
-            Button("menu.open") { files?.open?() }
+            Button("menu.open") { if !textTakesKey() { files?.open?() } }
                 .keyboardShortcut(.downArrow)
                 .disabled(files?.open == nil)
             Divider()
@@ -123,6 +129,19 @@ struct MacCommands: Commands {
                 .disabled(state == nil)
         }
     }
+}
+
+/// Text keeps its keys (docs/ios.md § Keyboard and commands): a menu's key equivalent is
+/// matched before a text view's own keys, so ⌘⌫, ⌘↑ and ⌘↓ typed in a field, the Agent's
+/// composer or the document go back to that text view, which deletes to the line's start or
+/// moves to the text's start or end. True when the text took the key; an item picked from
+/// the menu is never taken.
+@MainActor
+private func textTakesKey() -> Bool {
+    guard let event = NSApp.currentEvent, event.type == .keyDown, event.modifierFlags.contains(.command),
+          let text = NSApp.keyWindow?.firstResponder as? NSTextView else { return false }
+    text.keyDown(with: event)
+    return true
 }
 
 /// What the menu bar's File, Edit and View items do while a document shows (docs/mac.md

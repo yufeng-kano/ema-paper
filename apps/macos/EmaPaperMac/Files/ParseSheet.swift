@@ -20,6 +20,10 @@ struct ParseSheetView: View {
     @Environment(\.dismiss) private var dismiss
     let sheet: ParseSheet
     let library: LibraryModel
+    /// From the Files list: a converted file, or a failed parse retried, opens by itself once
+    /// its parse is done, as a single upload does (web.md § Files — the library). A document
+    /// open already opens on its own.
+    var opensWhenDone = false
     @State private var sending = false
 
     private var document: Library.Document {
@@ -101,6 +105,14 @@ struct ParseSheetView: View {
             }
             sending = false
             if done {
+                if opensWhenDone {
+                    switch sheet {
+                    case .convert(let document): library.autoOpen = document.id
+                    // A failed re-convert's retry leaves its version open: nothing to wait for.
+                    case .retry(let document) where document.status == "failed": library.autoOpen = document.id
+                    case .retry, .reconvert: break
+                    }
+                }
                 dismiss()
             }
         }
