@@ -91,7 +91,7 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - Answers are drawn natively from the editor's markdown parser and SwiftMath: text, formulas, tables, code and quotes; a figure shows its caption. A library link moves the window, a web link opens the browser.
   - The composer is a text view of two to eight lines: Return and ⌘↩ send, ⇧↩ breaks the line, a Return that confirms an input method's composition is the input method's, ⌘. stops. Files attach by the picker, a paste or a drop on the column.
   - A send asks the AI notice first, as the Files list's convert does. Errors are a line above the composer.
-  - Not yet: the document's selection and a section's text sent with the question, and a section link scrolling the document.
+  - Beside a document, an asked section goes with its text, an answer's section link scrolls the document to it, and an edit by the agent reads the document again, as on iOS.
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
   - Each tab is a grouped form 680 pt wide. Usage, Account and the Agent's account row open their tab in an open window too; the tab open is not kept across launches.
   - *Language* opens System Settings › Language & Region, which sets a Mac app's language.

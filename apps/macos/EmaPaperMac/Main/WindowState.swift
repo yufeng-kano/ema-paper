@@ -20,6 +20,8 @@ final class WindowState {
     var pendingAsk: AgentAsk?
     /// Bumped by *New Chat* ⌥⌘N: the Agent column starts a new conversation each time.
     var newChatRequest = 0
+    /// What the document open in this window lends the Agent column; nil without one.
+    @ObservationIgnored var documentLink: DocumentLink?
     var search = ""
     /// A row the open folder selects once it shows: the folder just left, a revealed
     /// document, a row just made.
@@ -133,4 +135,15 @@ enum SidebarItem: Hashable {
 extension FocusedValues {
     /// The focused main window's state, for the menu bar.
     @Entry var windowState: WindowState?
+}
+
+/// What an open document lends the Agent column beside it (docs/ios-agent.md § Asked from
+/// the document): a section's text for an ask, the jump of an answer's section link, and the
+/// document read again after the agent edited it.
+@MainActor
+struct DocumentLink {
+    let documentID: Int
+    let sectionMarkdown: (AgentAsk.Section) -> String?
+    let showSection: (_ anchor: String) -> Void
+    let reload: () -> Void
 }

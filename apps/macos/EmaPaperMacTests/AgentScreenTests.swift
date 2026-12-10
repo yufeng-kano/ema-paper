@@ -282,6 +282,8 @@ import Testing
         await library.load()
         let state = WindowState()
         state.go(.document(21))
+        // The document beside lends the section's text.
+        state.documentLink = DocumentLink(documentID: 21, sectionMarkdown: { $0.id == "s2" ? "## 2. 服務模型\n\nIaaS、PaaS、SaaS。" : nil }, showSection: { _ in }, reload: {})
         state.pendingAsk = AgentAsk(selection: "雲端運算把運算、儲存與網路資源抽象成服務。", section: AgentAsk.Section(id: "s2", title: "2. 服務模型"), command: nil, send: false)
         let store = AgentStore.of(state)
         try await ScreenTests.show("agent-ask", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
@@ -290,6 +292,7 @@ import Testing
         let model = try #require(store.document)
         #expect(model.selection == "雲端運算把運算、儲存與網路資源抽象成服務。")
         #expect(model.sections.map(\.title) == ["2. 服務模型"])
+        #expect(model.sections.map(\.markdown) == ["## 2. 服務模型\n\nIaaS、PaaS、SaaS。"])
         #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
     }
 

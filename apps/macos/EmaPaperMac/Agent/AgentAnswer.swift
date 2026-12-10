@@ -12,7 +12,8 @@ import SwiftUI
 ///   `[name](/files?folder=…)` and `[name](/files?document=…)` move the window there,
 ///   through the panel's `openURL`.
 /// - A section or block link (`#anchor`, `doc.md#anchor`) is a chip in a document
-///   conversation and its plain text in a library one.
+///   conversation, which scrolls the document beside to it, and its plain text in a library
+///   one.
 /// - A figure or picture shows its caption: the column has no picture of it.
 struct AgentAnswerView: View {
     let markdown: String
@@ -153,6 +154,8 @@ private struct AgentDisplayMath: View {
 struct AgentInline {
     let library: Bool
     let dark: Bool
+    /// A section link's address, `ema-section:<anchor>`, which the column's `openURL` takes.
+    static let sectionScheme = "ema-section"
 
     /// A run of a line: its text, or a link with its label.
     enum Run: Equatable {
@@ -257,7 +260,7 @@ struct AgentInline {
                 return Text(run)
             }
             return Text(Image(nsImage: rendered.image)).baselineOffset(-rendered.baseline)
-        case .cite(let inner, _, _, _):
+        case .cite(let inner, _, let anchor, _):
             // A library conversation has no document to scroll: the label reads as its text.
             guard !library else {
                 return segments(inner, size: size, link: link)
@@ -265,6 +268,11 @@ struct AgentInline {
             var run = AttributedString(" " + Inline.plainText(inner) + " ")
             run.font = .system(size: size * 0.92)
             run.backgroundColor = Color.secondary.opacity(0.12)
+            // The column's `openURL` scrolls the document beside to the section.
+            var address = URLComponents()
+            address.scheme = Self.sectionScheme
+            address.path = anchor
+            run.link = address.url
             return Self.joined([Text(Image(systemName: "scope")).font(.system(size: size * 0.8)).foregroundStyle(.secondary), Text(run)])
         }
     }

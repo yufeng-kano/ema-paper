@@ -181,7 +181,35 @@ struct OpenDocumentView: View {
                 }
             }
             .onChange(of: controller.findFocusRequest) { findFocused = true }
-            .onDisappear { Task { await editor.leave() } }
+            .onAppear { state.documentLink = documentLink }
+            .onDisappear {
+                if state.documentLink?.documentID == model.documentID {
+                    state.documentLink = nil
+                }
+                Task { await editor.leave() }
+            }
+    }
+
+    /// What this document lends the Agent column (docs/ios-agent.md § Asked from the
+    /// document), as the iOS document hands its Agent view.
+    private var documentLink: DocumentLink {
+        DocumentLink(
+            documentID: model.documentID,
+            sectionMarkdown: { [editor] in editor.sectionMarkdown($0.id) },
+            showSection: { anchor in
+                // An answer's section link opens the text at that section.
+                if panes.contains(.document) {
+                    pane = .document
+                }
+                editor.locate(label: "", anchor: anchor, passage: nil)
+            },
+            reload: { [model, editor] in
+                Task {
+                    await model.load(withText: false)
+                    await editor.reload()
+                }
+            }
+        )
     }
 
     @ViewBuilder

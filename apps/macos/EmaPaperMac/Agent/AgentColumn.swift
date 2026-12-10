@@ -132,8 +132,12 @@ struct AgentColumn: View {
 
     private func make(_ scope: AgentScope) -> AgentModel {
         let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: { [weak app] in app?.library?.userID })
-        made.onChange = { [library] in
+        made.onChange = { [library, state] in
             Task { await library.load() }
+            // The document beside, read again when the agent edited it.
+            if case .document(let id) = scope, state.documentLink?.documentID == id {
+                state.documentLink?.reload()
+            }
         }
         made.onTurnEnd = { [weak app] in
             Task { await app?.loadMe() }
@@ -357,10 +361,10 @@ struct AgentPanel: View {
     }
 
     /// An ask from the document: into the composer, or sent at once by its rules
-    /// (docs/ios-agent.md § Asked from the document). The section goes without its text:
-    /// the column has no reading of the document, and the agent reads it there.
+    /// (docs/ios-agent.md § Asked from the document), a section with its text as the
+    /// document beside has it.
     private func handle(_ asked: AgentAsk) {
-        switch model.apply(asked, sectionMarkdown: { _ in nil }) {
+        switch model.apply(asked, sectionMarkdown: { [state] in state.documentLink?.sectionMarkdown($0) }) {
         case .send:
             // Before the reader agreed, the ask waits in the composer.
             guard app.hasAIConsent else {
@@ -381,6 +385,10 @@ struct AgentPanel: View {
     private func open(_ url: URL) -> OpenURLAction.Result {
         if url.scheme == "https" || url.scheme == "http" {
             return .systemAction
+        }
+        if url.scheme == AgentInline.sectionScheme {
+            state.documentLink?.showSection(url.path(percentEncoded: false))
+            return .handled
         }
         guard let place = Self.place(for: url, in: library) else { return .discarded }
         state.go(place)
