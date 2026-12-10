@@ -329,14 +329,15 @@ The app does what the web app does, except buying and the operator console. So e
 | `POST /api/billing/checkout`, `POST /api/billing/packs/checkout` | they start a purchase |
 | `POST /api/billing/portal` | Pay's customer portal manages and buys subscriptions |
 | `POST /api/billing/redeem` | a code that adds credits or plan days is an unlock outside the App Store's In-App Purchase (App Store Review Guideline 3.1.1) |
+| `POST /api/keys` | an access token lives about an hour and is revoked with its grant; an API key lives until it is revoked. A leaked app token must not mint a credential that outlives it, so only the signed-in web session creates a key |
 
 What the app's token opens, by section:
 
-- § Account: `GET /api/me`, `PUT /api/me/preferences`, `DELETE /api/account` (so an account can be deleted from inside the app, as the App Store requires of an app that signs accounts in), `GET/POST /api/keys` and `DELETE /api/keys/{id}`.
+- § Account: `GET /api/me`, `PUT /api/me/preferences`, `DELETE /api/account` (so an account can be deleted from inside the app, as the App Store requires of an app that signs accounts in), `GET /api/keys` and `DELETE /api/keys/{id}`: the app shows the keys and revokes one, and never creates one.
 - § Agents: every route, `PUT /api/agents/{agent}/settings` with every field it takes, and the context and the memory file.
 - § Skills and subagents, § Memories: every route.
 - § Chat: every route, the attachments, both conversation lists, and `/api/conversations/{id}…` with the edit, the versions, the rename and the delete.
-- § Sandbox and billing: `GET /api/sandbox`, `POST /api/sandbox/stop` and `/reset`, and `GET /api/billing`, the plan, the balance and the limits the app's Usage section shows as facts. `GET /api/billing/catalog` is public and `POST /api/billing/pay-webhook` signed, so neither reads a credential.
+- § Sandbox and billing: `GET /api/sandbox`, `POST /api/sandbox/stop` and `/reset`, and `GET /api/billing`, the plan, the balance and the limits the app's Usage section shows as facts. To the app's token it answers without `checkout_available`, `pack_checkout_available` and `pay_reachable`, the fields that only tell the web whether to offer a purchase (§ Sandbox and billing, *`GET /api/billing`*). `GET /api/billing/catalog` is public and `POST /api/billing/pay-webhook` signed, so neither reads a credential.
 - § The library: every route, the upload of any file, a new markdown document, the content and notes saves with `base_revision`, the revert, the inserted images, the Trash with *Empty Trash* and *Delete Immediately*, the retry, the re-convert and the convert.
 
 `GET /api/site` is public.
@@ -346,7 +347,7 @@ Rules:
 - A live session cookie answers first, as on every control-plane route. Without one, the `Authorization` header is read.
 - **401** `auth` for a token that is invalid, expired or revoked, for one whose grant lacks `chat` (a connector's), and for an API key or a ticket.
 - A mutation still needs the `X-Requested-With` header (**403** `auth` without), so the app sends it on every request.
-- The app can mint an API key with its token, as the reader can on the web: an API key is the account's own credential, and the reader holds the app's.
+- The app's token lists and revokes API keys but never creates one (the table above).
 - A control-plane route added later takes the app's token too, unless it belongs to one of the groups kept to the cookie above.
 - The data plane takes the same token (§ Data plane).
 
@@ -358,7 +359,7 @@ Rules:
 | `GET /api/me` | the current user, the plan and balance, the parse agent's switch, the default view, the console flag and the server's `limits` |
 | `PUT /api/me/preferences` | which view a converted PDF or image opens on the first time it is read |
 | `DELETE /api/account` | **delete the account** |
-| `GET/POST /api/keys`, `DELETE /api/keys/{id}` | API keys; `POST` returns the created key (with plaintext) exactly once, unwrapped; `GET` wraps as `{keys: []}` |
+| `GET/POST /api/keys`, `DELETE /api/keys/{id}` | API keys; `POST` returns the created key (with plaintext) exactly once, unwrapped, and takes the session cookie only (§ The app's bearer); `GET` wraps as `{keys: []}` |
 | `GET /api/site` (public) | `{support_email, operator_name, apple_sign_in}`: the deployment's support address, the operator's name, and whether Sign in with Apple is configured |
 | `GET /api/auth/apple/login`, `POST /api/auth/apple/callback`, `POST /api/auth/apple/finish` | Sign in with Apple ([auth.md](./auth.md) § Sign in with Apple) |
 
@@ -751,6 +752,7 @@ Refusals:
 - The top-up packs, bought or granted by a redeem code (`source`).
 - The bank of granted days (`plan_grant`).
 - The credit rates.
+- Whether a purchase can start (`checkout_available`, `pack_checkout_available`) and whether Pay answered (`pay_reachable`), for the web session only. The app's token gets the answer without these three fields: the app offers no purchase (App Store Review Guideline 3.1.1, § The app's bearer).
 
 **`POST /api/billing/redeem`**
 

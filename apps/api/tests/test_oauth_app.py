@@ -9,7 +9,7 @@ import pytest
 from fastapi.routing import APIRoute
 from httpx import AsyncClient
 
-from sightread.auth.deps import require_app_user
+from sightread.auth.deps import require_app_caller
 from sightread.main import create_app
 from tests.conftest import CSRF_HEADERS, base_settings
 from tests.connector_helpers import (
@@ -89,6 +89,9 @@ async def test_the_app_consent_page_names_the_agent(make_client) -> None:
     assert "delete your account" in pages[APP_REDIRECT_URI]
     assert "delete your account" not in pages["https://claude.ai/api/mcp/auth_callback"]
     assert "except buying" in pages[APP_REDIRECT_URI]
+    # It sees and revokes the keys, and says it cannot create one (docs/auth.md § 4).
+    assert "see and revoke your API keys" in pages[APP_REDIRECT_URI]
+    assert "cannot create an API key" in pages[APP_REDIRECT_URI]
 
 
 async def signed_in_app(make_client, **settings) -> tuple[AsyncClient, dict]:
@@ -102,8 +105,10 @@ async def signed_in_app(make_client, **settings) -> tuple[AsyncClient, dict]:
 
 
 # The control-plane routes the app's token never opens (docs/api.md § The app's bearer):
-# buying and redeeming. The console and `/api/auth/*` are refused by prefix.
+# buying, redeeming and creating an API key, which would outlive a leaked token. The console
+# and `/api/auth/*` are refused by prefix.
 SESSION_ONLY = {
+    ("POST", "/api/keys"),
     ("POST", "/api/billing/checkout"),
     ("POST", "/api/billing/packs/checkout"),
     ("POST", "/api/billing/portal"),
@@ -141,8 +146,8 @@ def _calls(dependant) -> set:
 def test_every_control_plane_route_but_buying_the_console_and_sign_in_takes_the_app_token(
     tmp_path,
 ) -> None:
-    """A route added later is held to the rule too: it takes `AppUser` unless it is one the
-    doc keeps to the cookie."""
+    """A route added later is held to the rule too: it takes the app's caller (`AppUser` or
+    `AppCaller`) unless it is one the doc keeps to the cookie."""
     app = create_app(
         base_settings(
             owner_emails="dev@localhost",
@@ -161,7 +166,7 @@ def test_every_control_plane_route_but_buying_the_console_and_sign_in_takes_the_
             if key in PUBLIC:
                 continue
             calls = _calls(route.dependant)
-            if require_app_user in calls:
+            if require_app_caller in calls:
                 opened.add(key)
             else:
                 closed.add(key)
@@ -174,12 +179,12 @@ def test_every_control_plane_route_but_buying_the_console_and_sign_in_takes_the_
         )
     assert not {key for key in opened if key in SESSION_ONLY}
     assert not {path for _, path in opened if path.startswith(("/api/admin", "/api/auth/"))}
-    # What the app's sections need, opened (docs/mac.md § Parts).
+    # What the app's sections need, opened (docs/api.md § The app's bearer).
     for key in (
         ("GET", "/api/billing"),
         ("GET", "/api/sandbox"),
         ("GET", "/api/keys"),
-        ("POST", "/api/keys"),
+        ("DELETE", "/api/keys/{key_id}"),
         ("PUT", "/api/me/preferences"),
         ("GET", "/api/skills"),
         ("POST", "/api/subagents"),
@@ -215,11 +220,19 @@ async def test_the_app_token_opens_the_control_plane_but_buying_and_the_console(
 
     for path in ("/api/billing", "/api/sandbox", "/api/library", "/api/skills", "/api/memories"):
         assert (await client.get(path, headers=headers)).status_code == 200, path
-    key = await client.post("/api/keys", headers=headers, json={"name": "from the app"})
-    assert key.status_code == 201
-    assert [
-        row["name"] for row in (await client.get("/api/keys", headers=headers)).json()["keys"]
-    ] == ["from the app"]
+    # The app lists the keys and revokes one, but never creates one: a leaked token would
+    # otherwise mint a credential that outlives it.
+    refused = await client.post("/api/keys", headers=headers, json={"name": "from the app"})
+    assert refused.status_code == 401
+    assert (await client.post("/api/auth/dev-login", headers=CSRF_HEADERS)).status_code == 200
+    made = await client.post("/api/keys", headers=CSRF_HEADERS, json={"name": "from the web"})
+    assert made.status_code == 201
+    client.cookies.clear()
+    keys = (await client.get("/api/keys", headers=headers)).json()["keys"]
+    assert [row["name"] for row in keys] == ["from the web"]
+    assert (await client.delete(f"/api/keys/{keys[0]['id']}", headers=headers)).status_code == 204
+    assert (await client.get("/api/keys", headers=headers)).json()["keys"] == []
+    assert (await client.get("/v1/library", headers=bearer(made.json()["key"]))).status_code == 401
     view = await client.put(
         "/api/me/preferences", headers=headers, json={"default_view": "markdown"}
     )
@@ -244,6 +257,27 @@ async def test_the_app_token_opens_the_control_plane_but_buying_and_the_console(
     # /oauth/revoke.
     assert (await client.post("/api/auth/logout", headers=headers)).status_code == 204
     assert (await client.get("/api/me", headers=headers)).status_code == 200
+
+
+PURCHASE_FLAGS = {"checkout_available", "pack_checkout_available", "pay_reachable"}
+
+
+async def test_the_app_token_reads_billing_without_the_purchase_flags(make_client) -> None:
+    """The app offers no purchase (App Store Review Guideline 3.1.1): its token reads the
+    plan and the balance, never whether a purchase could start; the web session still does
+    (docs/api.md § The app's bearer)."""
+    client, headers = await signed_in_app(make_client)
+
+    by_app = await client.get("/api/billing", headers=headers)
+    assert by_app.status_code == 200
+    assert not PURCHASE_FLAGS & by_app.json().keys()
+    assert {"plan", "period", "packs", "credits_available", "rates"} <= by_app.json().keys()
+
+    assert (await client.post("/api/auth/dev-login", headers=CSRF_HEADERS)).status_code == 200
+    by_web = await client.get("/api/billing")
+    assert by_web.status_code == 200
+    assert by_web.json().keys() >= PURCHASE_FLAGS
+    assert by_web.json().keys() - PURCHASE_FLAGS == by_app.json().keys()
 
 
 async def test_the_app_token_sets_every_agent_setting(make_client) -> None:
@@ -288,7 +322,7 @@ async def test_a_mutation_without_the_header_is_refused_for_the_app_token(make_c
     token_only = {"Authorization": headers["Authorization"]}
 
     for method, path, body in (
-        ("POST", "/api/keys", {"name": "k"}),
+        ("DELETE", "/api/keys/1", None),
         ("PUT", "/api/agents/chat/settings", {"effort": "high"}),
         ("POST", "/api/skills", {"name": "mine", "description": "d", "body": "b"}),
         ("DELETE", "/api/library/trash", None),

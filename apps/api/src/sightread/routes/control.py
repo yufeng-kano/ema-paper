@@ -35,7 +35,7 @@ from ..auth.api_keys import create_api_key
 from ..auth.apple import APPLE_NONCE_KEY, claims_bool, upsert_apple_user
 from ..auth.apple import client_secret as apple_client_secret
 from ..auth.apple import revoke as revoke_apple
-from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession
+from ..auth.deps import AppSettings, AppUser, CsrfGuard, DbSession, SessionUser
 from ..auth.oidc import (
     DEV_LOGIN_FORM_KEY,
     DEV_USER_EMAIL,
@@ -579,7 +579,9 @@ async def list_keys(user: AppUser, db: DbSession):
 
 
 @router.post("/keys", dependencies=[CsrfGuard], status_code=status.HTTP_201_CREATED)
-async def create_key(body: ApiKeyCreate, user: AppUser, db: DbSession):
+async def create_key(body: ApiKeyCreate, user: SessionUser, db: DbSession):
+    # The session cookie only: a leaked app token, which lives about an hour, must not mint
+    # a key that lives until revoked (docs/api.md § The app's bearer).
     row, plaintext = await create_api_key(db, user, body.name)
     await db.commit()
     # `key` is returned exactly once and never stored in plaintext (docs/auth.md).

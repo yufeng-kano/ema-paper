@@ -163,7 +163,7 @@
 - Source-file deletion at terminal state.
 - Sweeper.
 - OAuth AS happy path (DCR → PKCE → token → `/mcp` auth).
-- The iOS app's grant: its redirect URI accepted only as configured, `chat` granted by that URI and kept through a refresh, and its token opening the control plane, every agent setting and the library's deletes included, but never `/api/admin`, `/api/auth/*` or the purchase and redeem routes, while a connector's token and an API key open none of it and a mutation without `X-Requested-With` is refused; the setting refused at start when it is an `https` URL; the app turned off when the setting is emptied; `POST /oauth/revoke` ending the client's tokens for that user and nobody else's.
+- The iOS app's grant: its redirect URI accepted only as configured, `chat` granted by that URI and kept through a refresh, and its token opening the control plane, every agent setting and the library's deletes included, but never `/api/admin`, `/api/auth/*`, the purchase and redeem routes or the creation of an API key, and `GET /api/billing` without its purchase flags, while a connector's token and an API key open none of it and a mutation without `X-Requested-With` is refused; the setting refused at start when it is an `https` URL; the app turned off when the setting is emptied; `POST /oauth/revoke` ending the client's tokens for that user and nobody else's.
 - 402/429 upstream handling.
 - The connector's parity with a Files upload:
   - a `/v1/parse` checked when the switch is on, and `markdown`/`result.md` the reading copy;

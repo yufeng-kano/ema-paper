@@ -23,8 +23,10 @@ import pytest_asyncio
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from sightread.auth.crypto import hash_token
+from sightread.auth.oauth_as import resolve_chat_token
 from sightread.db.models import Base
 from tests.conftest import TEST_DATABASE_URL
 
@@ -752,6 +754,77 @@ async def test_the_upgrade_revokes_every_grant_that_cannot_organize(scratch_url)
             ("refresh", "organize parse library", True, False),
             ("code", "parse library organizer", False, False),
         }
+    finally:
+        await engine.dispose()
+
+
+async def test_the_upgrade_revokes_every_app_grant_approved_under_the_old_page(
+    scratch_url,
+) -> None:
+    """15972dc19c83: a live grant holding `chat` — approved when the app's consent page
+    promised less — is revoked, so the app's token is refused on the control plane and the
+    app signs in again; a connector's grant, and a grant already revoked, are left as they
+    were (docs/auth.md § 4, The iOS app)."""
+    _alembic(scratch_url, "upgrade", "7afb4d714975")
+    engine = create_async_engine(scratch_url)
+    revoked_before = datetime(2026, 11, 2, tzinfo=UTC)
+    redirect_uri = "emapaper://oauth/callback"
+    grant = (
+        "INSERT INTO oauth_grants (client_id, user_id, kind, token_hash, scope, expires_at, "
+        "revoked_at, created_at) VALUES ('c', :user, :kind, :hash, :scope, "
+        "now() + interval '1 day', :revoked, now())"
+    )
+    app_token = "app-access-token"
+    try:
+        async with engine.begin() as db:
+            user = await _user(db, 1)
+            await db.execute(
+                text(
+                    "INSERT INTO oauth_clients (client_id, client_name, redirect_uris, "
+                    "created_at) VALUES ('c', 'Ema Paper', '[]'::jsonb, now())"
+                )
+            )
+            for kind, token, scope, revoked in (
+                ("access", app_token, "parse library organize chat", None),
+                ("refresh", "app-refresh", "parse library organize chat", None),
+                ("code", "app-code", "chat parse library organize", None),
+                ("refresh", "app-old", "parse library organize chat", revoked_before),
+                ("access", "connector-access", "parse library organize", None),
+                ("refresh", "connector-refresh", "organize parse library", None),
+                ("code", "connector-code", "parse library organize chatty", None),
+            ):
+                await db.execute(
+                    text(grant),
+                    {
+                        "user": user,
+                        "kind": kind,
+                        "hash": hash_token(token),
+                        "scope": scope,
+                        "revoked": revoked,
+                    },
+                )
+        async with AsyncSession(engine) as db:
+            assert await resolve_chat_token(db, app_token, redirect_uri) is not None
+
+        _alembic(scratch_url, "upgrade", "15972dc19c83")
+        async with engine.connect() as db:
+            grants = {
+                (kind, scope, revoked_at is None, revoked_at == revoked_before)
+                for kind, scope, revoked_at in await db.execute(
+                    text("SELECT kind, scope, revoked_at FROM oauth_grants")
+                )
+            }
+        assert grants == {
+            ("access", "parse library organize chat", False, False),
+            ("refresh", "parse library organize chat", False, False),
+            ("code", "chat parse library organize", False, False),
+            ("refresh", "parse library organize chat", False, True),
+            ("access", "parse library organize", True, False),
+            ("refresh", "organize parse library", True, False),
+            ("code", "parse library organize chatty", True, False),
+        }
+        async with AsyncSession(engine) as db:
+            assert await resolve_chat_token(db, app_token, redirect_uri) is None
     finally:
         await engine.dispose()
 
