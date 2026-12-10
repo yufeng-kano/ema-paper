@@ -36,6 +36,16 @@ struct EditorScreen: View {
         }
         .overlay(alignment: .bottom) { bottomNotes }
         .toolbar { toolbar }
+        .commandTarget(file == .document ? [.find, .showOutline] : [], isEnabled: { command in
+            command == .find || model.outline.count >= 2
+        }, perform: { command in
+            if command == .find {
+                finds = true
+                findFocused = true
+            } else {
+                showsOutline = true
+            }
+        })
         .sheet(item: Binding(get: { model.notes.conflict }, set: { model.notes.conflict = $0 })) { conflict in
             NotesConflictSheet(conflict: conflict, model: model)
         }
@@ -49,8 +59,8 @@ struct EditorScreen: View {
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .secondaryAction) {
             if file == .document, model.outline.count >= 2 {
+                // ⌃⌘O is the View menu's, which this screen claims below.
                 Button("editor.outline", systemImage: "list.bullet.indent") { showsOutline = true }
-                    .keyboardShortcut("o", modifiers: [.command, .control])
                     .popover(isPresented: $showsOutline) {
                         OutlineList(model: model, hooks: hooks) { showsOutline = false }
                             .frame(minWidth: 300, minHeight: 360)
@@ -58,17 +68,16 @@ struct EditorScreen: View {
                     }
             }
             if file == .document {
+                // ⌘F is the Edit menu's, which this screen claims below.
                 Button("editor.find", systemImage: "magnifyingglass") {
                     finds = true
                     findFocused = true
                 }
-                .keyboardShortcut("f", modifiers: .command)
             }
             if canBeside {
                 Toggle(isOn: $notesBeside) {
                     Label("editor.notes.beside", systemImage: "sidebar.right")
                 }
-                .keyboardShortcut("n", modifiers: [.command, .option])
             }
             Button("editor.undo", systemImage: "arrow.uturn.backward") { Task { await model.undo() } }
                 .keyboardShortcut("z", modifiers: .command)

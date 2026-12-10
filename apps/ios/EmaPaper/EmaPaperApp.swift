@@ -59,6 +59,8 @@ struct RootView: View {
         }
         .environment(router)
         .focusedSceneValue(\.commandRouter, router)
+        // The reader's theme (docs/ios-settings.md § General).
+        .settingsAppearance()
         .macWindow()
     }
 }

@@ -67,6 +67,8 @@ private struct OpenDocumentView: View {
     @State private var pane: DocumentPane?
     @State private var showsAgent = false
     @State private var link: LinkTarget?
+    /// What the editor asked the agent for, until the agent's view takes it.
+    @State private var pendingAsk: AgentAsk?
 
     struct LinkTarget: Identifiable {
         let url: URL
@@ -103,9 +105,9 @@ private struct OpenDocumentView: View {
     private var hooks: EditorHooks {
         var hooks = EditorHooks(imageMaxBytes: app.me?.limits.imageMaxBytes)
         hooks.onAsk = { ask in
-            // The agent's view takes a passage: a section goes as its markdown. The command
-            // and sending at once are the Agent part's to take from `AgentAsk`.
-            model.selection = ask.selection ?? ask.section.flatMap { editor.sectionMarkdown($0.id) }
+            // The agent's view puts it in the composer or sends it (docs/ios-agent.md § Asked
+            // from the document).
+            pendingAsk = ask
             showsAgent = true
         }
         // *Show in original* is absent on a markdown document.
@@ -114,7 +116,13 @@ private struct OpenDocumentView: View {
                 if let onReveal {
                     onReveal(page, box)
                 } else if panes.contains(.original) {
+                    // The jump lands in the Original view, with the way back to the text
+                    // (docs/ios-originals.md § The jump).
+                    let from = current ?? .document
                     pane = .original
+                    OriginalController.of(model).reveal(page: page, box: box, back: OriginalController.Back(label: String(localized: "editor.back")) {
+                        pane = from
+                    })
                 }
             }
         }
@@ -178,6 +186,26 @@ private struct OpenDocumentView: View {
                 }
             }
         }
+        // The View menu's panes and the Agent, and Find in the Original view (docs/mac.md
+        // § The Mac shell).
+        .commandTarget(current == .original ? [.showDocument, .showNotes, .showOriginal, .showAgent, .find] : [.showDocument, .showNotes, .showOriginal, .showAgent], isEnabled: { command in
+            switch command {
+            case .showDocument: panes.contains(.document)
+            case .showNotes: panes.contains(.notes)
+            case .showOriginal: panes.contains(.original)
+            case .showAgent: model.document.hasText
+            default: true
+            }
+        }, perform: { command in
+            switch command {
+            case .showDocument: pane = .document; lastPane = DocumentPane.document.rawValue
+            case .showNotes: pane = .notes; lastPane = DocumentPane.notes.rawValue
+            case .showOriginal: pane = .original; lastPane = DocumentPane.original.rawValue
+            case .showAgent: showsAgent.toggle()
+            case .find: OriginalController.of(model).showFind()
+            default: break
+            }
+        })
         .modifier(AgentPresentation(isPresented: $showsAgent) { isSheet in
             AgentView(
                 scope: .document(id: model.documentID),
@@ -196,7 +224,16 @@ private struct OpenDocumentView: View {
                     }
                 },
                 onClose: { showsAgent = false },
-                isSheet: isSheet
+                isSheet: isSheet,
+                ask: $pendingAsk,
+                sectionMarkdown: { editor.sectionMarkdown($0.id) },
+                onSection: { anchor in
+                    // An answer's section link opens the text at that section.
+                    if panes.contains(.document) {
+                        pane = .document
+                    }
+                    editor.locate(label: "", anchor: anchor, passage: nil)
+                }
             )
         })
         // The passage kept under the sheet goes when the sheet does. Beside the column the

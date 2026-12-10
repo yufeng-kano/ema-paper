@@ -67,7 +67,7 @@ Each part is written in parallel by its own worker, on its own branch, and merge
 - Third-party code: only SwiftMath (MIT, Swift Package Manager, pinned), for the editor's math (§ Parts, *Reader and editor*). KaTeX stays for the agent's answers until the editor's renderer replaces it.
 - New files only under the folders the part owns. A change to a shared file (`API/Models.swift`, `API/APIClient.swift`, `AppModel.swift`, `Files/FilesView.swift`) is the smallest that works and is listed in the part's report.
 - Routes go through `APIClient`; a part's routes and payloads sit in `API/<Part>API.swift`.
-- New strings go to `apps/ios/l10n/<part>.json` as `{"key": {"en": "…", "zh-TW": "…"}}`, and are merged into `Localizable.xcstrings` when the parts are joined. zh-TW uses Taiwan's words.
+- New strings go to `Localizable.xcstrings`, in `en` and `zh-TW`; zh-TW uses Taiwan's words.
 - `EmaPaper.xcodeproj` is never edited by hand: `xcodegen generate` makes it when the parts are joined.
 - Tests are Swift Testing on stub `URLProtocol`s (ios.md § Tests). No test reaches a network or a paid model.
 - Real data only: every figure, model and setting shown is the API's.

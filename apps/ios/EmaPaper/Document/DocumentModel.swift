@@ -25,12 +25,6 @@ final class DocumentModel {
     private(set) var document: Library.Document
     /// `doc.md`, already pointing its pictures at the app's scheme; nil until read.
     private(set) var markdown: String?
-    private(set) var originalFile: URL?
-    /// The download of the original, while it runs.
-    private var originalTask: Task<Void, Never>?
-    var isLoadingOriginal: Bool { originalTask != nil }
-    /// The part of the original downloaded so far; nil while its length is not known.
-    private(set) var originalProgress: Double?
     var notes = ""
     /// The notes as last read or saved, and the ETag they came with.
     private(set) var savedNotes = ""
@@ -175,39 +169,5 @@ final class DocumentModel {
             api: api, path: "\(base)/file",
             fileExtension: type?.preferredFilenameExtension ?? (document.name as NSString).pathExtension
         )
-    }
-
-    /// Downloads the original to a file: `…/original` for a parse, `…/file` for a kept file.
-    func loadOriginal() async {
-        guard originalFile == nil, originalTask == nil else {
-            return
-        }
-        originalProgress = nil
-        let task = Task {
-            do {
-                let (file, response) = try await api.download(document.kind == "file" ? "\(base)/file" : "\(base)/original") { fraction in
-                    Task { @MainActor [weak self] in self?.originalProgress = fraction }
-                }
-                // The viewer picks by the extension, which the server's media type names.
-                let mediaType = response.value(forHTTPHeaderField: "Content-Type")?.split(separator: ";").first.map(String.init) ?? ""
-                let fileExtension = UTType(mimeType: mediaType)?.preferredFilenameExtension ?? (document.name as NSString).pathExtension
-                let kept = caches.originalFile(documentID: documentID, fileExtension: fileExtension)
-                try? FileManager.default.removeItem(at: kept)
-                try FileManager.default.moveItem(at: file, to: kept)
-                originalFile = kept
-            } catch {
-                // A download the reader stopped is not a failure to report.
-                if !Task.isCancelled {
-                    self.error = error.localizedDescription
-                }
-            }
-        }
-        originalTask = task
-        await task.value
-        originalTask = nil
-    }
-
-    func cancelOriginal() {
-        originalTask?.cancel()
     }
 }
