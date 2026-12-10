@@ -242,7 +242,7 @@ enum ProseRenderer {
         return lines
     }
 
-    private static func citeAnchor(_ source: String) -> String {
+    nonisolated private static func citeAnchor(_ source: String) -> String {
         for segment in Inline.parseInline(source, InlineOptions(cites: true)) {
             if case .cite(_, _, let anchor, _) = segment { return anchor }
         }

@@ -27,9 +27,9 @@ final class AgentSettingsModel {
     var contextError: String?
 
     /// The effort levels `PUT …/settings` takes, in the order the pickers list them.
-    static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
+    nonisolated static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
     /// The languages the web offers for answers and translations (`agents.languages.*`).
-    static let languages = ["zh-TW", "zh-CN", "en", "ja", "ko", "fr", "de", "es"]
+    nonisolated static let languages = ["zh-TW", "zh-CN", "en", "ja", "ko", "fr", "de", "es"]
 
     init(api: SettingsAPI, cache: SettingsCache) {
         self.api = api

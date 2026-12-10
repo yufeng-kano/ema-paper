@@ -92,8 +92,8 @@ final class OriginalLoader {
         let task = Task { [api, caches, documentID, name, source] in
             do {
                 let (file, response) = try await api.download(source.path) { fraction in
-                    Task { @MainActor [weak self] in
-                        if case .loading = self?.state { self?.state = .loading(fraction) }
+                    Task { @MainActor in
+                        if case .loading = self.state { self.state = .loading(fraction) }
                     }
                 }
                 // Each view and Quick Look reads the type from the extension, which the

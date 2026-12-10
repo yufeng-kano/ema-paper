@@ -13,7 +13,7 @@ final class ExtensionsModel {
     var error: String?
 
     /// A skill's name: what `POST /api/skills` accepts (docs/api.md § Skills and subagents).
-    static func isValidName(_ name: String) -> Bool {
+    nonisolated static func isValidName(_ name: String) -> Bool {
         name.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,63}/) != nil
     }
 
@@ -126,7 +126,7 @@ final class ExtensionsModel {
     }
 
     /// The tools in the API's order, `bash` only with `writes` (docs/api.md).
-    static func canonicalTools(_ tools: [String], writes: Bool) -> [String] {
+    nonisolated static func canonicalTools(_ tools: [String], writes: Bool) -> [String] {
         Subagent.toolNames.filter { tools.contains($0) && (writes || $0 != "bash") }
     }
 }

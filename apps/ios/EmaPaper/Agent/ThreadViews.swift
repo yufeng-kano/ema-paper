@@ -2,6 +2,7 @@ import SwiftUI
 
 /// What every row of the thread needs besides its item: the model, the scope and the
 /// view's own callbacks (docs/ios-agent.md § The thread).
+@MainActor
 struct ThreadContext {
     let model: AgentModel
     let scope: AgentScope

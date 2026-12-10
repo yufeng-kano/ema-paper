@@ -59,6 +59,7 @@ struct AgentView: View {
                 await model.load()
                 return
             }
+            let app = app
             let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: { [weak app] in app?.library?.userID })
             made.onChange = onChange
             made.onTurnEnd = { [weak app] in

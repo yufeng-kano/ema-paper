@@ -243,7 +243,7 @@ struct FolderView: View {
         }
         // Files from Finder or another app upload into the open folder; rows move here.
         .dropDestination(for: LibraryDrop.self) { drops, _ in
-            drop(drops, into: folderID)
+            return drop(drops, into: folderID)
         }
         .onKeyPress(.return) {
             guard state.renaming == nil, state.selection.selected.count == 1, let item = state.selection.selected.first else { return .ignored }

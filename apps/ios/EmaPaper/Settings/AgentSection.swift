@@ -28,7 +28,7 @@ struct AgentSection: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 } footer: {
-                    if let agent = selected.flatMap { model.agent($0) } {
+                    if let agent = selected.flatMap({ model.agent($0) }) {
                         Text(verbatim: "\(agent.input) → \(agent.output)")
                             .font(.caption.monospaced())
                     }

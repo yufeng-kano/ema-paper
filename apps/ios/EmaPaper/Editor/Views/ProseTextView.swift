@@ -103,11 +103,11 @@ struct ProseTextView: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: EditorTextView, context: Context) -> CGSize? {
         if let width = proposal.width, width.isFinite, width > 0 {
-            let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+            let size = uiView.sizeThatFits(CGSize(width: width, height: CGFloat.greatestFiniteMagnitude))
             return CGSize(width: width, height: ceil(size.height))
         }
         // A table's cell: its natural width, at most a column's.
-        let natural = uiView.sizeThatFits(CGSize(width: 360, height: .greatestFiniteMagnitude))
+        let natural = uiView.sizeThatFits(CGSize(width: 360, height: CGFloat.greatestFiniteMagnitude))
         return CGSize(width: min(360, ceil(natural.width)), height: ceil(natural.height))
     }
 

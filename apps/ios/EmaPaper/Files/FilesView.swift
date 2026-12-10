@@ -186,11 +186,11 @@ private struct Sidebar: View {
         List(selection: $navigation.sidebar) {
             Label("files.title", systemImage: "tray.full")
                 .tag(FilesNavigation.SidebarItem.folder(nil))
-                .dropDestination(for: LibraryDrop.self) { drops, _ in move(drops, to: nil) }
+                .dropDestination(for: LibraryDrop.self) { drops, _ in return move(drops, to: nil) }
             OutlineGroup(FolderNode.tree(library.library?.folders ?? [], parent: nil), children: \.children) { node in
                 Label(node.folder.name, systemImage: "folder")
                     .tag(FilesNavigation.SidebarItem.folder(node.folder.id))
-                    .dropDestination(for: LibraryDrop.self) { drops, _ in move(drops, to: node.folder.id) }
+                    .dropDestination(for: LibraryDrop.self) { drops, _ in return move(drops, to: node.folder.id) }
             }
             Section {
                 Label("agent.title", systemImage: "sparkles").tag(FilesNavigation.SidebarItem.agent)

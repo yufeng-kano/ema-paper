@@ -403,12 +403,16 @@ struct OriginalPane: View {
     }
 
     private func commands(_ source: OriginalSource) -> OriginalCommands {
-        OriginalCommands(
+        var find: (@MainActor () -> Void)?
+        if source.viewer == .pdf {
+            find = { controller.showFind() }
+        }
+        return OriginalCommands(
             zoomIn: { controller.zoomIn() },
             zoomOut: { controller.zoomOut() },
             actualSize: { controller.zoomToActualSize() },
             fit: { controller.zoomToFit() },
-            find: source.viewer == .pdf ? { controller.showFind() } : nil
+            find: find
         )
     }
 

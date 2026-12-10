@@ -237,7 +237,7 @@ struct EditorPane: View {
     private func selectionActions(_ ref: BlockRef) -> SelectionActions {
         let onAsk = hooks.onAsk
         let showNotes = hooks.showNotes
-        var quote: ((String) -> Void)?
+        var quote: (@MainActor (String) -> Void)?
         if file == .document {
             quote = { markdown in
                 Task {
