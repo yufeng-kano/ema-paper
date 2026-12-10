@@ -286,6 +286,7 @@ extension EditorController {
             case .table: template = "|  |  |\n| --- | --- |\n|  |  |"
             default:
                 // An image: the panel, the line written where this block was.
+                dropSlashLine()
                 model.liveEdit("")
                 let at = editing.ref.at
                 Task {
@@ -296,7 +297,7 @@ extension EditorController {
                 }
                 return
             }
-            editor.pending?.cancel()
+            dropSlashLine()
             model.liveEdit(template)
             let ref = editing.ref
             Task {
@@ -306,7 +307,7 @@ extension EditorController {
                 showBoxEditor()
             }
         case .skill(let name):
-            editor.pending?.cancel()
+            dropSlashLine()
             model.liveEdit("")
             Task {
                 await model.close()
@@ -314,5 +315,13 @@ extension EditorController {
             }
             hooks.onAsk(AgentAsk(selection: nil, section: nil, command: name, send: true))
         }
+    }
+
+    /// The `/…` line a choice replaces is never handed on: neither its pause nor the close
+    /// writes it back over what the choice wrote.
+    private func dropSlashLine() {
+        editor.pending?.cancel()
+        editor.pending = nil
+        model.editorFlush = nil
     }
 }

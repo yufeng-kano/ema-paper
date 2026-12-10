@@ -81,9 +81,10 @@ final class EditorGutter {
                     }
                 }
                 if marked {
-                    _ = button("quote.bubble", String(localized: "editor.menu.see_excerpt"), at: CGPoint(x: left + controller.columnWidth + 4, y: y), tint: true) { _ in
+                    // The controller holds the button: never the other way round.
+                    _ = button("quote.bubble", String(localized: "editor.menu.see_excerpt"), at: CGPoint(x: left + controller.columnWidth + 4, y: y), tint: true) { [weak controller] _ in
                         model.showExcerpt(for: at)
-                        controller.hooks.showNotes()
+                        controller?.hooks.showNotes()
                     }
                 }
             }

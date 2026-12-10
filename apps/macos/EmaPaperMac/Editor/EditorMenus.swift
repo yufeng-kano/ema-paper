@@ -274,8 +274,12 @@ extension EditorController {
     /// The open editor of a block that is not prose, in a popover over the block, which is
     /// drawn live under it as its markdown is handed on.
     func showBoxEditor() {
-        guard let editing, !isProse(editing.original), editor.popover == nil else { return }
+        guard let editing, !isProse(editing.original) else { return }
         guard let index = drawnIndex(for: editing.ref.at), let frame = blockFrame(index) else { return }
+        // A popover still going, as a click on another box closes it, goes now: its block is
+        // closed already, and its close must not close the block opening now.
+        editor.popoverCloser?.onClose = {}
+        editor.popover?.close()
         let popover = NSPopover()
         popover.behavior = .transient
         let model = self.model

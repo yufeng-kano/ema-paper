@@ -109,7 +109,14 @@ struct EditorView: View {
                 HStack(spacing: 12) {
                     Text(verbatim: note.text)
                     if note.offersUndo, model.canUndo {
-                        Button("editor.status.undo") { Task { await model.undo() } }
+                        Button("editor.status.undo") {
+                            Task {
+                                // An open editor writes back over the file as it opened:
+                                // written back and closed before the undo, never after.
+                                await model.close()
+                                await model.undo()
+                            }
+                        }
                             .buttonStyle(.link)
                             .fontWeight(.semibold)
                     }
@@ -180,6 +187,18 @@ private struct EditorTextHost: NSViewRepresentable {
 
     func updateNSView(_ view: NSScrollView, context: Context) {
         context.coordinator.update(model: model, hooks: hooks, inputs: inputs)
+    }
+
+    /// An editor never outlives the text that holds what was typed in it: what its pause
+    /// still holds is handed on and it closes, its popover with it, so a later view of the
+    /// file draws the edit.
+    static func dismantleNSView(_ view: NSScrollView, coordinator: EditorController) {
+        coordinator.flushEditor()
+        coordinator.editor.popover?.close()
+        if coordinator.editing != nil {
+            let model = coordinator.model
+            Task { await model.close() }
+        }
     }
 
     /// Fills what it is offered. Left to AppKit, its ideal size would be the text view's frame

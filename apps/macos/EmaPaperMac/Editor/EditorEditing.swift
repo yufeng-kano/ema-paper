@@ -159,9 +159,13 @@ extension EditorController {
     }
 
     func restyleEditor() {
-        guard !textView.hasMarkedText(), let range = editorRange, let storage = textView.textStorage else { return }
+        guard !textView.hasMarkedText(), let index = editorIndex, let storage = textView.textStorage else { return }
+        let range = range(ofSegment: index)
         let selected = textView.selectedRanges
         ProseRenderer.restyle(storage, type: type, dark: textView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, range: range)
+        if segments[index].isFirst {
+            EditorSegments.dropSectionRule(storage, at: range.location)
+        }
         quietly { textView.selectedRanges = selected }
     }
 
@@ -169,7 +173,8 @@ extension EditorController {
     /// editor's start it is the editor's first line's, never the block's before.
     func cleanTypingAttributes() {
         var typing = textView.typingAttributes
-        if let range = editorRange, textView.selectedRange().location == range.location, let storage = textView.textStorage {
+        // While the controller writes the text, the segments' ranges are the old text's.
+        if !applying, let range = editorRange, textView.selectedRange().location == range.location, let storage = textView.textStorage {
             if range.length > 0 {
                 typing = storage.attributes(at: range.location, effectiveRange: nil)
             } else {
@@ -220,8 +225,10 @@ extension EditorController {
         let string = storage.string as NSString
         let at = min(max(location, editor.location), NSMaxRange(editor))
         var lineRange = string.paragraphRange(for: NSRange(location: min(at, string.length), length: 0))
-        // The editor's last line ends at the segment's `\n`, which is not its own.
-        lineRange = NSIntersectionRange(lineRange, NSRange(location: editor.location, length: editor.length + 1))
+        // The editor's last line ends at the segment's `\n`, which is not its own and cannot be
+        // replaced; an empty last line is the editor's end.
+        let own = NSIntersectionRange(lineRange, editor)
+        lineRange = own.length > 0 ? own : NSRange(location: at, length: 0)
         let style = ProseRenderer.lineStyle(storage, at: min(lineRange.location, max(0, storage.length - 1)))
         var marker = NSRange()
         var markerLength = 0
@@ -234,7 +241,12 @@ extension EditorController {
     /// Return: a heading starts a paragraph, an item the next item, an empty item ends the
     /// list (docs/ios-editor.md § Editing, *The editor*).
     private func newLine() -> Bool {
-        let caret = textView.selectedRange()
+        var caret = textView.selectedRange()
+        if caret.length > 0 {
+            // Over a selection in the editor, Return takes its place, as typing does.
+            replaceInEditor(caret, with: NSAttributedString(), caret: caret.location)
+            caret = textView.selectedRange()
+        }
         guard caret.length == 0, let line = line(at: caret.location), let storage = textView.textStorage else { return true }
         let text = (storage.string as NSString).substring(with: line.range).trimmingCharacters(in: .newlines)
         let body = (text as NSString).length > line.marker ? (text as NSString).substring(from: line.marker) : ""
@@ -297,6 +309,14 @@ extension EditorController {
             content.addAttribute(.emaLine, value: style.encoded, range: NSRange(location: 0, length: content.length))
         }
         replaceInEditor(lineRange, with: content, caret: lineRange.location + max(0, caret))
+        if content.length == 0 { typeEmptyLine(style) }
+    }
+
+    /// The editor's last line left empty has no character of its own to hold its style: the
+    /// typing holds it, and the editor's empty style when nothing else is left.
+    private func typeEmptyLine(_ style: LineStyle) {
+        if editorRange?.length == 0 { editor.emptyStyle = style }
+        textView.typingAttributes[.emaLine] = style.encoded
     }
 
     /// Return: a new line of `style` at the caret, the rest of the line moving with it.
@@ -357,6 +377,7 @@ extension EditorController {
                     content.addAttribute(.emaLine, value: next.encoded, range: NSRange(location: 0, length: content.length))
                 }
                 replaceInEditor(line.range, with: content, caret: line.range.location + (next.marker as NSString).length)
+                if content.length == 0 { typeEmptyLine(next) }
                 return
             }
         }
@@ -495,9 +516,12 @@ extension EditorController {
     // MARK: Undo of block actions
 
     /// Runs a block action and, when it changed a file, puts its undo on the window's undo
-    /// manager (docs/ios-editor.md § Editing, *Undo*).
+    /// manager (docs/ios-editor.md § Editing, *Undo*). An open editor is written back and
+    /// closed first: it writes into the file as it was when it opened, which would put back
+    /// what the action changed.
     func act(_ action: @escaping @MainActor () async -> Void) {
         Task {
+            await closeEditor()
             let before = (model.text(.document), model.text(.notes))
             await action()
             if (model.text(.document), model.text(.notes)) != before, model.canUndo {
@@ -506,11 +530,21 @@ extension EditorController {
         }
     }
 
+    /// Writes the open editor back and closes it, in either file.
+    func closeEditor() async {
+        guard model.editing != nil else { return }
+        await model.close()
+        applyPlan()
+    }
+
     private func registerUndo() {
         guard let manager = textView.window?.undoManager else { return }
         manager.registerUndo(withTarget: self) { controller in
             controller.registerRedo()
-            Task { await controller.model.undo() }
+            Task {
+                await controller.closeEditor()
+                await controller.model.undo()
+            }
         }
     }
 
@@ -518,7 +552,10 @@ extension EditorController {
         guard let manager = textView.window?.undoManager else { return }
         manager.registerUndo(withTarget: self) { controller in
             controller.registerUndo()
-            Task { await controller.model.redo() }
+            Task {
+                await controller.closeEditor()
+                await controller.model.redo()
+            }
         }
     }
 

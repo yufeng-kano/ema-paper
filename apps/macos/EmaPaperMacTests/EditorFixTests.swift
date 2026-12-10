@@ -1,0 +1,415 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import EmaPaper
+
+/// The Mac editor's text and its editing in place where they went wrong once: what is typed
+/// survives a redraw, a pane that goes and the actions taken around it; the editor's own
+/// keys on its last line; pictures asked for again; the place kept; the boxes, bars and
+/// markers drawn beside the text (docs/ios-editor.md § Editing; docs/mac.md § Screens).
+@Suite(.serialized) struct EditorFixTests {
+    /// Waits up to two seconds for `done`.
+    @MainActor static func wait(_ done: () -> Bool) async throws {
+        for _ in 0..<80 where !done() {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
+    /// Opens the block holding `text` in place, as a caret settling there does, `offset`
+    /// characters into it.
+    @MainActor static func open(_ controller: EditorController, _ model: EditorModel, at text: String, offset: Int = 0) async throws -> NSRange {
+        let at = try #require(model.placed(controller.file).first { $0.block.src.hasPrefix(text) }).at
+        let range = try #require(controller.range(of: at))
+        controller.textView.setSelectedRange(NSRange(location: range.location + offset, length: 0))
+        try await wait { model.editing?.ref.at == at }
+        EditorScreenTests.update(controller, model)
+        try #require(model.editing?.ref.at == at)
+        return range
+    }
+
+    /// The app on stub answers for document 77, whose picture paths no other test asks for:
+    /// its text and its figure answer with a 500 while `down` holds. `caches` may hold the
+    /// copy read before.
+    @MainActor static func app(document: String, notes: String = EditorScreenTests.notes, down: Locked<Bool> = Locked(false), caches: AccountCaches? = nil) -> AppModel {
+        let figure = EditorScreenTests.figurePNG
+        let (session, config) = StubURLProtocol.session { request, _ in
+            let path = request.url!.path()
+            let isDown = down.withLock { $0 }
+            if request.httpMethod == "PUT" {
+                return .json(#"{"revision": "d2"}"#)
+            }
+            switch path {
+            case "/api/me": return .json(ScreenTests.me)
+            case "/api/skills": return .json(#"{"skills": []}"#)
+            case "/v1/library/documents/77/doc.md" where !isDown:
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(document.utf8))
+            case "/v1/library/documents/77/notes.md" where !isDown:
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data(notes.utf8))
+            case "/v1/library/documents/77/figures/1/40,60,480,940" where !isDown:
+                return StubURLProtocol.Answer(headers: ["Content-Type": "image/png"], body: figure)
+            default:
+                return .json(#"{"error": {"type": "internal", "message": "Not now"}}"#, status: isDown ? 500 : 404)
+            }
+        }
+        return AppModel(
+            config: config, session: session,
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            caches: caches ?? AccountCaches(
+                cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString),
+                originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString)
+            )
+        )
+    }
+
+    /// Document 77's text laid out in a window, its model loaded or not.
+    @MainActor static func laidOut(_ app: AppModel, _ file: UndoFile, size: CGSize = CGSize(width: 1180, height: 760)) async -> (EditorModel, EditorController, NSWindow) {
+        let model = EditorModel(documentID: 77, api: app.api, caches: app.caches, userID: 7, defaults: UserDefaults(suiteName: UUID().uuidString)!, saveDelay: .milliseconds(50))
+        await model.load()
+        let controller = EditorController(model: model, file: file, hooks: EditorHooks())
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = controller.scrollView
+        EditorScreenTests.update(controller, model)
+        controller.didResize()
+        return (model, controller, window)
+    }
+
+    // MARK: What is typed
+
+    /// A redraw while a block is open (light to dark here; the notes crossing their column's
+    /// width the same) draws the text typed in it, not the block as it opened: the caret
+    /// stays, and the next write-back hands on the edit.
+    @Test @MainActor func typedTextSurvivesARedraw() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        let before = try await Self.open(controller, model, at: "Masked image modeling needs", offset: 7)
+        controller.textView.insertText("very ", replacementRange: NSRange(location: before.location + 7, length: 0))
+        window.appearance = NSAppearance(named: .darkAqua)
+        controller.appearanceChanged()
+        #expect(controller.textView.string.contains("Masked very image modeling needs"))
+        #expect(controller.editorRange?.length == before.length + 5)
+        #expect(controller.textView.selectedRange() == NSRange(location: before.location + 12, length: 0))
+        controller.flushEditor()
+        #expect(model.text(.document).contains("Masked very image modeling needs"))
+    }
+
+    /// A click below the end while the last block is open starts an empty paragraph, which
+    /// writes back nothing of the block before it.
+    @Test @MainActor func newParagraphAfterAnOpenBlockStartsEmpty() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.notes, size: CGSize(width: 340, height: 900))
+        defer { window.close() }
+        _ = try await Self.open(controller, model, at: "[Results]", offset: 2)
+        let last = try #require(controller.segments.indices.last)
+        let frame = try #require(controller.blockFrame(last))
+        let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        #expect(controller.mouseDown(event, at: CGPoint(x: frame.midX, y: frame.maxY + 60)))
+        try await Self.wait { model.editing?.isNew == true && controller.editorRange?.length == 0 }
+        #expect(model.editing?.isNew == true)
+        #expect(controller.editorRange?.length == 0)
+        controller.textView.insertText("Next", replacementRange: controller.textView.selectedRange())
+        controller.flushEditor()
+        #expect(model.text(.notes).hasSuffix("[Results](#results)\n\nNext"))
+        #expect(model.text(.notes).components(separatedBy: "[Results](#results)").count == 2)
+    }
+
+    /// A pane that goes hands on what its editor's pause still held and closes the editor, so
+    /// the file drawn again shows the edit.
+    @Test @MainActor func leavingThePaneClosesTheEditor() async throws {
+        let saved = Locked<[String]>([])
+        let app = EditorScreenTests.app(saved: saved)
+        let model = EditorScreenTests.model(app)
+        let host = NSHostingView(rootView: AnyView(EditorView(model: model, file: .document).environment(app)))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.close() }
+        func textView(_ view: NSView) -> EditorTextView? {
+            view as? EditorTextView ?? view.subviews.lazy.compactMap(textView).first
+        }
+        try await Self.wait { model.isLoaded && textView(host)?.controller?.segments.isEmpty == false }
+        let controller = try #require(textView(host)?.controller)
+        let before = try await Self.open(controller, model, at: "Masked image modeling needs", offset: 7)
+        controller.textView.insertText("very ", replacementRange: NSRange(location: before.location + 7, length: 0))
+        host.rootView = AnyView(Text(verbatim: "Another pane"))
+        host.layoutSubtreeIfNeeded()
+        try await Self.wait { model.editing == nil && saved.withLock { $0.last?.contains("Masked very image") == true } }
+        #expect(model.editing == nil)
+        #expect(model.text(.document).contains("Masked very image modeling needs"))
+        #expect(saved.withLock { $0.last?.contains("Masked very image modeling needs") } == true)
+    }
+
+    /// A block action while a block is open writes the editor back first: the editor's
+    /// next write-back does not put back what the action changed.
+    @Test @MainActor func blockActionClosesTheEditor() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        _ = try await Self.open(controller, model, at: "Masked image modeling needs", offset: 7)
+        let quote = try #require(model.placed.first { $0.block.src.hasPrefix("> A tokenizer") }).at
+        controller.act { await model.delete(.document, first: quote, last: quote) }
+        try await Self.wait { !model.text(.document).contains("> A tokenizer") }
+        #expect(model.editing == nil)
+        EditorScreenTests.update(controller, model)
+        controller.flushEditor()
+        await model.close()
+        #expect(!model.text(.document).contains("> A tokenizer"))
+    }
+
+    /// The slash menu's formula and skills write what they chose, never the `/…` typed.
+    @Test @MainActor func slashChoicesDropTheTypedLine() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.notes, size: CGSize(width: 340, height: 900))
+        // On screen: the formula's editor is a popover.
+        window.orderFrontRegardless()
+        defer {
+            controller.editor.popover?.close()
+            window.close()
+        }
+        await model.openNew(.notes)
+        controller.startEditing()
+        controller.textView.insertText("/summ", replacementRange: controller.textView.selectedRange())
+        controller.applySlash(.skill("summarize"))
+        try await Self.wait { model.editing == nil }
+        EditorScreenTests.update(controller, model)
+        #expect(!model.text(.notes).contains("/summ"))
+        #expect(model.text(.notes).hasSuffix("[Results](#results)"))
+
+        await model.openNew(.notes)
+        controller.startEditing()
+        controller.textView.insertText("/form", replacementRange: controller.textView.selectedRange())
+        #expect(controller.editor.slash == "form")
+        controller.applySlash(.convert(.formula))
+        try await Self.wait {
+            if case .math = model.editing?.original.kind { true } else { false }
+        }
+        #expect(model.text(.notes).hasSuffix("[Results](#results)\n\n$$\n\n$$"))
+        #expect(!model.text(.notes).contains("/form"))
+        if case .math = model.editing?.original.kind {} else {
+            Issue.record("the formula is not open in its own editor")
+        }
+    }
+
+    // MARK: The editor's keys
+
+    /// The markdown typed at the start of the editor's last line turns it into its kind, as
+    /// on any other line.
+    @Test @MainActor func shortcutsOnTheLastLine() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.notes, size: CGSize(width: 340, height: 900))
+        defer { window.close() }
+        await model.openNew(.notes)
+        controller.startEditing()
+        controller.textView.insertText("## ", replacementRange: controller.textView.selectedRange())
+        #expect(controller.editorRange?.length == 0)
+        controller.textView.insertText("Plan", replacementRange: controller.textView.selectedRange())
+        controller.flushEditor()
+        #expect(model.text(.notes).hasSuffix("[Results](#results)\n\n## Plan"))
+        await model.close()
+        EditorScreenTests.update(controller, model)
+
+        // Backspace at a one-line heading's start makes it a paragraph, which `- ` makes an
+        // item.
+        let range = try await Self.open(controller, model, at: "## Plan")
+        #expect(controller.textView(controller.textView, doCommandBy: #selector(NSResponder.deleteBackward(_:))))
+        controller.flushEditor()
+        #expect(model.text(.notes).hasSuffix("[Results](#results)\n\nPlan"))
+        controller.textView.insertText("- ", replacementRange: NSRange(location: range.location, length: 0))
+        controller.flushEditor()
+        #expect(model.text(.notes).hasSuffix("[Results](#results)\n\n- Plan"))
+    }
+
+    /// Return on the last item, left empty, ends the list.
+    @Test @MainActor func returnOnAnEmptyLastItemEndsTheList() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        let list = try #require(model.placed.first { $0.block.src.hasPrefix("1. Pre-train") }).at
+        let range = try #require(controller.range(of: list))
+        let end = NSMaxRange((controller.textView.string as NSString).range(of: "layer-wise decay.", range: range))
+        controller.textView.setSelectedRange(NSRange(location: end, length: 0))
+        try await Self.wait { model.editing != nil }
+        EditorScreenTests.update(controller, model)
+        #expect(controller.textView(controller.textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(controller.textView(controller.textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        controller.textView.insertText("After the list.", replacementRange: controller.textView.selectedRange())
+        controller.flushEditor()
+        #expect(model.text(.document).contains("2. Fine-tune with layer-wise decay.\n\nAfter the list."))
+    }
+
+    /// Return over a selection in the editor takes its place and breaks the line there.
+    @Test @MainActor func returnReplacesTheSelection() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        let range = try await Self.open(controller, model, at: "Hyper-parameters follow DINO")
+        let word = (controller.textView.string as NSString).range(of: "DINO ", range: range)
+        controller.textView.setSelectedRange(word)
+        #expect(controller.textView(controller.textView, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        controller.flushEditor()
+        #expect(!model.text(.document).contains("DINO unless"))
+        #expect(model.text(.document).contains("\n\nunless stated otherwise."))
+    }
+
+    /// The notes' first `##` keeps no hairline and no room over it while it is typed in.
+    @Test @MainActor func firstNotesHeadingStaysPlainWhileTyped() async throws {
+        let app = Self.app(document: EditorScreenTests.markdown, notes: "## Excerpts\n\n> Linear probing improves by 1.3 points.")
+        let (model, controller, window) = await Self.laidOut(app, .notes, size: CGSize(width: 340, height: 700))
+        defer { window.close() }
+        let storage = try #require(controller.textView.textStorage)
+        let range = try await Self.open(controller, model, at: "## Excerpts", offset: 3)
+        #expect(storage.attribute(.emaSectionRule, at: range.location, effectiveRange: nil) == nil)
+        controller.textView.insertText("x", replacementRange: NSRange(location: range.location + 3, length: 0))
+        #expect(storage.attribute(.emaSectionRule, at: range.location, effectiveRange: nil) == nil)
+        let style = try #require(storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)
+        #expect(style.paragraphSpacingBefore == 0)
+    }
+
+    // MARK: Pictures and the place
+
+    /// A figure that could not be fetched is asked for again once the copy is read again:
+    /// opened offline from the cached copy, then read when the network is back.
+    @Test @MainActor func failedPictureAskedForAgain() async throws {
+        let document = "# Offline\n\n![fig1](sightread://p1/40,60,480,940)\nFigure 1: Asked for again."
+        let caches = AccountCaches(
+            cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString),
+            originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString)
+        )
+        caches.write(Data(document.utf8), "doc-77.md", userID: 7)
+        let down = Locked(true)
+        let app = Self.app(document: document, down: down, caches: caches)
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        #expect(model.loadFailure != nil)
+        func figureKey() -> String? {
+            controller.segments.first { if case .figure = $0.block?.kind { true } else { false } }?.key
+        }
+        try await Self.wait { controller.picturesSettled && figureKey()?.contains("|x|") == true }
+        #expect(figureKey()?.contains("|x|") == true)
+
+        down.withLock { $0 = false }
+        await model.reload()
+        #expect(model.loadFailure == nil)
+        EditorScreenTests.update(controller, model)
+        try await Self.wait { controller.picturesSettled && figureKey()?.contains("|ok|") == true }
+        #expect(figureKey()?.contains("|ok|") == true)
+    }
+
+    /// A redraw in the other colours keeps the block at the pane's top where it was.
+    @Test @MainActor func placeKeptAcrossARedraw() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        try await Self.wait { controller.picturesSettled }
+        let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: false)
+        EditorScreenTests.update(controller, model)
+        try await Task.sleep(for: .milliseconds(200))
+        controller.readerMoved()
+        #expect(controller.topBlock() == target)
+        let clip = controller.scrollView.contentView
+        func offset() throws -> CGFloat {
+            let range = try #require(controller.range(of: target))
+            let frame = try #require(controller.fragmentFrames(NSRange(location: range.location, length: 1)).first)
+            return clip.bounds.minY - frame.minY
+        }
+        let before = try offset()
+        window.appearance = NSAppearance(named: .darkAqua)
+        controller.appearanceChanged()
+        #expect(controller.segments.allSatisfy { $0.key.hasPrefix("dD|") })
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(controller.topBlock() == target)
+        #expect(abs(try offset() - before) < 1)
+    }
+
+    // MARK: Beside the text
+
+    /// Two quotes one after the other each draw a bar of their own, with the gap between them
+    /// left clear.
+    @Test @MainActor func adjacentQuotesDrawTwoBars() async throws {
+        let app = Self.app(document: "# Quotes\n\n> The first quote, on a line of its own.\n\n> The second quote, after a gap.")
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let quotes = model.placed.filter { $0.block.src.hasPrefix("> ") }.map(\.at)
+        try #require(quotes.count == 2)
+        let first = try #require(controller.drawnIndex(for: quotes[0]))
+        let second = try #require(controller.drawnIndex(for: quotes[1]))
+        let top = try #require(controller.blockFrame(first))
+        let bottom = try #require(controller.blockFrame(second))
+        let textView = controller.textView
+        let x = textView.textContainerOrigin.x + 1
+        let rect = CGRect(x: x - 8, y: top.midY, width: 16, height: bottom.midY - top.midY)
+        let bitmap = try #require(textView.bitmapImageRepForCachingDisplay(in: rect))
+        textView.cacheDisplay(in: rect, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / rect.width
+        func brightness(atY y: CGFloat) -> CGFloat {
+            let color = bitmap.colorAt(x: Int((x - rect.minX) * scale), y: Int((y - rect.minY) * scale))
+            return color?.usingColorSpace(.deviceRGB)?.brightnessComponent ?? 0
+        }
+        // The first quote's own bar, beside its text.
+        #expect(brightness(atY: top.midY + 2) < 0.97)
+        // Nothing in the gap.
+        #expect(brightness(atY: (top.maxY + bottom.minY) / 2) > 0.97)
+    }
+
+    /// A box wider than the column hands a click on its sideways scroller to the scroller,
+    /// and keeps every other click.
+    @Test @MainActor func wideBoxScrollerTakesItsClicks() throws {
+        let box = BlockBox.code(text: String(repeating: "wide_identifier_", count: 40), type: .document())
+        let container = NSView(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
+        let view = BlockBoxView(box: box)
+        container.addSubview(view)
+        view.frame = CGRect(x: 20, y: 20, width: 300, height: BlockBoxView.height(box, width: 300) + 20)
+        view.layout()
+        let scroll = try #require(view.subviews.lazy.compactMap { $0 as? NSScrollView }.first)
+        // A scroller that shows: an overlay one takes clicks once the pointer brought it up,
+        // a legacy one always.
+        scroll.scrollerStyle = .legacy
+        scroll.tile()
+        let bar = try #require(scroll.horizontalScroller)
+        let onBar = container.convert(CGPoint(x: bar.frame.midX, y: bar.frame.midY), from: scroll)
+        #expect(view.hitTest(onBar) is NSScroller)
+        let inside = container.convert(CGPoint(x: view.bounds.midX, y: 2), from: view)
+        #expect(view.hitTest(inside) === view)
+    }
+
+    /// The backlink marker's press holds its controller weakly: a closed document's text
+    /// goes with it.
+    @Test @MainActor func backlinkMarkerKeepsNoController() async throws {
+        weak var gone: EditorController?
+        do {
+            let (model, controller, window) = try await EditorScreenTests.laidOut(.document, size: CGSize(width: 1440, height: 900))
+            try await Self.wait { controller.picturesSettled }
+            let target = try #require(model.markers.keys.first)
+            controller.scroll(to: target, wash: false)
+            try await Task.sleep(for: .milliseconds(200))
+            controller.gutter.refresh()
+            #expect(controller.textView.subviews.contains { ($0 as? GutterButton)?.toolTip == String(localized: "editor.menu.see_excerpt") && !$0.isHidden })
+            gone = controller
+            window.contentView = nil
+            window.close()
+        }
+        try await Self.wait { gone == nil }
+        #expect(gone == nil)
+    }
+
+    /// A click on another box while one box's editor is open shows the new one's editor, and
+    /// the first one's going leaves the new block open.
+    @Test @MainActor func secondBoxShowsItsEditor() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        window.orderFrontRegardless()
+        defer {
+            controller.editor.popover?.close()
+            window.close()
+        }
+        let formula = try #require(model.placed.first { $0.block.src.hasPrefix("$$") }).at
+        let table = try #require(model.placed.first { $0.block.src.hasPrefix("| Method") }).at
+        await model.open(BlockRef(file: .document, at: formula))
+        controller.showBoxEditor()
+        let first = try #require(controller.editor.popover)
+        await model.close()
+        controller.applyPlan()
+        await model.open(BlockRef(file: .document, at: table))
+        controller.showBoxEditor()
+        #expect(controller.editor.popover != nil)
+        #expect(controller.editor.popover !== first)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(model.editing?.ref.at == table)
+    }
+}

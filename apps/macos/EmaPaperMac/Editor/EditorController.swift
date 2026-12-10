@@ -13,12 +13,15 @@ struct EditorInputs: Equatable {
     var scrollRequest: EditorModel.ScrollRequest?
     var selection: [BlockAt] = []
     var margins = ReaderMargins.standard
+    /// The revision of the copy drawn, which a read or a save of the file renews.
+    var revision: String?
 
     /// What `file` draws of `model` now; reading it in a view's body has the view follow
     /// each of these.
     @MainActor
     init(model: EditorModel, file: UndoFile, margins: ReaderMargins) {
         pages = model.pages(file)
+        revision = model.saver(file).revision
         folds = file == .document ? model.folds : BlockRules.Folds()
         editing = model.editing?.ref.file == file ? model.editing : nil
         isEditable = model.isEditable
@@ -61,14 +64,18 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     private var column: CGFloat = 0
     /// True while the controller writes the text itself, so the edit is not taken as typing.
     private(set) var applying = false
+    /// The open editor the text holds the typed text of, which only it may draw again.
+    private var drawnEditing: EditorModel.Editing?
     private var failedPictures: Set<String> = []
     private var loadingPictures: Set<String> = []
+    private var loadedPictures: Set<String> = []
     /// The block washed after a jump, until the wash fades.
     private(set) var washed: BlockAt?
     private var washTask: Task<Void, Never>?
     /// A jump's block, landed on again while TextKit 2 settles its estimated height (which can
-    /// clamp the scroll back), until the reader moves or the time runs out.
-    var landing: (at: BlockAt, hit: NSRange?, until: Date)?
+    /// clamp the scroll back), until the reader moves or the time runs out. With `offset`,
+    /// the pane's top stays that far below the block's top (a redraw keeping the place).
+    var landing: (at: BlockAt, hit: NSRange?, offset: CGFloat?, until: Date)?
     private var relandScheduled = false
     private var handledRequest: UUID?
     let gutter = EditorGutter()
@@ -146,6 +153,14 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let before = self.inputs
         self.inputs = inputs
         textView.isEditable = inputs.isEditable
+        if before.revision != inputs.revision, inputs.editing == nil {
+            // A copy read or saved again: the pictures that failed are asked for once more
+            // (docs/web.md § Figures, *A crop that 404s*), and the cache, which a changed text
+            // empties, is looked up again. Not on the saves an open editor makes at each pause
+            // in the typing.
+            failedPictures = []
+            loadedPictures = []
+        }
         if before.margins != inputs.margins {
             didResize()
         }
@@ -199,6 +214,15 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         var builder = EditorSegments(type: type, dark: dark, column: column)
         let failed = failedPictures
         builder.failed = { failed.contains($0) }
+        // Whether a picture came. One not asked for yet is looked up in the cache once and
+        // remembered: the plans that follow, one per update, read no disk.
+        builder.loaded = { [weak self] path in
+            guard let self else { return false }
+            if loadedPictures.contains(path) { return true }
+            guard !failedPictures.contains(path), !loadingPictures.contains(path), Pictures.cached(path, caches: model.caches, userID: model.userID) != nil else { return false }
+            loadedPictures.insert(path)
+            return true
+        }
         let model = self.model
         builder.picturePath = { model.picturePath($0) }
         builder.isEditable = inputs.isEditable
@@ -207,20 +231,32 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
 
     /// Plans the segments and replaces the run that changed, in one edit. The open editor's
     /// text is never replaced under the caret: its segment keeps the key of the block it
-    /// opened on.
+    /// opened on, and once open it is drawn again only from what was typed in it.
     func applyPlan(redraw: Bool = false) {
         // Only prose is edited in the text; a block in its own editor is drawn live from the file.
         let editing = model.editing.flatMap { $0.ref.file == file && isProse($0.original) ? $0 : nil }
-        let currentEditor = segments.first { if case .editor = $0.role { true } else { false } }
+        let currentEditor = editorIndex
+        // The editor drawn holds the text typed in it, which the model has only as far as it
+        // was handed on: that editor keeps it, a redraw included. Another editor, even one
+        // opened since without a plan between, is not it.
+        var typed: NSAttributedString?
+        var caret: NSRange?
+        if let editing, let currentEditor, let drawnEditing, drawnEditing.ref == editing.ref, drawnEditing.base == editing.base, let storage = textView.textStorage {
+            let own = range(ofSegment: currentEditor)
+            typed = storage.attributedSubstring(from: own)
+            let selected = textView.selectedRange()
+            if selected.location >= own.location, NSMaxRange(selected) <= NSMaxRange(own) {
+                caret = NSRange(location: selected.location - own.location, length: selected.length)
+            }
+        }
         let builder = self.builder
         var plan = builder.plan(
             placed: model.placed(file), folds: file == .document ? model.folds : BlockRules.Folds(),
-            editing: editing, editorLength: currentEditor?.length ?? 0
+            editing: editing, editorLength: currentEditor.map { segments[$0].length } ?? 0
         )
         let old = redraw ? [] : segments
         func same(_ a: EditorSegment, _ b: EditorSegment) -> Bool {
-            if case .editor = a.role, case .editor = b.role { return true }
-            if case .editor = a.role { return false }
+            if case .editor = a.role { return typed != nil && a.role == b.role }
             return a.key == b.key
         }
         var prefix = 0
@@ -234,9 +270,16 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             suffix += 1
         }
         let replacement = NSMutableAttributedString()
+        var editorDrawn: Int?
         if prefix < plan.count - suffix {
             for index in prefix..<(plan.count - suffix) {
-                let text = builder.render(plan[index])
+                let text: NSAttributedString
+                if case .editor = plan[index].role {
+                    text = builder.render(plan[index], typed: typed)
+                    editorDrawn = index
+                } else {
+                    text = builder.render(plan[index])
+                }
                 plan[index].length = text.length
                 replacement.append(text)
                 requestPictures(plan[index])
@@ -246,12 +289,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let start = redraw ? 0 : (prefix < starts.count ? starts[prefix] : storage.length)
         let end = redraw ? storage.length : (old.count - suffix < starts.count ? starts[old.count - suffix] : storage.length)
         // The block at the pane's top stays where it is when text above it is drawn anew (a
-        // picture that came, a block edited elsewhere).
+        // picture that came, a block edited elsewhere, a redraw in other type or colours).
         let clip = scrollView.contentView
-        var anchor: (key: String, index: Int, offset: CGFloat)?
-        if !redraw, replacement.length > 0 || end > start, clip.bounds.minY > 0, let at = topBlock(), let index = indexOfBlock[at], start < starts[index],
+        var anchor: (key: String, at: BlockAt, index: Int, offset: CGFloat)?
+        if replacement.length > 0 || end > start, clip.bounds.minY > 0, let at = topBlock(), let index = indexOfBlock[at], redraw || start < starts[index],
            let frame = fragmentFrames(NSRange(location: starts[index], length: 1)).first {
-            anchor = (segments[index].key, index, clip.bounds.minY - frame.minY)
+            anchor = (segments[index].key, at, index, clip.bounds.minY - frame.minY)
         }
         if replacement.length > 0 || end > start {
             applying = true
@@ -277,9 +320,23 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             default: break
             }
         }
+        drawnEditing = editorIndex == nil ? nil : editing
+        // The caret of an editor drawn anew where it was in its text.
+        if let editorDrawn, let caret {
+            let own = range(ofSegment: editorDrawn)
+            quietly { textView.setSelectedRange(NSRange(location: own.location + min(caret.location, own.length), length: min(caret.length, max(0, own.length - caret.location)))) }
+        }
         // Found again by its key, the same block nearest where it was, as blocks above may
-        // have come or gone.
-        if let anchor, let index = plan.indices.filter({ plan[$0].key == anchor.key }).min(by: { abs($0 - anchor.index) < abs($1 - anchor.index) }), let frame = reach(index) {
+        // have come or gone; after a redraw, where every key is new, at its own place.
+        let found = anchor.flatMap { anchor in
+            redraw ? indexOfBlock[anchor.at] : plan.indices.filter { plan[$0].key == anchor.key }.min { abs($0 - anchor.index) < abs($1 - anchor.index) }
+        }
+        if let anchor, let found, redraw {
+            // Every height past the laid-out text is an estimate again, which can clamp the
+            // scroll back: the place is held as a jump's is, until the layout settled.
+            landing = (anchor.at, nil, anchor.offset, Date().addingTimeInterval(1.5))
+            land(found, hit: nil, offset: anchor.offset, again: true)
+        } else if let anchor, let found, let frame = reach(found) {
             clip.scroll(to: CGPoint(x: 0, y: max(0, min(frame.minY + anchor.offset, textView.frame.height - clip.bounds.height))))
             scrollView.reflectScrolledClipView(clip)
         }
@@ -293,14 +350,14 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// Fetches the pictures a newly drawn segment shows, and draws it again once they came.
     private func requestPictures(_ segment: EditorSegment) {
         guard let block = segment.block, let path = model.picturePath(block) else { return }
-        guard Pictures.cached(path, caches: model.caches, userID: model.userID) == nil, !failedPictures.contains(path), !loadingPictures.contains(path) else { return }
+        guard !loadedPictures.contains(path), !failedPictures.contains(path), !loadingPictures.contains(path) else { return }
         loadingPictures.insert(path)
         let model = self.model
         Task { [weak self] in
             let image = await Pictures.load(path, api: model.api, caches: model.caches, userID: model.userID)
             guard let self else { return }
             self.loadingPictures.remove(path)
-            if image == nil { self.failedPictures.insert(path) }
+            if image == nil { self.failedPictures.insert(path) } else { self.loadedPictures.insert(path) }
             self.applyPlan()
             self.gutter.refresh()
         }
@@ -406,7 +463,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// checked again once the layout settled.
     func scroll(to at: BlockAt, wash: Bool) {
         guard let index = drawnIndex(for: at) else { return }
-        landing = (at, currentHitRange(at), Date().addingTimeInterval(1.5))
+        landing = (at, currentHitRange(at), nil, Date().addingTimeInterval(1.5))
         land(index, hit: currentHitRange(at), again: true)
         if wash {
             washed = segments[index].at
@@ -454,11 +511,13 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         return frame
     }
 
-    private func land(_ index: Int, hit: NSRange?, again: Bool) {
+    private func land(_ index: Int, hit: NSRange?, offset: CGFloat? = nil, again: Bool) {
         let clip = scrollView.contentView
         guard let frame = reach(index) else { return }
         var y: CGFloat
-        if index == 0 {
+        if let offset {
+            y = frame.minY + offset
+        } else if index == 0 {
             y = 0
         } else if let hit, let rect = rects(hit).first {
             // A hit already in sight stays where it is; one out of sight comes to the middle.
@@ -473,7 +532,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         scrollView.reflectScrolledClipView(clip)
         if again {
             Task { @MainActor [weak self] in
-                self?.land(index, hit: hit, again: false)
+                self?.land(index, hit: hit, offset: offset, again: false)
             }
         }
     }
@@ -490,7 +549,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
                 guard let self else { return }
                 relandScheduled = false
                 guard let landing = self.landing, Date() < landing.until, let index = drawnIndex(for: landing.at) else { return }
-                land(index, hit: landing.hit, again: false)
+                land(index, hit: landing.hit, offset: landing.offset, again: false)
             }
         }
         gutter.refresh()
@@ -610,7 +669,9 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let isQuoted = (attributes[.emaLine] as? String)?.hasPrefix("q") == true || attributes[.emaQuoted] != nil
         if isQuoted {
             var bottom = textBottom
-            if end < storage.length {
+            // Through the gap to the next line of the same quote; the next quote has a bar
+            // of its own.
+            if end < storage.length, segmentIndex(at: end) == segmentIndex(at: location) {
                 let next = storage.attributes(at: end, effectiveRange: nil)
                 if (next[.emaLine] as? String)?.hasPrefix("q") == true || next[.emaQuoted] != nil {
                     bottom = frame.maxY

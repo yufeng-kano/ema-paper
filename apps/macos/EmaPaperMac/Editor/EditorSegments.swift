@@ -15,7 +15,8 @@ struct EditorSegment: Equatable {
 
     var role: Role
     /// What it draws: two segments with one key draw the same text. The open editor's key
-    /// is the key of the block it opened on, which it draws as it was read.
+    /// is the key of the block it opened on, which it draws as it was read when it opens;
+    /// from then on it holds what is typed (`EditorController.applyPlan`).
     var key: String
     /// Its length in the text, its `\n` included.
     var length: Int
@@ -44,6 +45,8 @@ struct EditorSegments {
     var column: CGFloat
     /// Whether a picture's request answered nothing.
     var failed: (String) -> Bool = { _ in false }
+    /// Whether a picture came, as the editor remembers it: a plan reads no disk.
+    var loaded: (String) -> Bool = { _ in false }
     var picturePath: (ResultBlock) -> String? = { _ in nil }
     var isEditable = false
 
@@ -91,7 +94,7 @@ struct EditorSegments {
         switch block.kind {
         case .figure, .image:
             let path = picturePath(block)
-            let state = path.map { Pictures.cached($0, caches: PictureSource.caches, userID: PictureSource.userID) != nil ? "ok" : (failed($0) ? "x" : "…") } ?? "-"
+            let state = path.map { loaded($0) ? "ok" : (failed($0) ? "x" : "…") } ?? "-"
             key += "|\(state)"
         case .toc:
             key += "|\(Int(column))"
@@ -103,12 +106,18 @@ struct EditorSegments {
 
     // MARK: Text
 
-    /// A segment's text, its `\n` included.
-    func render(_ segment: EditorSegment) -> NSAttributedString {
+    /// A segment's text, its `\n` included. The open editor's is `typed`, the text typed in
+    /// it, when it holds any: drawn anew at this type and appearance, never as it opened.
+    func render(_ segment: EditorSegment, typed: NSAttributedString? = nil) -> NSAttributedString {
         let out = NSMutableAttributedString()
         switch segment.role {
         case .block, .editor:
-            if let block = segment.block {
+            if let typed {
+                let text = NSMutableAttributedString(attributedString: typed)
+                ProseRenderer.restyle(text, type: type, dark: dark)
+                if segment.isFirst { Self.dropSectionRule(text, at: 0) }
+                out.append(text)
+            } else if let block = segment.block {
                 out.append(render(block, first: segment.isFirst))
             }
         case .fold(_, let count):
@@ -125,6 +134,18 @@ struct EditorSegments {
 
     static let foldScheme = "emapaper-fold"
     static let newScheme = "emapaper-new"
+
+    /// The first block opens no section: the line at `location` loses a notes `##`'s hairline
+    /// and the room over it.
+    static func dropSectionRule(_ text: NSMutableAttributedString, at location: Int) {
+        guard location < text.length, text.attribute(.emaSectionRule, at: location, effectiveRange: nil) != nil else { return }
+        let paragraph = (text.string as NSString).paragraphRange(for: NSRange(location: location, length: 0))
+        text.removeAttribute(.emaSectionRule, range: paragraph)
+        if let style = (text.attribute(.paragraphStyle, at: location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+            style.paragraphSpacingBefore = 0
+            text.addAttribute(.paragraphStyle, value: style, range: paragraph)
+        }
+    }
 
     /// A line of the editor's own, never the document's text: no find, no copy.
     private func chrome(_ text: String, link: String?, size: CGFloat, faint: Bool = false) -> NSAttributedString {
@@ -146,15 +167,7 @@ struct EditorSegments {
         let options = EditorModel.options(type.file)
         if let lines = ProseLines.lines(block, options) {
             let text = ProseRenderer.attributed(lines, type: type, dark: dark)
-            if first, text.length > 0, text.attribute(.emaSectionRule, at: 0, effectiveRange: nil) != nil {
-                // The first block opens no section: no hairline, no room for one.
-                text.removeAttribute(.emaSectionRule, range: NSRange(location: 0, length: text.length))
-                let paragraph = (text.string as NSString).paragraphRange(for: NSRange(location: 0, length: 0))
-                if let style = (text.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
-                    style.paragraphSpacingBefore = 0
-                    text.addAttribute(.paragraphStyle, value: style, range: paragraph)
-                }
-            }
+            if first { Self.dropSectionRule(text, at: 0) }
             return text
         }
         switch block.kind {

@@ -64,8 +64,9 @@ protocol BlockBoxRouter: AnyObject {
     func boxMenu(_ box: NSView) -> NSMenu?
 }
 
-/// A box's view. It takes every click, so a press opens the block's editor rather than
-/// selecting inside it, and hands sideways scrolling to its own scroller.
+/// A box's view. It takes every click but its sideways scroller's, so a press opens the
+/// block's editor rather than selecting inside it, and hands sideways scrolling to its own
+/// scroller.
 @MainActor
 final class BlockBoxView: NSView {
     let box: BlockBox
@@ -263,7 +264,12 @@ final class BlockBoxView: NSView {
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        guard frame.contains(point) else { return nil }
+        // The sideways scroller of a box wider than the column is clicked and dragged itself.
+        if let bar = scroller?.horizontalScroller, let parent = bar.superview, let hit = bar.hitTest(parent.convert(point, from: superview)) {
+            return hit
+        }
+        return self
     }
 
     override func mouseDown(with event: NSEvent) {
