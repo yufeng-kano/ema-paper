@@ -102,23 +102,37 @@ import Testing
         return bitmap.representation(using: .png, properties: [:])!
     }()
 
+    /// The notes another client saved, which a conflicting save finds.
+    static let theirNotes = "# Reading notes\n\n- check eq. 1\n- edited on the web meanwhile"
+
     /// The app on stub answers; the texts saved go to `saved`, each answered with a new
-    /// revision.
-    @MainActor static func app(saved: Locked<[String]>? = nil) -> AppModel {
+    /// revision. `failing` answers the document's text with a 500; `notesConflict` refuses
+    /// a notes save with a 409, the notes read afterwards being `theirNotes`.
+    @MainActor static func app(saved: Locked<[String]>? = nil, failing: Bool = false, notesConflict: Bool = false) -> AppModel {
         let figure = figurePNG
+        let notesChanged = Locked(false)
         let (session, config) = StubURLProtocol.session { request, body in
+            let path = request.url!.path()
             if request.httpMethod == "PUT" {
+                if notesConflict, path.hasSuffix("/notes.md") {
+                    notesChanged.withLock { $0 = true }
+                    return .json(#"{"error": {"type": "revision_conflict", "message": "The notes changed"}}"#, status: 409)
+                }
                 saved?.withLock { $0.append(String(decoding: body, as: UTF8.self)) }
                 return .json(#"{"revision": "d2"}"#)
             }
-            switch request.url!.path() {
+            switch path {
             case "/api/me": return .json(ScreenTests.me)
             case "/api/skills":
                 return .json(#"{"skills": [{"name": "summarize", "description": "Summarize the selection", "user_invocable": true}]}"#)
             case "/v1/library/documents/34/doc.md":
+                if failing {
+                    return .json(#"{"error": {"type": "internal", "message": "The text could not be read"}}"#, status: 500)
+                }
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(markdown.utf8))
             case "/v1/library/documents/34/notes.md":
-                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data(notes.utf8))
+                let theirs = notesChanged.withLock { $0 }
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": theirs ? #""n2""# : #""n1""#], body: Data((theirs ? theirNotes : notes).utf8))
             case "/v1/library/documents/34/figures/1/120,80,520,920":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "image/png"], body: figure)
             default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
@@ -162,9 +176,29 @@ import Testing
             let app = Self.app()
             let model = Self.model(app)
             let view = EditorView(model: model, file: .document, hooks: EditorHooks(onReveal: { _, _ in }))
-            try await Self.show("editor-document\(dark ? "-dark" : "")", view, app: app, dark: dark) { model.isLoaded }
+            try await ScreenTests.show("editor-document\(dark ? "-dark" : "")", view, app: app, dark: dark) { model.isLoaded }
             #expect(model.loadFailure == nil)
             #expect(model.placed.count > 10)
+            #expect(model.editing == nil)
+        }
+    }
+
+    /// Further down, through the view's own path: a jump set on the model once it loaded,
+    /// landing on the lists, code, the rule, a picture that is not there and the CJK text.
+    @Test @MainActor func documentScrolled() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let model = Self.model(app)
+            var target: BlockAt?
+            try await ScreenTests.show("editor-document-scrolled\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) {
+                if target == nil, model.isLoaded, let results = model.placed.first(where: { $0.block.src == "## Results" }) {
+                    target = results.at
+                    model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: results.at), wash: false)
+                }
+                return target != nil && model.scrollRequest == nil && model.topBlock == target
+            }
+            #expect(model.topBlock == target)
+            #expect(model.editing == nil)
         }
     }
 
@@ -174,7 +208,7 @@ import Testing
         for dark in [false, true] {
             let app = Self.app()
             let model = Self.model(app)
-            try await Self.show("editor-notes\(dark ? "-dark" : "")", EditorView(model: model, file: .notes), app: app, size: CGSize(width: 900, height: 600), dark: dark) { model.isLoaded }
+            try await ScreenTests.show("editor-notes\(dark ? "-dark" : "")", EditorView(model: model, file: .notes), app: app, size: CGSize(width: 900, height: 600), dark: dark) { model.isLoaded }
             #expect(model.notesPlaced.count == 5)
         }
         let app = Self.app()
@@ -184,24 +218,55 @@ import Testing
             Divider()
             EditorView(model: model, file: .notes).frame(width: 340)
         }
-        try await Self.show("editor-beside", beside, app: app, size: CGSize(width: 1280, height: 800)) { model.isLoaded }
+        try await ScreenTests.show("editor-beside", beside, app: app, size: CGSize(width: 1280, height: 800)) { model.isLoaded }
         #expect(!model.markers.isEmpty)
+        #expect(model.editing == nil)
     }
 
-    /// The document at the widest margins step and in Chinese, in a wide window.
+    /// The document at the *Wide* margins step in a wide window, its find hits marked. The
+    /// step is read from a store of the test's own.
     @Test @MainActor func wideAndFound() async throws {
         let app = Self.app()
         let model = Self.model(app)
-        let defaults = UserDefaults.standard
-        let stored = defaults.object(forKey: ReaderMargins.storageKey)
+        let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
         defaults.set(ReaderMargins.wide.rawValue, forKey: ReaderMargins.storageKey)
-        defer { defaults.set(stored, forKey: ReaderMargins.storageKey) }
         model.findQuery = "masked"
-        try await Self.show("editor-wide-find", EditorView(model: model, file: .document), app: app, size: CGSize(width: 1440, height: 900)) { model.isLoaded && !model.hits.isEmpty }
+        let view = EditorView(model: model, file: .document).defaultAppStorage(defaults)
+        try await ScreenTests.show("editor-wide-find", view, app: app, size: CGSize(width: 1440, height: 900)) { model.isLoaded && !model.hits.isEmpty }
     }
 
-    @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: () -> Bool) async throws {
-        try await ScreenTests.show(name, view, app: app, size: size, dark: dark, until: ready)
+    /// A text that could not be read: never a blank pane, and a retry.
+    @Test @MainActor func loadFailed() async throws {
+        let app = Self.app(failing: true)
+        let model = Self.model(app)
+        try await ScreenTests.show("editor-load-failed", EditorView(model: model, file: .document), app: app) { model.loadFailure != nil }
+        #expect(!model.isLoaded)
+        #expect(!model.isEditable)
+    }
+
+    /// A notes save the server refused offers both copies; the document, not drawing the
+    /// conflict itself, brings the notes into sight.
+    @Test @MainActor func notesConflict() async throws {
+        let app = Self.app(notesConflict: true)
+        let model = Self.model(app)
+        var askedForNotes = false
+        var edited = false
+        let view = EditorView(model: model, file: .document, hooks: EditorHooks(showNotes: { askedForNotes = true }))
+        try await ScreenTests.show("editor-notes-conflict-document", view, app: app) {
+            if !edited, model.isLoaded, let item = model.notesPlaced.first(where: { $0.block.src.hasPrefix("- check") }) {
+                edited = true
+                Task {
+                    await model.open(BlockRef(file: .notes, at: item.at))
+                    model.liveEdit("- check eq. 1 and eq. 2\n- compare with DINO's *teacher* temperature")
+                    await model.close()
+                }
+            }
+            return askedForNotes
+        }
+        let conflict = try #require(model.notes.conflict)
+        #expect(conflict.theirs == Self.theirNotes)
+        #expect(conflict.mine.contains("eq. 2"))
+        try await ScreenTests.show("editor-notes-conflict", NotesConflictSheet(conflict: conflict, model: model), app: app, size: CGSize(width: 680, height: 420)) { true }
     }
 
     // MARK: The Mac layer
@@ -274,6 +339,24 @@ import Testing
         try await Task.sleep(for: .milliseconds(200))
         #expect(controller.scrollView.contentView.bounds.minY == 0)
         #expect(model.topBlock == model.placed[0].at)
+    }
+
+    /// A jump made while the figure above is still being fetched stays on its block once the
+    /// picture came and drew taller than its frame.
+    @Test @MainActor func scrollRequestLandsWhilePictureLoads() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        #expect(!controller.picturesSettled)
+        let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: false)
+        Self.update(controller, model)
+        for _ in 0..<40 where !controller.picturesSettled {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(controller.scrollView.contentView.bounds.minY > 100)
+        #expect(controller.topBlock() == target)
+        #expect(model.topBlock == target)
     }
 
     /// Text drawn anew above the pane's top block leaves that block where it was.

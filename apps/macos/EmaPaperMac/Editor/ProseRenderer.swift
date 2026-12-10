@@ -119,7 +119,7 @@ enum ProseRenderer {
             style.minimumLineHeight = (size * lineHeight).rounded()
             var indent: CGFloat = line.quoted ? type.quoteIndent : 0
             if line.isItem {
-                let markerWidth = (line.marker as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: type.body)]).width
+                let markerWidth = (line.marker as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: type.body, weight: .regular)]).width
                 indent += type.listIndent
                 style.firstLineHeadIndent = max(line.quoted ? type.quoteIndent : 0, indent - markerWidth)
             } else {
@@ -171,7 +171,7 @@ enum ProseRenderer {
                 text.addAttributes(updates, range: run)
                 if attributes[.emaMarker] != nil {
                     text.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: run)
-                    text.addAttribute(.font, value: NSFont.systemFont(ofSize: type.body), range: run)
+                    text.addAttribute(.font, value: NSFont.monospacedDigitSystemFont(ofSize: type.body, weight: .regular), range: run)
                 }
                 if let tex = attributes[.emaMath] as? String {
                     text.addAttribute(.attachment, value: mathAttachment(tex, size: font.pointSize * 1.06, dark: dark), range: run)

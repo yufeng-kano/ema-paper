@@ -184,7 +184,7 @@ private struct EditorTextHost: NSViewRepresentable {
 
 /// A notes save the server refused: both copies, for the reader to choose (docs/ios.md § The
 /// document view).
-private struct NotesConflictSheet: View {
+struct NotesConflictSheet: View {
     let conflict: ContentSaver.Conflict
     let model: EditorModel
 

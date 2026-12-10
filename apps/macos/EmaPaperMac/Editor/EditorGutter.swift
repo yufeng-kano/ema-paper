@@ -134,7 +134,7 @@ final class GutterButton: NSView, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         guard isHovered else { return }
-        NSColor.quaternaryLabelColor.withAlphaComponent(0.25).setFill()
+        NSColor.quaternaryLabelColor.setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6).fill()
     }
 

@@ -600,7 +600,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             CGRect(x: textView.textContainerOrigin.x, y: (textTop + textBottom) / 2, width: (column * 0.33).rounded(), height: 1).fill()
         }
         if attributes[.emaSectionRule] != nil {
-            NSColor.separatorColor.withAlphaComponent(0.6).setFill()
+            NSColor.separatorColor.setFill()
             CGRect(x: textView.textContainerOrigin.x, y: frame.minY, width: column, height: 1).fill()
         }
         storage.enumerateAttribute(.emaLeader, in: NSRange(location: location, length: max(0, end - location))) { value, range, _ in

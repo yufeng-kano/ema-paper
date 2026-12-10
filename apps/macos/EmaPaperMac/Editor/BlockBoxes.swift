@@ -428,7 +428,7 @@ final class TableGridView: NSView {
             }
             y += height
             if index < layout.cells.count - 1 {
-                NSColor.separatorColor.withAlphaComponent(0.5).setFill()
+                NSColor.separatorColor.setFill()
                 CGRect(x: 0, y: y - 1, width: bounds.width, height: 1).fill()
             }
         }
