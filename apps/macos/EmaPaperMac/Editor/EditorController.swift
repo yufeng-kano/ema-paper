@@ -13,12 +13,15 @@ struct EditorInputs: Equatable {
     var scrollRequest: EditorModel.ScrollRequest?
     var selection: [BlockAt] = []
     var margins = ReaderMargins.standard
+    /// The revision of the copy drawn, which a read or a save of the file renews.
+    var revision: String?
 
     /// What `file` draws of `model` now; reading it in a view's body has the view follow
     /// each of these.
     @MainActor
     init(model: EditorModel, file: UndoFile, margins: ReaderMargins) {
         pages = model.pages(file)
+        revision = model.saver(file).revision
         folds = file == .document ? model.folds : BlockRules.Folds()
         editing = model.editing?.ref.file == file ? model.editing : nil
         isEditable = model.isEditable
@@ -65,6 +68,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     private var drawnEditing: EditorModel.Editing?
     private var failedPictures: Set<String> = []
     private var loadingPictures: Set<String> = []
+    private var loadedPictures: Set<String> = []
     /// The block washed after a jump, until the wash fades.
     private(set) var washed: BlockAt?
     private var washTask: Task<Void, Never>?
@@ -148,6 +152,13 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let before = self.inputs
         self.inputs = inputs
         textView.isEditable = inputs.isEditable
+        if before.revision != inputs.revision {
+            // A copy read or saved again: the pictures that failed are asked for once more
+            // (docs/web.md § Figures, *A crop that 404s*), and the cache, which a changed text
+            // empties, is looked up again.
+            failedPictures = []
+            loadedPictures = []
+        }
         if before.margins != inputs.margins {
             didResize()
         }
@@ -201,6 +212,15 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         var builder = EditorSegments(type: type, dark: dark, column: column)
         let failed = failedPictures
         builder.failed = { failed.contains($0) }
+        // Whether a picture came. One not asked for yet is looked up in the cache once and
+        // remembered: the plans that follow, one per update, read no disk.
+        builder.loaded = { [weak self] path in
+            guard let self else { return false }
+            if loadedPictures.contains(path) { return true }
+            guard !failedPictures.contains(path), !loadingPictures.contains(path), Pictures.cached(path, caches: model.caches, userID: model.userID) != nil else { return false }
+            loadedPictures.insert(path)
+            return true
+        }
         let model = self.model
         builder.picturePath = { model.picturePath($0) }
         builder.isEditable = inputs.isEditable
@@ -320,14 +340,14 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// Fetches the pictures a newly drawn segment shows, and draws it again once they came.
     private func requestPictures(_ segment: EditorSegment) {
         guard let block = segment.block, let path = model.picturePath(block) else { return }
-        guard Pictures.cached(path, caches: model.caches, userID: model.userID) == nil, !failedPictures.contains(path), !loadingPictures.contains(path) else { return }
+        guard !loadedPictures.contains(path), !failedPictures.contains(path), !loadingPictures.contains(path) else { return }
         loadingPictures.insert(path)
         let model = self.model
         Task { [weak self] in
             let image = await Pictures.load(path, api: model.api, caches: model.caches, userID: model.userID)
             guard let self else { return }
             self.loadingPictures.remove(path)
-            if image == nil { self.failedPictures.insert(path) }
+            if image == nil { self.failedPictures.insert(path) } else { self.loadedPictures.insert(path) }
             self.applyPlan()
             self.gutter.refresh()
         }

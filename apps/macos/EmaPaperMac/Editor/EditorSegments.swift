@@ -45,6 +45,8 @@ struct EditorSegments {
     var column: CGFloat
     /// Whether a picture's request answered nothing.
     var failed: (String) -> Bool = { _ in false }
+    /// Whether a picture came, as the editor remembers it: a plan reads no disk.
+    var loaded: (String) -> Bool = { _ in false }
     var picturePath: (ResultBlock) -> String? = { _ in nil }
     var isEditable = false
 
@@ -92,7 +94,7 @@ struct EditorSegments {
         switch block.kind {
         case .figure, .image:
             let path = picturePath(block)
-            let state = path.map { Pictures.cached($0, caches: PictureSource.caches, userID: PictureSource.userID) != nil ? "ok" : (failed($0) ? "x" : "…") } ?? "-"
+            let state = path.map { loaded($0) ? "ok" : (failed($0) ? "x" : "…") } ?? "-"
             key += "|\(state)"
         case .toc:
             key += "|\(Int(column))"
