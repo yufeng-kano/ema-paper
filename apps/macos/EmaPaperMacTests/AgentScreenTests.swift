@@ -1,0 +1,416 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import EmaPaper
+
+/// The Agent column on fixture answers (docs/mac.md § Tests): a document's thread with its
+/// steps, a library thread, the empty draft and the conversation list, light and dark, each
+/// written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set; and what the column
+/// does with the window: the document's ask, *New Chat*, the AI notice, a link, a folder
+/// change. Every answer is a stub; a message is only ever sent to one.
+@Suite(.serialized) struct AgentScreenTests {
+    /// A Pro account with credits to send, so the composer's Send stands enabled.
+    static let me = """
+        {"user": {"id": 7, "email": "reader@example.invalid", "name": "Local Developer", "picture": null},
+         "plan": "pro", "credits_remaining": 420, "period_end": "2027-01-01T00:00:00Z", "chat_min_credits": 1,
+         "pack_checkout_available": false, "auto_convert": true, "default_view": "markdown", "console": false,
+         "limits": {"upload_max_bytes": 134217728, "accepted_media_types": ["application/pdf", "image/png", "image/jpeg", "text/markdown"],
+                    "markdown_media_types": ["text/markdown"], "attachment_max_bytes": 20971520, "attachments_per_message": 8,
+                    "attachment_extensions": [".png", ".jpg", ".pdf", ".txt"], "selection_max_chars": 20000, "trash_retention_days": 30,
+                    "sections_per_message": 4, "section_heading_max_chars": 120, "conversation_title_max_chars": 80,
+                    "idle_compact_lead_seconds": 360}}
+        """
+
+    /// Document 21's conversation: a finished turn that read the document, edited it and
+    /// answered with a list, formulas and a section link; then a turn the upstream refused.
+    static let documentDetail = #"""
+        {"conversation": {"id": 7, "title": "第 2 節重點整理", "model": "m-1", "compactable": true, "context_tokens": 38200,
+                          "context_window": 200000, "cache_warm_until": null, "recache_credits": null,
+                          "updated_at": "2026-12-10T16:05:00Z"},
+         "messages": [
+           {"id": 1, "role": "user", "turn_id": "t1", "content": [
+             {"type": "text", "text": "幫我整理第 2 節的重點，順便修正錯字"},
+             {"type": "text", "context": "section", "section": "2. 服務模型"}]},
+           {"id": 2, "role": "assistant", "turn_id": "t1", "content": [
+             {"type": "thinking", "thinking": "The reader wants section 2 summarised; read it first."},
+             {"type": "tool_use", "id": "u1", "name": "bash", "input": {"command": "sed -n 1,80p doc.md"}}]},
+           {"id": 3, "role": "user", "turn_id": "t1", "content": [
+             {"type": "tool_result", "tool_use_id": "u1", "content": "# 雲端系統與雲服務架構\n\n## 摘要\n\n雲端運算把運算、儲存與網路資源抽象成可隨需取用的服務。"}]},
+           {"id": 4, "role": "assistant", "turn_id": "t1", "content": [
+             {"type": "tool_use", "id": "u2", "name": "str_replace_based_edit_tool",
+              "input": {"command": "str_replace", "path": "doc.md", "old_str": "與 彈性擴展 改變了這個模式", "new_str": "與 彈性擴充 改變了這個模式"}}]},
+           {"id": 5, "role": "user", "turn_id": "t1", "content": [
+             {"type": "tool_result", "tool_use_id": "u2", "content": "The file was edited."}]},
+           {"id": 6, "role": "assistant", "turn_id": "t1", "content": [
+             {"type": "text", "text": "## 第 2 節重點\n\n- **IaaS**：租用運算、儲存與網路，作業系統以上自行管理。\n- **PaaS**：平台代管執行環境，開發者只管程式碼。\n- **SaaS**：直接使用完整的應用服務。\n\n利用率 $\\rho = \\lambda / (c\\mu)$ 決定排隊的等待時間：\n\n$$W_q = \\frac{\\rho}{\\mu (1-\\rho)}$$\n\n另外把「彈性擴展」改成了「彈性擴充」，見 [2. 服務模型](#2-服務模型)。整理好的筆記放在 [雲端與分散式系統](/files?folder=3)。"}]},
+           {"id": 7, "role": "user", "turn_id": "t2", "content": [
+             {"type": "text", "text": "再查一下 IaaS 最新的定義"}]}
+         ],
+         "turns": [
+           {"id": "t1", "kind": "message", "status": "succeeded", "error": null, "finished_at": "2026-12-10T16:01:00Z", "credits": 1.25, "versions": null},
+           {"id": "t2", "kind": "message", "status": "failed", "error": "the upstream rate-limited", "finished_at": "2026-12-10T16:05:00Z", "credits": null, "versions": null}
+         ]}
+        """#
+
+    /// The frames only the stream carries for it: what the turn used, the edit's commit and
+    /// a memory saved.
+    static let documentEvents: [(String, String)] = [
+        ("turn_start", #"{"kind": "message", "instructions": true, "memory_ids": [12], "turn_id": "t1"}"#),
+        ("edit", #"{"path": "/workspace/files/雲端與分散式系統/雲端系統與雲服務架構.md/doc.md", "commit": "c1", "diff": "@@ -14 +14 @@\n-傳統資料中心需要事先採購硬體。雲端服務以 按用量計費 與 彈性擴展 改變了這個模式。\n+傳統資料中心需要事先採購硬體。雲端服務以 按用量計費 與 彈性擴充 改變了這個模式。\n", "tool_use_id": "u2", "turn_id": "t1"}"#),
+        ("memory", #"{"tool_use_id": "m1", "action": "saved", "memory": {"id": 12, "kind": "term", "text": "elasticity → 彈性", "document_id": null, "pinned": false}, "previous": null, "turn_id": "t1"}"#),
+        ("turn_done", #"{"turn_id": "t1"}"#),
+        ("turn_start", #"{"kind": "message", "turn_id": "t2"}"#),
+        ("turn_error", #"{"error": "the upstream rate-limited", "turn_id": "t2"}"#),
+    ]
+
+    /// The library's conversation: the agent listed a folder, made one and moved two notes
+    /// into it, each with its undo record, and named the folder by its address.
+    static let libraryDetail = #"""
+        {"conversation": {"id": 8, "title": "整理雲端筆記", "model": "m-2", "compactable": true, "context_tokens": 152000,
+                          "context_window": 200000, "updated_at": "2026-12-10T15:00:00Z"},
+         "messages": [
+           {"id": 1, "role": "user", "turn_id": "t1", "content": [
+             {"type": "text", "text": "把 MapReduce 和 Raft 的筆記收進一個「論文」資料夾"}]},
+           {"id": 2, "role": "assistant", "turn_id": "t1", "content": [
+             {"type": "tool_use", "id": "l1", "name": "list_files", "input": {"path": "雲端與分散式系統"}}]},
+           {"id": 3, "role": "user", "turn_id": "t1", "content": [
+             {"type": "tool_result", "tool_use_id": "l1", "content": "雲端系統與雲服務架構.md\nMapReduce 論文整理.md\nRaft 共識演算法.md"}]},
+           {"id": 4, "role": "assistant", "turn_id": "t1", "content": [
+             {"type": "tool_use", "id": "l2", "name": "new_folder", "input": {"path": "雲端與分散式系統/論文"}},
+             {"type": "tool_use", "id": "l3", "name": "move", "input": {"paths": ["雲端與分散式系統/MapReduce 論文整理.md", "雲端與分散式系統/Raft 共識演算法.md"], "to": "雲端與分散式系統/論文"}}]},
+           {"id": 5, "role": "user", "turn_id": "t1", "content": [
+             {"type": "tool_result", "tool_use_id": "l2", "content": "Made 雲端與分散式系統/論文.", "library": {"type": "new_folder", "items": [{"kind": "folder", "id": 5}]}},
+             {"type": "tool_result", "tool_use_id": "l3", "content": "Moved 2 items.", "library": {"type": "move", "items": [{"kind": "document", "id": 22}, {"kind": "document", "id": 23}]}}]},
+           {"id": 6, "role": "assistant", "turn_id": "t1", "content": [
+             {"type": "text", "text": "好了，兩份筆記都在 [論文](/files?folder=3) 裡。要不要也把 *Attention* 那篇移過去？"}]}
+         ],
+         "turns": [
+           {"id": "t1", "kind": "message", "status": "succeeded", "error": null, "finished_at": "2026-12-10T15:00:30Z", "credits": 0.4, "versions": null}
+         ]}
+        """#
+
+    static let libraryList = #"""
+        {"conversations": [{"id": 8, "title": "整理雲端筆記", "model": "m-2", "updated_at": "2026-12-10T15:00:00Z"},
+                           {"id": 9, "title": "這學期讀過的論文有哪些共通的方法？", "model": "m-1", "updated_at": "2026-12-09T09:00:00Z"},
+                           {"id": 10, "title": null, "model": "m-1", "updated_at": "2026-12-08T09:00:00Z"}]}
+        """#
+
+    /// A text/event-stream body of `frames`, numbered from 1.
+    static func stream(_ frames: [(String, String)]) -> StubURLProtocol.Answer {
+        let body = frames.enumerated().map { "id: \($0.offset + 1)\nevent: \($0.element.0)\ndata: \($0.element.1)\n\n" }.joined()
+        return StubURLProtocol.Answer(headers: ["Content-Type": "text/event-stream"], body: Data(body.utf8))
+    }
+
+    /// The app on stubs; every request is recorded as `METHOD path` with its body.
+    @MainActor static func app(recording requests: Locked<[(String, Data)]> = Locked([])) -> AppModel {
+        let (session, config) = StubURLProtocol.session { request, body in
+            let path = request.url!.path()
+            requests.withLock { $0.append(("\(request.httpMethod ?? "GET") \(path)", body)) }
+            if request.httpMethod == "POST", path.hasSuffix("/messages") {
+                return .json(#"{"turn_id": "t9", "message_id": 99}"#)
+            }
+            switch path {
+            case "/api/me": return .json(me)
+            case "/v1/library": return .json(ScreenTests.library)
+            case "/v1/library/trash": return .json(ScreenTests.trash)
+            case "/api/library/conversations": return .json(libraryList)
+            case "/api/library/documents/21/conversations":
+                return .json(#"{"conversations": [{"id": 7, "title": "第 2 節重點整理", "model": "m-1", "updated_at": "2026-12-10T16:05:00Z"}]}"#)
+            case "/api/library/documents/22/conversations": return .json(#"{"conversations": []}"#)
+            case "/api/conversations/7": return .json(documentDetail)
+            case "/api/conversations/7/events": return stream(documentEvents)
+            case "/api/conversations/8": return .json(libraryDetail)
+            case "/api/conversations/8/events": return stream([("turn_start", #"{"kind": "message", "turn_id": "t1"}"#), ("turn_done", #"{"turn_id": "t1"}"#)])
+            case "/api/agents/chat/models":
+                return .json(#"{"data": [{"id": "m-1", "name": "Claude Sonnet", "efforts": null}, {"id": "m-2", "name": "Claude Haiku", "efforts": ["low", "medium"]}], "default": "m-1"}"#)
+            case "/api/agents":
+                return .json(#"{"agents": [{"name": "chat", "settings": {"effort": "medium", "model": null, "instructions": "Answer in Traditional Chinese.", "idle_compact": true}}]}"#)
+            case "/api/sandbox": return .json(#"{"workspace": {"bytes": 1048576, "quota_bytes": 1073741824}}"#)
+            case "/api/memories":
+                return .json(#"{"memories": [{"id": 12, "kind": "term", "text": "elasticity → 彈性", "document_id": null, "pinned": false, "source_ref": "m1"}]}"#)
+            case "/api/skills":
+                return .json(#"{"skills": [{"name": "translate", "description": "Translate the document", "argument_hint": "[language]", "user_invocable": true, "document_only": true}]}"#)
+            default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
+            }
+        }
+        return AppModel(
+            config: config, session: session,
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            caches: AccountCaches(
+                cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString),
+                originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString)
+            )
+        )
+    }
+
+    /// The column alone, at the width it opens at beside the list.
+    @MainActor static func column(_ library: LibraryModel, _ state: WindowState) -> some View {
+        AgentColumn(library: library, state: state)
+            .frame(width: 380, height: 760)
+    }
+
+    /// Opens every step group and the write's diff, as a reader would to read them.
+    @MainActor static func expandSteps(_ model: AgentModel) {
+        for item in model.items {
+            guard case .steps(let steps, _) = item.kind else { continue }
+            model.expanded.insert(item.id)
+            for case .tool(let tool) in steps where tool.card != nil {
+                model.expanded.insert(tool.key)
+            }
+        }
+    }
+
+    // MARK: Screens
+
+    @Test @MainActor func documentThread() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.document(21))
+            let store = AgentStore.of(state)
+            try await ScreenTests.show("agent-document\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                guard let model = store.document, model.lastEventID == 6, model.memories != nil, !model.isLoading else { return false }
+                Self.expandSteps(model)
+                return true
+            }
+            let model = try #require(store.document)
+            #expect(model.conversation?.id == 7)
+            #expect(model.error == nil)
+            // The edit's card took its commit from the stream, so it offers Revert.
+            let steps = model.items.compactMap { item -> [StepItem]? in
+                if case .steps(let steps, _) = item.kind { steps } else { nil }
+            }.flatMap { $0 }
+            let card = steps.compactMap { step -> EditCard? in
+                if case .tool(let tool) = step { tool.card } else { nil }
+            }.first
+            #expect(card?.commit == "c1")
+            #expect(model.items.contains { if case .memory = $0.kind { true } else { false } })
+            #expect(model.items.contains { if case .error = $0.kind { true } else { false } })
+        }
+    }
+
+    @Test @MainActor func libraryThread() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            let store = AgentStore.of(state)
+            try await ScreenTests.show("agent-library\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                guard let model = store.library, model.conversation?.id == 8, model.lastEventID == 2, !model.isLoading else { return false }
+                Self.expandSteps(model)
+                return true
+            }
+            let model = try #require(store.library)
+            #expect(model.scope == .library(folderID: 3))
+            // Each library step kept its undo record.
+            let records = model.items.flatMap { item -> [JSONValue] in
+                guard case .steps(let steps, _) = item.kind else { return [] }
+                return steps.compactMap { if case .tool(let tool) = $0 { tool.library } else { nil } }
+            }
+            #expect(records.count == 2)
+        }
+    }
+
+    /// A document with no conversation opens on the draft: the empty state and the composer
+    /// with its fixed *This document* chip.
+    @Test @MainActor func emptyDraft() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.document(22))
+            let store = AgentStore.of(state)
+            try await ScreenTests.show("agent-empty\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                guard let model = store.document, !model.isLoading, !model.models.isEmpty else { return false }
+                return true
+            }
+            #expect(store.document?.detail == nil)
+            #expect(store.document?.conversations.isEmpty == true)
+        }
+    }
+
+    /// The conversation list as its popover lays it out, the open one checked.
+    @Test @MainActor func conversationList() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+            model.me = app.me
+            await model.load()
+            let list = AgentConversationList(model: model, onPick: { _ in }, onNew: {})
+            try await ScreenTests.show("agent-conversations\(dark ? "-dark" : "")", list, app: app, size: CGSize(width: 300, height: 170), dark: dark) {
+                model.conversations.count == 3 && !model.isLoading
+            }
+            #expect(model.conversation?.id == 8)
+        }
+    }
+
+    /// The Files window with the Agent column open beside the list.
+    @Test @MainActor func filesWithAgent() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.folder(3))
+        state.showsAgent = true
+        let store = AgentStore.of(state)
+        try await ScreenTests.show("agent-files", MainWindow(library: library, state: state), app: app) {
+            store.library?.conversation?.id == 8 && store.library?.isLoading == false
+        }
+    }
+
+    // MARK: What the column does with the window
+
+    /// An ask that waits lands in the composer and is cleared from the window.
+    @Test @MainActor func aWaitingAskIsTakenIntoTheComposer() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let app = Self.app(recording: requests)
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.document(21))
+        state.pendingAsk = AgentAsk(selection: "雲端運算把運算、儲存與網路資源抽象成服務。", section: AgentAsk.Section(id: "s2", title: "2. 服務模型"), command: nil, send: false)
+        let store = AgentStore.of(state)
+        try await ScreenTests.show("agent-ask", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+            state.pendingAsk == nil && store.document?.sections.isEmpty == false
+        }
+        let model = try #require(store.document)
+        #expect(model.selection == "雲端運算把運算、儲存與網路資源抽象成服務。")
+        #expect(model.sections.map(\.title) == ["2. 服務模型"])
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+    }
+
+    /// A sending ask goes at once to the open conversation, with only what it put there; and
+    /// only once the reader agreed to the AI notice.
+    @Test @MainActor func aSendingAskSendsOnlyAfterTheNotice() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let app = Self.app(recording: requests)
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        // Before the notice: the ask waits in the composer, nothing is sent.
+        state.pendingAsk = AgentAsk(selection: "first passage", section: nil, command: "translate", send: true)
+        try await ScreenTests.show("agent-ask-held", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+            state.pendingAsk == nil && store.document?.command != nil
+        }
+        #expect(!app.hasAIConsent)
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+        #expect(store.document?.selection == "first passage")
+
+        // Agreed, with an empty composer: the ask goes at once.
+        app.agreeToAI()
+        let model = try #require(store.document)
+        model.removeSelection()
+        model.command = nil
+        state.pendingAsk = AgentAsk(selection: "second passage", section: nil, command: "translate", send: true)
+        let posted = { requests.withLock { $0.first { $0.0 == "POST /api/conversations/7/messages" } } }
+        try await ScreenTests.show("agent-ask-sent", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+            posted() != nil
+        }
+        let body = try JSONDecoder().decode(JSONValue.self, from: try #require(posted()).1)
+        #expect(body["selection"]?.string == "second passage")
+        #expect(body["command"]?.string == "translate")
+    }
+
+    /// *New Chat* opens the draft and keeps what the composer holds; one made while the
+    /// column was closed is taken when it opens.
+    @Test @MainActor func newChatOpensTheDraftAndKeepsTheComposer() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        try await ScreenTests.show("agent-new-chat", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+            guard let model = store.document, !model.isLoading else { return false }
+            if model.draft.isEmpty {
+                // Once the replay is read: a New Chat during it can bring the conversation
+                // back (`AgentModel.stream` opens it again after a cancel).
+                guard model.conversation?.id == 7, model.lastEventID == 6 else { return false }
+                model.draft = "keep me"
+                state.newChatRequest += 1
+                return false
+            }
+            return model.detail == nil
+        }
+        #expect(store.document?.draft == "keep me")
+
+        // Asked with the column closed: it opens on the draft, not the latest conversation.
+        let closed = WindowState()
+        closed.go(.document(21))
+        closed.newChatRequest = 1
+        let closedStore = AgentStore.of(closed)
+        try await ScreenTests.show("agent-new-chat-closed", Self.column(library, closed), app: app, size: CGSize(width: 380, height: 760)) {
+            closedStore.document?.isLoading == false && closedStore.document?.conversations.isEmpty == false
+        }
+        #expect(closedStore.document?.detail == nil)
+        #expect(closedStore.newChatsTaken == 1)
+    }
+
+    /// Opening another folder carries the draft and the open conversation to the model for
+    /// that folder, which sends with it.
+    @Test @MainActor func aFolderChangeCarriesTheDraft() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        let store = AgentStore.of(state)
+        try await ScreenTests.show("agent-folder-change", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+            guard let model = store.library else { return false }
+            if model.scope == .library(folderID: nil) {
+                guard model.conversation?.id == 8, !model.isLoading else { return false }
+                if model.draft.isEmpty {
+                    model.draft = "carry me"
+                    state.go(.folder(3))
+                }
+                return false
+            }
+            return true
+        }
+        let model = try #require(store.library)
+        #expect(model.scope == .library(folderID: 3))
+        #expect(model.draft == "carry me")
+        #expect(model.conversation?.id == 8)
+    }
+
+    /// The agent's links: a folder or a document of the library moves the window; the web's
+    /// do not; a folder the library does not hold is *All Files*.
+    @Test @MainActor func linksToTheLibraryMoveTheWindow() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await library.load()
+        #expect(AgentPanel.place(for: try #require(URL(string: "/files?folder=3")), in: library) == .folder(3))
+        #expect(AgentPanel.place(for: try #require(URL(string: "/files?document=21")), in: library) == .document(21))
+        #expect(AgentPanel.place(for: try #require(URL(string: "/files?folder=999")), in: library) == .folder(nil))
+        #expect(AgentPanel.place(for: try #require(URL(string: "#2-服務模型".addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "")), in: library) == nil)
+
+        let runs = AgentInline.runs("見 [雲端](/files?folder=3) 與 https://example.com/a_b. 或 <https://example.org> 或 [x](javascript:alert(1))")
+        #expect(runs == [
+            .plain("見 "),
+            .link(label: "雲端", url: try #require(URL(string: "/files?folder=3"))),
+            .plain(" 與 "),
+            .link(label: "https://example.com/a_b", url: try #require(URL(string: "https://example.com/a_b"))),
+            .plain(". 或 "),
+            .link(label: "https://example.org", url: try #require(URL(string: "https://example.org"))),
+            .plain(" 或 [x](javascript:alert(1))"),
+        ])
+    }
+}
