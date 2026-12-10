@@ -1,0 +1,485 @@
+import SwiftUI
+
+/// What a skill or subagent editor opens on.
+enum SettingsExtensionEditing: Identifiable {
+    case newSkill
+    case skill(Skill)
+    case newSubagent
+    case subagent(Subagent)
+
+    var id: String {
+        switch self {
+        case .newSkill: "skill-new"
+        case .skill(let skill): "skill-\(skill.name)"
+        case .newSubagent: "subagent-new"
+        case .subagent(let subagent): "subagent-\(subagent.name)"
+        }
+    }
+}
+
+/// The Skills and Subagents tables (docs/ios-settings.md § Agent). No row has a delete:
+/// deleting is the editor's.
+struct SettingsExtensionsSections: View {
+    let model: ExtensionsModel
+    let agents: AgentSettingsModel
+    let promptMaxChars: Int?
+    @State private var editing: SettingsExtensionEditing?
+
+    var body: some View {
+        Section {
+            ForEach(model.skills) { skill in
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        editing = .skill(skill)
+                    } label: {
+                        ExtensionHeading(name: skill.name, builtin: skill.builtin, description: skill.description)
+                    }
+                    .buttonStyle(.plain)
+                    HStack(spacing: 8) {
+                        Toggle("settings.skill.slash", isOn: Binding(
+                            get: { skill.userInvocable },
+                            set: { on in Task { await model.setSkill(skill.name, "user_invocable", on, \.userInvocable) } }
+                        ))
+                        .accessibilityLabel(Text("settings.skill.slash.label \(skill.name)"))
+                        Toggle("settings.skill.auto", isOn: Binding(
+                            get: { skill.modelInvocable },
+                            set: { on in Task { await model.setSkill(skill.name, "model_invocable", on, \.modelInvocable) } }
+                        ))
+                        .accessibilityLabel(Text("settings.skill.auto.label \(skill.name)"))
+                    }
+                    .toggleStyle(.button)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.vertical, 2)
+            }
+        } header: {
+            HStack {
+                Text("settings.skills")
+                Spacer()
+                Button("settings.skill.new", systemImage: "plus") { editing = .newSkill }
+                    .textCase(nil)
+            }
+        } footer: {
+            SettingsErrorText(message: model.error)
+        }
+        Section {
+            ForEach(model.subagents) { subagent in
+                Button {
+                    editing = .subagent(subagent)
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ExtensionHeading(name: subagent.name, builtin: subagent.builtin, description: subagent.description)
+                        HStack(spacing: 4) {
+                            if let model = subagent.model {
+                                Text(verbatim: model).font(.caption.monospaced())
+                            } else {
+                                Text("settings.subagent.follows_conversation").font(.caption)
+                            }
+                            Text(verbatim: "·")
+                            Group {
+                                if subagent.writes {
+                                    Text("settings.subagent.tools.writes \(subagent.tools.count)")
+                                } else {
+                                    Text("settings.subagent.tools.read_only \(subagent.tools.count)")
+                                }
+                            }
+                            .font(.caption)
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                // The editor hangs on a row of its own: a modifier on a section reaches each row.
+            }
+            Button("settings.subagent.new", systemImage: "plus") { editing = .newSubagent }
+                .sheet(item: $editing) { editing in
+                    switch editing {
+                    case .newSkill: SkillEditor(model: model, skill: nil, maxChars: promptMaxChars)
+                    case .skill(let skill): SkillEditor(model: model, skill: skill, maxChars: promptMaxChars)
+                    case .newSubagent: SubagentEditor(model: model, agents: agents, subagent: nil, maxChars: promptMaxChars)
+                    case .subagent(let subagent): SubagentEditor(model: model, agents: agents, subagent: subagent, maxChars: promptMaxChars)
+                    }
+                }
+        } header: {
+            Text("settings.subagents")
+        }
+    }
+}
+
+private struct ExtensionHeading: View {
+    let name: String
+    let builtin: Bool
+    let description: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(verbatim: name).font(.body.monospaced())
+                if builtin {
+                    Text("settings.extension.builtin")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            if !description.isEmpty {
+                Text(verbatim: description)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// The editor's foot: *Restore Default* on a built-in, *Delete* on one of the reader's own.
+private struct ExtensionFoot: View {
+    let builtin: Bool
+    let isNew: Bool
+    let isDefault: Bool
+    let deleteTitle: LocalizedStringKey
+    let restore: () -> Void
+    let delete: () -> Void
+
+    var body: some View {
+        if builtin {
+            Button("settings.agent.prompt.restore", action: restore)
+                .disabled(isDefault)
+        } else if !isNew {
+            Button(deleteTitle, role: .destructive, action: delete)
+        }
+    }
+}
+
+/// The skill editor (docs/ios-settings.md § Agent, *Skills*).
+private struct SkillEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: ExtensionsModel
+    let skill: Skill?
+    let maxChars: Int?
+    @State private var name = ""
+    @State private var argumentHint = ""
+    @State private var description = ""
+    @State private var userInvocable = true
+    @State private var modelInvocable = true
+    @State private var bodyText = ""
+    @State private var selection: TextSelection?
+    @State private var isSaving = false
+    @State private var confirmsDelete = false
+    @State private var error: String?
+
+    private var builtin: Bool { skill?.builtin ?? false }
+    private var nameIsValid: Bool { builtin || ExtensionsModel.isValidName(name) }
+    private var isOver: Bool { maxChars.map { settingsLength(bodyText) > $0 } ?? false }
+    private var isDefault: Bool {
+        guard let values = skill?.default else { return true }
+        return description == values.description && argumentHint == values.argumentHint && bodyText == values.body
+            && userInvocable == values.userInvocable && modelInvocable == values.modelInvocable
+    }
+    private var isUnchanged: Bool {
+        guard let skill else { return false }
+        return name == skill.name && description == skill.description && argumentHint == skill.argumentHint
+            && bodyText == skill.body && userInvocable == skill.userInvocable && modelInvocable == skill.modelInvocable
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("settings.extension.name", text: $name)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(builtin)
+                    TextField("settings.skill.argument_hint", text: $argumentHint, prompt: Text("settings.skill.argument_hint.placeholder"))
+                    TextField("settings.extension.when", text: $description, axis: .vertical)
+                        .lineLimit(2...6)
+                } footer: {
+                    if !name.isEmpty, !nameIsValid {
+                        Text("settings.extension.name_rule").foregroundStyle(.red)
+                    }
+                }
+                Section {
+                    Toggle(isOn: $userInvocable) {
+                        Text("settings.skill.slash_switch \(name)")
+                    }
+                    Toggle("settings.skill.auto_switch", isOn: $modelInvocable)
+                }
+                Section {
+                    TextEditor(text: $bodyText, selection: $selection)
+                        .font(.callout.monospaced())
+                        .frame(minHeight: 240)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    Button("settings.skill.insert_arguments") {
+                        settingsInsertToken("$ARGUMENTS", into: &bodyText, selection: &selection)
+                    }
+                } header: {
+                    Text("settings.skill.body")
+                } footer: {
+                    HStack {
+                        Spacer()
+                        SettingsCharCount(count: settingsLength(bodyText), max: maxChars)
+                    }
+                }
+                Section {
+                    ExtensionFoot(builtin: builtin, isNew: skill == nil, isDefault: isDefault, deleteTitle: "settings.skill.delete") {
+                        if let values = skill?.default {
+                            description = values.description
+                            argumentHint = values.argumentHint
+                            bodyText = values.body
+                            userInvocable = values.userInvocable
+                            modelInvocable = values.modelInvocable
+                        }
+                    } delete: {
+                        confirmsDelete = true
+                    }
+                } footer: {
+                    SettingsErrorText(message: error)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(skill.map { Text("settings.skill.title \($0.name)") } ?? Text("settings.skill.new"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("action.save") { save() }
+                        .disabled(isSaving || !nameIsValid || isUnchanged || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
+                }
+            }
+            .confirmationDialog("settings.skill.delete", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                Button("settings.skill.delete", role: .destructive) { delete() }
+                Button("action.cancel", role: .cancel) {}
+            } message: {
+                Text("settings.skill.delete.message \(skill?.name ?? "")")
+            }
+            .onAppear(perform: fill)
+        }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func fill() {
+        guard let skill else { return }
+        name = skill.name
+        argumentHint = skill.argumentHint
+        description = skill.description
+        userInvocable = skill.userInvocable
+        modelInvocable = skill.modelInvocable
+        bodyText = skill.body
+    }
+
+    private func save() {
+        isSaving = true
+        Task {
+            do {
+                try await model.saveSkill(original: skill?.name, name: name, description: description, argumentHint: argumentHint, body: bodyText, userInvocable: userInvocable, modelInvocable: modelInvocable, builtin: builtin)
+                dismiss()
+            } catch {
+                self.error = settingsMessage(error)
+            }
+            isSaving = false
+        }
+    }
+
+    private func delete() {
+        guard let skill else { return }
+        isSaving = true
+        Task {
+            do {
+                try await model.delete("skills", name: skill.name)
+                dismiss()
+            } catch {
+                self.error = settingsMessage(error)
+            }
+            isSaving = false
+        }
+    }
+}
+
+/// The subagent editor (docs/ios-settings.md § Agent, *Subagents*).
+private struct SubagentEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: ExtensionsModel
+    let agents: AgentSettingsModel
+    let subagent: Subagent?
+    let maxChars: Int?
+    @State private var name = ""
+    @State private var chosenModel: String?
+    @State private var description = ""
+    @State private var writes = false
+    @State private var tools: [String] = ["view_page", "view_figure"]
+    @State private var prompt = ""
+    @State private var isSaving = false
+    @State private var confirmsDelete = false
+    @State private var error: String?
+
+    private var builtin: Bool { subagent?.builtin ?? false }
+    private var nameIsValid: Bool { builtin || ExtensionsModel.isValidName(name) }
+    private var isOver: Bool { maxChars.map { settingsLength(prompt) > $0 } ?? false }
+    private var chosenTools: [String] { ExtensionsModel.canonicalTools(tools, writes: writes) }
+    private var isDefault: Bool {
+        guard let values = subagent?.default else { return true }
+        return description == values.description && chosenModel == values.model && writes == values.writes
+            && chosenTools == values.tools && prompt == values.prompt
+    }
+    private var isUnchanged: Bool {
+        guard let subagent else { return false }
+        return name == subagent.name && description == subagent.description && chosenModel == subagent.model
+            && writes == subagent.writes && chosenTools == subagent.tools && prompt == subagent.prompt
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("settings.extension.name", text: $name)
+                        .font(.body.monospaced())
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .disabled(builtin)
+                    Picker("settings.agent.model", selection: $chosenModel) {
+                        Text("settings.subagent.follows_conversation").tag(String?.none)
+                        if let stored = chosenModel, !agents.models.contains(where: { $0.id == stored }) {
+                            Text(verbatim: stored).tag(String?.some(stored))
+                        }
+                        ForEach(agents.models) { choice in
+                            Text(verbatim: choice.name ?? choice.id).tag(String?.some(choice.id))
+                        }
+                    }
+                    TextField("settings.extension.when", text: $description, axis: .vertical)
+                        .lineLimit(2...6)
+                } footer: {
+                    if !name.isEmpty, !nameIsValid {
+                        Text("settings.extension.name_rule").foregroundStyle(.red)
+                    }
+                }
+                Section {
+                    Toggle("settings.subagent.writes", isOn: Binding(
+                        get: { writes },
+                        set: { on in
+                            writes = on
+                            // A shell can change anything: it goes when the switch does.
+                            if !on { tools.removeAll { $0 == "bash" } }
+                        }
+                    ))
+                    ForEach(Subagent.toolNames, id: \.self) { tool in
+                        Toggle(isOn: Binding(
+                            get: { tools.contains(tool) },
+                            set: { on in
+                                if on { tools.append(tool) } else { tools.removeAll { $0 == tool } }
+                            }
+                        )) {
+                            Text(LocalizedStringKey("agent.tool." + tool))
+                            HStack(spacing: 4) {
+                                Text(verbatim: tool).font(.caption.monospaced())
+                                if tool == "str_replace_based_edit_tool", !writes {
+                                    Text("settings.subagent.view_only").font(.caption)
+                                }
+                                if tool == "bash", !writes {
+                                    Text("settings.subagent.needs_writes").font(.caption)
+                                }
+                            }
+                        }
+                        .disabled(tool == "bash" && !writes)
+                    }
+                } header: {
+                    Text("settings.agent.tools")
+                }
+                Section {
+                    TextEditor(text: $prompt)
+                        .font(.callout.monospaced())
+                        .frame(minHeight: 200)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                } header: {
+                    Text("settings.agent.prompt")
+                } footer: {
+                    HStack {
+                        Spacer()
+                        SettingsCharCount(count: settingsLength(prompt), max: maxChars)
+                    }
+                }
+                Section {
+                    ExtensionFoot(builtin: builtin, isNew: subagent == nil, isDefault: isDefault, deleteTitle: "settings.subagent.delete") {
+                        if let values = subagent?.default {
+                            description = values.description
+                            chosenModel = values.model
+                            writes = values.writes
+                            tools = values.tools
+                            prompt = values.prompt
+                        }
+                    } delete: {
+                        confirmsDelete = true
+                    }
+                } footer: {
+                    SettingsErrorText(message: error)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(subagent.map { Text("settings.subagent.title \($0.name)") } ?? Text("settings.subagent.new"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("action.cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("action.save") { save() }
+                        .disabled(isSaving || !nameIsValid || isUnchanged || chosenTools.isEmpty || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
+                }
+            }
+            .confirmationDialog("settings.subagent.delete", isPresented: $confirmsDelete, titleVisibility: .visible) {
+                Button("settings.subagent.delete", role: .destructive) { delete() }
+                Button("action.cancel", role: .cancel) {}
+            } message: {
+                Text("settings.subagent.delete.message \(subagent?.name ?? "")")
+            }
+            .onAppear(perform: fill)
+        }
+        .interactiveDismissDisabled(isSaving)
+    }
+
+    private func fill() {
+        guard let subagent else { return }
+        name = subagent.name
+        chosenModel = subagent.model
+        description = subagent.description
+        writes = subagent.writes
+        tools = subagent.tools
+        prompt = subagent.prompt
+    }
+
+    private func save() {
+        isSaving = true
+        Task {
+            do {
+                try await model.saveSubagent(original: subagent?.name, name: name, description: description, model: chosenModel, writes: writes, tools: chosenTools, prompt: prompt, builtin: builtin)
+                dismiss()
+            } catch {
+                self.error = settingsMessage(error)
+            }
+            isSaving = false
+        }
+    }
+
+    private func delete() {
+        guard let subagent else { return }
+        isSaving = true
+        Task {
+            do {
+                try await model.delete("subagents", name: subagent.name)
+                dismiss()
+            } catch {
+                self.error = settingsMessage(error)
+            }
+            isSaving = false
+        }
+    }
+}
