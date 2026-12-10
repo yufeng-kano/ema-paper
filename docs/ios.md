@@ -117,16 +117,16 @@ What each screen calls:
   - It opens on `default_view` of `GET /api/me` the first time, and on the view last shown after that.
 - **Agent.** On an iPhone the tab opens on the conversation read last, as Claude's app does: the one this account last opened on this device, else the newest, else a new one. The history is a button at the bar's left: the library's conversations, the newest first, each by its title and when it last changed, and a row opens its conversation in place. *New chat* is at the bar's right. The tab bar stays. A link of the agent's to a folder or a document opens it there. Inside a folder or a document the Agent button opens the same conversation view as a sheet, with that folder or document as its scope. On an iPad the sidebar's Agent row is the same tab.
   - The last opened conversation is kept per scope (the library, or each document) in the account's cache folder, so another account never reopens it.
-  - The conversation: messages, tool calls collapsed to one line each, the composer, Stop while a turn runs, the model sheet and, in the sheet and the column, the thread list.
+  - The conversation: messages, tool calls as step groups and cards ([ios-agent.md](./ios-agent.md)), the composer, Stop while a turn runs, the model sheet and, in the sheet and the column, the thread list.
   - The look is Claude's app's: the reader's message is a rounded bubble on the system's secondary fill, at the right; the agent's is plain text across the width, with *Copy* and *Share* under the last one of a finished turn; and a line under the thread says the agent is AI and can make mistakes. There is no retry, rating or voice: the API has none of them.
   - The composer is one rounded glass field: the draft on top, and under it *Attach*, the model chip with the current model's name and the effort, and Send, or Stop while a turn runs.
-  - A tool call's line says what the tool does, from the String Catalog (`agent.tool.<name>` for the tools of [chat.md](./chat.md) § Tools). A tool the app does not know shows the name the server gave it.
+  - A tool call is a step read off the call, never the raw tool name ([ios-agent.md](./ios-agent.md) § The thread).
   - The chip opens a sheet, as Claude's app's model picker is, not a menu: a menu opened over the keyboard drops the taps on its rows that overlap the composer. The sheet lists `GET /api/agents/chat/models` in its order, each by its `name`, else its `id`, with the current one ticked, and a pick closes it. The chip names the current model: the conversation's, the reader's pick for one not started, or else the model a conversation made with none runs on: the chat agent's saved model (`settings.model` of `GET /api/agents`, the web's pick), or with none saved the models' `default`, which the reader's plan decides (Free starts on its own model, [billing.md](./billing.md) § Plans). Before the agents are read, or when the saved model is no longer offered, it says *Default model*. Picking that model on a new conversation is no pick: the conversation keeps following the agent's setting.
   - Under the models the sheet has an *Effort* (推理強度) row with the current level, which opens the levels the current model takes (its `efforts`, else all five) with the current one ticked; a pick goes back to the models. The row and the chip show the level a turn would ask for: the reader's, or the model's first when the model takes fewer ([billing.md](./billing.md) § Models). Picking the ticked level saves nothing. The effort is the reader's chat agent setting the web's model pill changes too (`settings.effort` of `GET /api/agents`), not a conversation's: the next turn of every conversation reads it. A pick shows at once, is saved with `PUT /api/agents/chat/settings {effort}`, and goes back when the save is refused. While a turn runs the models are disabled and the effort is not. The level read last is kept in the account's cache folder, and the row is left out until one has been read.
   - The composer and the bars are the system's glass controls.
   - The keyboard covers the tab bar, so it goes away as in Claude's app: on any drag of the thread, a short or empty one included, on a tap on the thread (a row's own button or link still acts on it), and when the model sheet opens.
   - A document's conversations and the library's are the same view over the two lists.
-  - The reader's credits show above the composer once they are under `chat_min_credits`.
+  - A send the credits or the storage would refuse is said above the composer before it is made ([ios-agent.md](./ios-agent.md) § The composer).
 - **Account.** The address, the plan and the credits left, *Acknowledgements* and Sign Out. *Acknowledgements* shows the repository's `THIRD_PARTY_NOTICES`, which the app bundles, since the licences of what the document view bundles ask that their text go with every copy.
   - *Privacy Policy* and *Terms of Service* open `{WEB_URL}/privacy` and `{WEB_URL}/terms` in the system's in-app browser.
   - *Delete Account*, the last row, opens a sheet as the web's dialog is ([web.md](./web.md) § Deleting the account): what goes, that every device is signed out and that it cannot be undone, a field for the address signed in, and a destructive button disabled until the field matches it, trimmed and in any letter case.
@@ -162,19 +162,13 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 
 ## The agent view
 
-- A turn's events are the conversation's SSE stream ([chat.md](./chat.md) § The event stream), read from the last event id the view holds. A dropped stream reconnects with `after=` that id, backing off to 30 s. An event whose id is not above the one held is ignored, so a replay is never drawn twice.
-- The stream is open only while the view shows and a turn is unfinished; otherwise the conversation is read once.
-- A message goes with the document view's selection when the reader has one, as the web's does ([chat.md](./chat.md) § What a user message carries), and with `locale` set from the app's language.
-  - The selection is the selected text as the page gives it, not its markdown. One longer than `selection_max_chars` is not sent.
-  - Under the Agent's sheet the last passage selected is kept, whatever the page reports once the composer has the keyboard, until a message carries it or the sheet closes. Beside the column the page's selection is followed as it changes.
-  - A library conversation's message carries the folder that is open as `library.folder_id`, with no selected items.
+The conversation's thread, its step groups and cards, the composer with its commands, chips and asks, editing a sent message, the context ring, credits and the conversation list are [ios-agent.md](./ios-agent.md). What stays here:
+
+- A message goes with `locale` set from the app's language.
+- A library conversation's message carries the folder that is open as `library.folder_id`, with no selected items.
+- Under the Agent's sheet the last passage selected is kept, whatever the page reports once the composer has the keyboard, until a message carries it or the sheet closes. Beside the column the page's selection is followed as it changes.
 - A conversation is made only to send its first message. A model picked before that is set on it with `PUT /api/conversations/{id}` between the two, on a retry after a refusal as well.
-- The draft and its attachments are taken when Send is pressed: what is typed while the message is out stays for the next one, and a refusal puts the message back.
-- A turn in flight is drawn from its events, and a finished one from the record: when the stream ends, the conversation is read again.
-- The app does not offer the composer's commands (`/rename`, skills), editing a sent message, or its versions. Those are the web app's. The one exception is `/compact`: a draft that is `/compact`, alone or followed by a focus, is sent as `command: compact` with the focus as its text, so a Free conversation refused with `context_full` can go on (`error.context_full` says so).
 - An attachment is an image or a file from the same three pickers as an upload, sent through `POST /api/attachments`.
-- A library tool's `undo` record is offered on its tool line, as on the web.
-- Assistant markdown is drawn by the document view's renderer.
 
 ## Caches
 

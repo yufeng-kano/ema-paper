@@ -23,9 +23,16 @@ struct Me: Decodable, Sendable {
         /// How long the Trash keeps an item; 0 is for ever, nil an answer without it.
         let trashRetentionDays: Int?
         /// The caps the settings' editors count against (docs/ios-settings.md § Agent).
-        let promptMaxChars: Int?
-        let instructionsMaxChars: Int?
-        let memoryMaxChars: Int?
+        var promptMaxChars: Int? = nil
+        var instructionsMaxChars: Int? = nil
+        var memoryMaxChars: Int? = nil
+        /// The composer's: whole sections per message, a section heading's cap, a
+        /// conversation title's cap, and how long before its cache expires the worker may
+        /// compact a conversation (docs/ios-agent.md). Nil on an answer without them.
+        var sectionsPerMessage: Int? = nil
+        var sectionHeadingMaxChars: Int? = nil
+        var conversationTitleMaxChars: Int? = nil
+        var idleCompactLeadSeconds: Int? = nil
 
         enum CodingKeys: String, CodingKey {
             case uploadMaxBytes = "upload_max_bytes"
@@ -39,6 +46,10 @@ struct Me: Decodable, Sendable {
             case promptMaxChars = "prompt_max_chars"
             case instructionsMaxChars = "instructions_max_chars"
             case memoryMaxChars = "memory_max_chars"
+            case sectionsPerMessage = "sections_per_message"
+            case sectionHeadingMaxChars = "section_heading_max_chars"
+            case conversationTitleMaxChars = "conversation_title_max_chars"
+            case idleCompactLeadSeconds = "idle_compact_lead_seconds"
         }
     }
 
@@ -161,10 +172,21 @@ struct Conversation: Decodable, Sendable, Identifiable, Equatable {
     let title: String?
     let model: String?
     let updatedAt: Date
+    /// What the context ring reads (docs/chat.md § Compaction, *The cache clock and the
+    /// context*); nil on an answer without them.
+    var compactable: Bool? = nil
+    var contextTokens: Int? = nil
+    var contextWindow: Int? = nil
+    var cacheWarmUntil: Date? = nil
+    var recacheCredits: Double? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, title, model
+        case id, title, model, compactable
         case updatedAt = "updated_at"
+        case contextTokens = "context_tokens"
+        case contextWindow = "context_window"
+        case cacheWarmUntil = "cache_warm_until"
+        case recacheCredits = "recache_credits"
     }
 }
 
@@ -192,9 +214,14 @@ struct ConversationDetail: Decodable, Sendable {
         let error: String?
         /// Nil while the turn is unfinished, whatever its status says (docs/chat.md).
         let finishedAt: Date?
+        /// What the turn cost, once settled; nil until then.
+        var credits: Double? = nil
+        /// The ids of the turns that are versions of one message, this one among them,
+        /// oldest first; nil for a message with one version.
+        var versions: [String]? = nil
 
         enum CodingKeys: String, CodingKey {
-            case id, kind, status, error
+            case id, kind, status, error, credits, versions
             case finishedAt = "finished_at"
         }
     }
@@ -255,6 +282,8 @@ struct OutgoingMessage: Encodable, Sendable {
     let attachments: [String]
     let library: LibraryPlace?
     let locale: String
-    /// `compact` for a draft that is `/compact`; nil otherwise.
+    /// A skill's name, `compact` or `init`; nil for a plain message.
     var command: String? = nil
+    /// The whole sections the message carries; nil for none.
+    var sections: [OutgoingSection]? = nil
 }
