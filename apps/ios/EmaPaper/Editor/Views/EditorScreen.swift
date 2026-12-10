@@ -30,8 +30,35 @@ struct EditorScreen: View {
             }
         }
         .overlay(alignment: .top) {
-            if finds, file == .document {
-                findBar
+            VStack(spacing: 8) {
+                if finds, file == .document {
+                    findBar
+                }
+                // A copy that shows but could not be refreshed: read-only, saying why.
+                if let failure = model.loadFailure, !model.text(file).isEmpty {
+                    HStack(spacing: 8) {
+                        Text("editor.load_failed").bold()
+                        Text(failure).foregroundStyle(.secondary).lineLimit(1)
+                        Button("action.retry") { Task { await model.reload() } }
+                    }
+                    .font(.footnote)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.regularMaterial, in: .capsule)
+                    .padding(.top, 8)
+                }
+            }
+        }
+        .overlay {
+            // Nothing to show: never a blank pane.
+            if let failure = model.loadFailure, model.text(file).isEmpty {
+                ContentUnavailableView {
+                    Label("editor.load_failed", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(failure)
+                } actions: {
+                    Button("action.retry") { Task { await model.reload() } }
+                }
             }
         }
         .overlay(alignment: .bottom) { bottomNotes }

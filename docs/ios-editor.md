@@ -98,15 +98,16 @@ The editor asks through one value, `AgentAsk { selection, section, command, send
 
 | Route | Use |
 |---|---|
-| `GET /api/library/documents/{id}/content` | `{markdown, revision, notes, notes_revision}` |
-| `PUT /api/library/documents/{id}/content` | `{markdown, base_revision}` → `{revision}` |
-| `PUT /v1/library/documents/{id}/notes.md` | the notes, `If-Match` |
+| `GET /v1/library/documents/{id}/doc.md`, `…/notes.md` | the text and the notes, each with its revision as the `ETag` |
+| `PUT /v1/library/documents/{id}/doc.md`, `…/notes.md` | the text or the notes, `If-Match` the revision they were made from → `{revision}` |
 | `POST /api/library/images` | multipart `document_id`, `file` → `{path}` |
 | `POST /api/library/documents/{id}/revisions/{commit}/revert` | → `{revision, commit}` |
 | `GET /api/skills` | the user-invocable skills of the menus; a refusal leaves the menus without skills |
 | `GET /v1/library/documents/{id}/figures/…`, `…/images/{name}` | pictures |
 
-The control-plane routes take the app's token (api.md § The app's bearer, the Backend part's).
+The text and the notes go through the data plane, which takes the app's token on every deployment the app has shipped against; a server that has not yet taken the app's token on the control plane still opens and saves documents. The other control-plane routes take the app's token (api.md § The app's bearer, the Backend part's).
+
+A read that fails never leaves a blank pane: with no copy to show, the pane says why and offers *Try again*; with a cached copy, that copy shows read-only under the same line.
 
 ## Strings
 

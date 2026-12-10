@@ -19,6 +19,8 @@ import Testing
         /// What the next content saves answer, in order; an empty queue succeeds.
         var saveFailures: [Int] = []
         var notesConflictOnce = false
+        /// What the text's reads answer while set.
+        var readFailure: Int?
         var saveDelay: TimeInterval = 0
 
         init(markdown: String, notes: String = "") {
@@ -50,27 +52,35 @@ import Testing
 
         func answer(_ request: URLRequest, _ body: Data) -> StubURLProtocol.Answer {
             switch (request.httpMethod ?? "", request.url!.path()) {
-            case ("GET", "/api/library/documents/34/content"):
+            case ("GET", "/v1/library/documents/34/doc.md"):
                 return locked {
                     contentReads += 1
-                    let payload: [String: String] = ["markdown": _markdown, "revision": _revision, "notes": _notes, "notes_revision": _notesRevision]
-                    return StubURLProtocol.Answer(body: try! JSONSerialization.data(withJSONObject: payload))
+                    if let readFailure {
+                        return .json(#"{"error": {"type": "internal", "message": "Something broke"}}"#, status: readFailure)
+                    }
+                    return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": "\"\(_revision)\""], body: Data(_markdown.utf8))
                 }
-            case ("PUT", "/api/library/documents/34/content"):
-                if saveDelay > 0 { Thread.sleep(forTimeInterval: saveDelay) }
-                let sent = try! JSONSerialization.jsonObject(with: body) as! [String: String]
+            case ("GET", "/v1/library/documents/34/notes.md"):
                 return locked {
-                    saves.append((sent["base_revision"] ?? "", sent["markdown"] ?? ""))
+                    StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": "\"\(_notesRevision)\""], body: Data(_notes.utf8))
+                }
+            case ("PUT", "/v1/library/documents/34/doc.md"):
+                if saveDelay > 0 { Thread.sleep(forTimeInterval: saveDelay) }
+                let ifMatch = request.value(forHTTPHeaderField: "If-Match") ?? ""
+                let base = ifMatch.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                let markdown = String(decoding: body, as: UTF8.self)
+                return locked {
+                    saves.append((base, markdown))
                     if !saveFailures.isEmpty {
                         let status = saveFailures.removeFirst()
                         return .json(#"{"error": {"type": "internal", "message": "Something broke"}}"#, status: status)
                     }
-                    guard sent["base_revision"] == _revision else {
+                    guard base == _revision else {
                         return .json(#"{"error": {"type": "revision_conflict", "message": "The document changed"}}"#, status: 409)
                     }
-                    _markdown = sent["markdown"] ?? ""
+                    _markdown = markdown
                     _revision = "r\(saves.count + 1)"
-                    return .json(#"{"revision": "\#(_revision)"}"#)
+                    return StubURLProtocol.Answer(headers: ["Content-Type": "application/json", "ETag": "\"\(_revision)\""], body: Data(#"{"revision": "\#(_revision)"}"#.utf8))
                 }
             case ("PUT", "/v1/library/documents/34/notes.md"):
                 return locked {
@@ -184,6 +194,24 @@ import Testing
         let saves = server.locked { server.saves }
         #expect(saves.map(\.base) == ["r1", "r1"])
         #expect(saves.last?.markdown == "Text, edited again.")
+    }
+
+    /// A read that fails is said, never a blank pane, and nothing is editable until one
+    /// answers (docs/ios-editor.md § Routes).
+    @Test @MainActor func aReadThatFailsSaysWhyAndTheNextOneOpensTheCopy() async {
+        let server = Server(markdown: "# Title")
+        server.locked { server.readFailure = 503 }
+        let model = Self.model(server)
+        await model.load()
+        #expect(model.loadFailure != nil)
+        #expect(!model.isEditable)
+        #expect(model.document.text.isEmpty)
+
+        server.locked { server.readFailure = nil }
+        await model.reload()
+        #expect(model.loadFailure == nil)
+        #expect(model.isEditable)
+        #expect(model.document.text == "# Title")
     }
 
     @Test @MainActor func aReloadWhileASaveIsOutRunsOnceTheSaveSettled() async throws {

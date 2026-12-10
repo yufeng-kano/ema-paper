@@ -6113,6 +6113,23 @@
         }
       }
     },
+    "editor.load_failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The document could not be loaded"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件載入失敗"
+          }
+        }
+      }
+    },
     "editor.math.source": {
       "localizations": {
         "en": {

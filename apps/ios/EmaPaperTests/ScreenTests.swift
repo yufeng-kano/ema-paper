@@ -67,11 +67,6 @@ import UIKit
                 return .json(#"{"id": 37, "folder_id": null, "name": "Survey.pdf", "path": "Survey.pdf", "kind": "pdf", "status": "running", "media_type": null, "page_count": 21, "pages_done": 8, "size_bytes": 2048, "original": true}"#)
             case "/v1/library/documents/34/doc.md":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(markdown.utf8))
-            // The native editor reads the text and the notes from the control plane
-            // (docs/ios-editor.md § Routes).
-            case "/api/library/documents/34/content":
-                let content: [String: String] = ["markdown": markdown, "revision": "r1", "notes": "- check eq. 1", "notes_revision": "n1"]
-                return StubURLProtocol.Answer(body: (try? JSONEncoder().encode(content)) ?? Data())
             case "/v1/library/documents/34/notes.md":
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data("- check eq. 1".utf8))
             case "/api/library/documents/34/conversations", "/api/library/conversations":

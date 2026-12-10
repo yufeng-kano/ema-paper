@@ -1,8 +1,8 @@
 import Foundation
 
 /// A document's text and notes as the editor reads and saves them (docs/ios-editor.md
-/// § Routes). The control-plane routes take the app's bearer (docs/api.md § The app's
-/// bearer); the notes keep the data plane's `If-Match` save the app has always made.
+/// § Routes): through the data plane, each file's revision its `ETag`, each save naming the
+/// revision it was made from in `If-Match`.
 struct DocumentContent: Decodable, Sendable, Equatable {
     let markdown: String
     let revision: String
@@ -39,26 +39,33 @@ struct EditorAPI: Sendable {
         let revision: String
     }
 
-    /// `GET /api/library/documents/{id}/content`.
+    /// `GET /v1/library/documents/{id}/doc.md` and `…/notes.md`, read together.
     func content() async throws -> DocumentContent {
-        try await api.get("\(control)/content")
+        async let text = read("doc.md")
+        async let notes = read("notes.md")
+        let (document, notesFile) = try await (text, notes)
+        return DocumentContent(markdown: document.text, revision: document.revision, notes: notesFile.text, notesRevision: notesFile.revision)
     }
 
-    /// `PUT /api/library/documents/{id}/content`, the revision the text was made from as
-    /// `base_revision`. A 409 `revision_conflict` is thrown as the `APIError` it is.
+    /// `PUT /v1/library/documents/{id}/doc.md` with `If-Match: "<revision>"`. A 409
+    /// `revision_conflict` is thrown as the `APIError` it is.
     func saveContent(_ markdown: String, baseRevision: String) async throws -> String {
-        struct Body: Encodable, Sendable {
-            let markdown: String
-            let base_revision: String
-        }
-        let answer: Revision = try await api.send("PUT", "\(control)/content", json: Body(markdown: markdown, base_revision: baseRevision))
-        return answer.revision
+        try await write("doc.md", markdown, baseRevision: baseRevision)
     }
 
-    /// `PUT /v1/library/documents/{id}/notes.md` with `If-Match: "<revision>"`; the new
-    /// revision is the answer's.
+    /// `PUT /v1/library/documents/{id}/notes.md` with `If-Match: "<revision>"`.
     func saveNotes(_ text: String, baseRevision: String) async throws -> String {
-        var request = api.request("PUT", "\(data)/notes.md")
+        try await write("notes.md", text, baseRevision: baseRevision)
+    }
+
+    private func read(_ file: String) async throws -> (text: String, revision: String) {
+        let (body, response) = try await api.data(for: api.request("GET", "\(data)/\(file)"))
+        return (String(decoding: body, as: UTF8.self), Self.revision(response))
+    }
+
+    /// The new revision is the answer's, or the ETag's when the body has none.
+    private func write(_ file: String, _ text: String, baseRevision: String) async throws -> String {
+        var request = api.request("PUT", "\(data)/\(file)")
         request.setValue("\"\(baseRevision)\"", forHTTPHeaderField: "If-Match")
         request.setValue("text/markdown; charset=utf-8", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(text.utf8)
@@ -66,7 +73,11 @@ struct EditorAPI: Sendable {
         if let answer = try? APIClient.decoder.decode(Revision.self, from: body) {
             return answer.revision
         }
-        // The ETag carries the same revision, quoted.
+        return Self.revision(response)
+    }
+
+    /// An ETag's opaque value: `W/` and the quotes dropped.
+    private static func revision(_ response: HTTPURLResponse) -> String {
         let tag = response.value(forHTTPHeaderField: "ETag") ?? ""
         return tag.replacing("W/", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
     }
