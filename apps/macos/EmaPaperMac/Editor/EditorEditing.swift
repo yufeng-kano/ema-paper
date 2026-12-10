@@ -159,9 +159,13 @@ extension EditorController {
     }
 
     func restyleEditor() {
-        guard !textView.hasMarkedText(), let range = editorRange, let storage = textView.textStorage else { return }
+        guard !textView.hasMarkedText(), let index = editorIndex, let storage = textView.textStorage else { return }
+        let range = range(ofSegment: index)
         let selected = textView.selectedRanges
         ProseRenderer.restyle(storage, type: type, dark: textView.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua, range: range)
+        if segments[index].isFirst {
+            EditorSegments.dropSectionRule(storage, at: range.location)
+        }
         quietly { textView.selectedRanges = selected }
     }
 
@@ -169,7 +173,8 @@ extension EditorController {
     /// editor's start it is the editor's first line's, never the block's before.
     func cleanTypingAttributes() {
         var typing = textView.typingAttributes
-        if let range = editorRange, textView.selectedRange().location == range.location, let storage = textView.textStorage {
+        // While the controller writes the text, the segments' ranges are the old text's.
+        if !applying, let range = editorRange, textView.selectedRange().location == range.location, let storage = textView.textStorage {
             if range.length > 0 {
                 typing = storage.attributes(at: range.location, effectiveRange: nil)
             } else {

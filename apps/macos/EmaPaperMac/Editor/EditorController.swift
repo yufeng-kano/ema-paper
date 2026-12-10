@@ -61,6 +61,8 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     private var column: CGFloat = 0
     /// True while the controller writes the text itself, so the edit is not taken as typing.
     private(set) var applying = false
+    /// The open editor the text holds the typed text of, which only it may draw again.
+    private var drawnEditing: EditorModel.Editing?
     private var failedPictures: Set<String> = []
     private var loadingPictures: Set<String> = []
     /// The block washed after a jump, until the wash fades.
@@ -207,20 +209,32 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
 
     /// Plans the segments and replaces the run that changed, in one edit. The open editor's
     /// text is never replaced under the caret: its segment keeps the key of the block it
-    /// opened on.
+    /// opened on, and once open it is drawn again only from what was typed in it.
     func applyPlan(redraw: Bool = false) {
         // Only prose is edited in the text; a block in its own editor is drawn live from the file.
         let editing = model.editing.flatMap { $0.ref.file == file && isProse($0.original) ? $0 : nil }
-        let currentEditor = segments.first { if case .editor = $0.role { true } else { false } }
+        let currentEditor = editorIndex
+        // The editor drawn holds the text typed in it, which the model has only as far as it
+        // was handed on: that editor keeps it, a redraw included. Another editor, even one
+        // opened since without a plan between, is not it.
+        var typed: NSAttributedString?
+        var caret: NSRange?
+        if let editing, let currentEditor, let drawnEditing, drawnEditing.ref == editing.ref, drawnEditing.base == editing.base, let storage = textView.textStorage {
+            let own = range(ofSegment: currentEditor)
+            typed = storage.attributedSubstring(from: own)
+            let selected = textView.selectedRange()
+            if selected.location >= own.location, NSMaxRange(selected) <= NSMaxRange(own) {
+                caret = NSRange(location: selected.location - own.location, length: selected.length)
+            }
+        }
         let builder = self.builder
         var plan = builder.plan(
             placed: model.placed(file), folds: file == .document ? model.folds : BlockRules.Folds(),
-            editing: editing, editorLength: currentEditor?.length ?? 0
+            editing: editing, editorLength: currentEditor.map { segments[$0].length } ?? 0
         )
         let old = redraw ? [] : segments
         func same(_ a: EditorSegment, _ b: EditorSegment) -> Bool {
-            if case .editor = a.role, case .editor = b.role { return true }
-            if case .editor = a.role { return false }
+            if case .editor = a.role { return typed != nil && a.role == b.role }
             return a.key == b.key
         }
         var prefix = 0
@@ -234,9 +248,16 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             suffix += 1
         }
         let replacement = NSMutableAttributedString()
+        var editorDrawn: Int?
         if prefix < plan.count - suffix {
             for index in prefix..<(plan.count - suffix) {
-                let text = builder.render(plan[index])
+                let text: NSAttributedString
+                if case .editor = plan[index].role {
+                    text = builder.render(plan[index], typed: typed)
+                    editorDrawn = index
+                } else {
+                    text = builder.render(plan[index])
+                }
                 plan[index].length = text.length
                 replacement.append(text)
                 requestPictures(plan[index])
@@ -276,6 +297,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             case .block(let at), .editor(let at): indexOfBlock[at] = index
             default: break
             }
+        }
+        drawnEditing = editorIndex == nil ? nil : editing
+        // The caret of an editor drawn anew where it was in its text.
+        if let editorDrawn, let caret {
+            let own = range(ofSegment: editorDrawn)
+            quietly { textView.setSelectedRange(NSRange(location: own.location + min(caret.location, own.length), length: min(caret.length, max(0, own.length - caret.location)))) }
         }
         // Found again by its key, the same block nearest where it was, as blocks above may
         // have come or gone.
