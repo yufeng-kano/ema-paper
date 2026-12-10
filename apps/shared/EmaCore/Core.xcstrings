@@ -803,6 +803,193 @@
         }
       }
     },
+    "agent.memory.forgotten %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removed from memory: %1$@ · %2$@"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已從記憶移除：%1$@ %2$@"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.kind.about": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About you"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關於你"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.kind.document": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Document"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.kind.preference": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preference"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "偏好"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.kind.term": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Term"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "詞彙"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.noun.about": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this note about you"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這項關於你的資訊"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.noun.document": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this note about the document"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這項文件資訊"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.noun.preference": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this preference"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這項偏好"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.noun.term": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "this term"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這組詞彙"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.saved %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved to memory: %1$@ · %2$@"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存到記憶：%1$@ %2$@"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
+    "agent.memory.updated %@ %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memory updated: %1$@ · %2$@"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已更新記憶：%1$@ %2$@"
+          }
+        }
+      },
+      "extractionState": "manual"
+    },
     "agent.rename.failed %@": {
       "localizations": {
         "en": {

@@ -542,7 +542,7 @@ private struct AgentMemoriesCard: View {
                     ForEach(ids, id: \.self) { id in
                         if let memory = memories?.first(where: { $0.id == id }) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: appString("agent.memory.kind.\(memory.kind)")).font(.system(size: 11)).foregroundStyle(.secondary)
+                                Text(verbatim: agentString("agent.memory.kind.\(memory.kind)")).font(.system(size: 11)).foregroundStyle(.secondary)
                                 Text(verbatim: memory.text)
                             }
                         } else if memories != nil {
@@ -560,12 +560,6 @@ private struct AgentMemoriesCard: View {
     }
 }
 
-/// A key of the app's own catalog made at run time: a memory's kind, its noun and what the
-/// call did live there, not in EmaCore's `Core` table that `agentString` reads.
-private func appString(_ key: String) -> String {
-    Bundle.main.localizedString(forKey: key, value: nil, table: nil)
-}
-
 /// A `memory` call: a quiet line under the answer with View and the action its memory's
 /// state offers (docs/ios-agent.md § The thread, *Memory lines*).
 private struct AgentMemoryLine: View {
@@ -577,8 +571,8 @@ private struct AgentMemoryLine: View {
         ChatThread.memoryLineState(line, memories: context.model.memories, undoneHere: context.model.memoryUndone.contains(line.toolUseID))
     }
 
-    private var kind: String { appString("agent.memory.kind.\(line.memory.kind)") }
-    private var noun: String { appString("agent.memory.noun.\(line.memory.kind)") }
+    private var kind: String { agentString("agent.memory.kind.\(line.memory.kind)") }
+    private var noun: String { agentString("agent.memory.noun.\(line.memory.kind)") }
 
     private var sentence: String {
         switch state {
@@ -586,7 +580,7 @@ private struct AgentMemoryLine: View {
         case .reverted: String(localized: "agent.memory.reverted \(noun)")
         case .restored: String(localized: "agent.memory.restored \(noun)")
         case .removed: String(localized: "agent.memory.gone \(kind) \(line.memory.text)")
-        default: String(format: appString("agent.memory.\(line.action.rawValue) %@ %@"), locale: .current, kind, line.memory.text)
+        default: agentString("agent.memory.\(line.action.rawValue) %@ %@", kind, line.memory.text)
         }
     }
 
@@ -618,7 +612,7 @@ private struct AgentMemoryLine: View {
                     .fixedSize()
                     .popover(isPresented: $viewing) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(verbatim: appString("agent.memory.kind.\(row.kind)")).font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(verbatim: agentString("agent.memory.kind.\(row.kind)")).font(.system(size: 11)).foregroundStyle(.secondary)
                             Text(verbatim: row.text).textSelection(.enabled)
                             if row.pinned {
                                 Label("agent.memory.pinned", systemImage: "pin").font(.system(size: 11))

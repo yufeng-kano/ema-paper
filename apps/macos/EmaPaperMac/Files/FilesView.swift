@@ -113,7 +113,7 @@ struct FilesView: View {
             return .handled
         }
         .dropDestination(for: LibraryDrop.self) { drops, _ in
-            drop(drops, into: folderID)
+            _ = drop(drops, into: folderID)
         }
         .overlay {
             if rows.isEmpty, library.library != nil {
