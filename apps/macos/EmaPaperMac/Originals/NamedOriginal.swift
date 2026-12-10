@@ -6,11 +6,11 @@ import UniformTypeIdentifiers
 /// (docs/ios-originals.md § The More menu), and the name the exporter is given (§ Export).
 enum NamedOriginal {
     /// A hard link to the kept file under `name`, in a folder of the document's own inside
-    /// the originals' folder: no copy is made, and it goes with the originals on sign-out.
-    /// The name is made safe for a file system and takes the kept file's extension where its
-    /// own does not name the same type, so Quick Look and the default app read the type. Made
-    /// again on each call, since a new download replaces the kept file; the kept file itself
-    /// where no link can be made.
+    /// the originals' folder: no copy is made where a link can be, and it goes with the
+    /// originals on sign-out. The name is made safe for a file system and takes the kept
+    /// file's extension where its own does not name the same type, so Quick Look and the
+    /// default app read the type. Made again on each call, since a new download replaces the
+    /// kept file; a copy where no link can be made, and the kept file itself where neither can.
     static func link(_ file: URL, name: String) -> URL {
         var named = APIClient.fileName(for: name)
         let fileExtension = file.pathExtension
@@ -24,7 +24,9 @@ enum NamedOriginal {
             try? manager.removeItem(at: folder)
             try manager.createDirectory(at: folder, withIntermediateDirectories: true)
             let link = folder.appending(path: named)
-            try manager.linkItem(at: file, to: link)
+            if (try? manager.linkItem(at: file, to: link)) == nil {
+                try manager.copyItem(at: file, to: link)
+            }
             return link
         } catch {
             return file
