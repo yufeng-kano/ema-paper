@@ -11,11 +11,44 @@ struct Pattern: @unchecked Sendable {
     let regex: NSRegularExpression
 
     init(_ pattern: String, caseInsensitive: Bool = false, multiline: Bool = false) {
-        var options: NSRegularExpression.Options = []
-        if caseInsensitive { options.insert(.caseInsensitive) }
-        if multiline { options.insert(.anchorsMatchLines) }
         // A pattern of the port's own: a typo is a programming error, caught by the tests.
-        regex = try! NSRegularExpression(pattern: pattern, options: options)
+        regex = try! NSRegularExpression(pattern: Self.icu(pattern, multiline: multiline), options: caseInsensitive ? [.caseInsensitive] : [])
+    }
+
+    /// The JavaScript pattern in ICU's syntax, each construct ICU reads otherwise spelled out:
+    /// `\s` (ICU counts U+0085 and leaves U+FEFF out), `\d` (ICU takes every script's digits),
+    /// `.` (ICU also stops at U+000B, U+000C and U+0085), `^` and `$` (ICU's lines also end at
+    /// those three and its `$` also matches before a final line break). The `i` flag is not
+    /// rewritten: ICU folds case across Unicode, so U+017F matches `s` where JavaScript's does not.
+    static func icu(_ pattern: String, multiline: Bool) -> String {
+        let space = #"\t\n\x{0B}\f\r\p{Zs}\x{2028}\x{2029}\x{FEFF}"#
+        let breaks = #"\n\r\x{2028}\x{2029}"#
+        var out = ""
+        var inClass = false
+        var escaped = false
+        for char in pattern {
+            if escaped {
+                escaped = false
+                switch char {
+                case "s": out += inClass ? space : "[\(space)]"
+                case "S": out += "[^\(space)]"
+                case "d": out += inClass ? "0-9" : "[0-9]"
+                case "D": out += "[^0-9]"
+                default: out += "\\\(char)"
+                }
+                continue
+            }
+            switch char {
+            case "\\": escaped = true
+            case "[" where !inClass: inClass = true; out.append(char)
+            case "]" where inClass: inClass = false; out.append(char)
+            case "." where !inClass: out += "[^\(breaks)]"
+            case "^" where !inClass && multiline: out += "(?:\\A|(?<=[\(breaks)]))"
+            case "$" where !inClass: out += multiline ? "(?=[\(breaks)]|\\z)" : "\\z"
+            default: out.append(char)
+            }
+        }
+        return out
     }
 
     /// `pattern.test(text)`.

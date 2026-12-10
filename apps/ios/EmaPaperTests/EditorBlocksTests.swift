@@ -274,3 +274,41 @@ private func lines(_ lines: String...) -> String {
         #expect(BlockRules.remember(memory, id: "104", slugs: [], now: 200)["104"] == nil)
     }
 }
+
+/// The web's expressions read as JavaScript reads them, where ICU's own classes and anchors
+/// differ (docs/ios-editor.md § One parser, the web's). Each answer is what Node gives for the
+/// same literal.
+@Suite struct EditorPatternTests {
+    @Test func whiteSpaceIsJavaScripts() {
+        // U+0085 is not white space and U+FEFF is.
+        #expect(!Markdown.headingLine.test("#\u{0085}"))
+        #expect(Markdown.quoteMarker.test("\u{FEFF}> quoted"))
+        #expect(!Pattern(#"(?<=\S)x"#).test("\u{FEFF}x"))
+        #expect(Pattern(#"(?<=\S)x"#).test("\u{0085}x"))
+        // Inside a class, and `[\s\S]` still takes every unit.
+        #expect(Pattern(#"^[^\s`]$"#).test("\u{0085}"))
+        #expect(!Pattern(#"^[^\s`]$"#).test("\u{FEFF}"))
+        #expect(Pattern(#"^[\s\S]$"#).test("\u{0085}") && Pattern(#"^[\s\S]$"#).test("\u{FEFF}") && Pattern(#"^[\s\S]$"#).test("a"))
+        #expect(" \u{0085}a \u{FEFF}".jsTrimmed == "\u{0085}a")
+    }
+
+    @Test func digitsAreASCII() {
+        #expect(Markdown.listItem.test("1. x"))
+        #expect(!Markdown.listItem.test("\u{FF11}. x"))
+        #expect(!Markdown.pageMarker.test("<!-- page: \u{0661} -->"))
+    }
+
+    @Test func aDotAndTheAnchorsSeeJavaScriptsLineEnds() {
+        // `.` takes U+000B, U+000C and U+0085, and stops at the four line ends.
+        #expect(Markdown.headingLine.exec("# a\u{0085}")?[2] == "a\u{0085}")
+        #expect(Pattern(#"^.$"#).test("\u{000B}") && Pattern(#"^.$"#).test("\u{000C}"))
+        #expect(!Pattern(#"^.$"#).test("\u{2028}"))
+        // `$` never matches before a final line break.
+        #expect(!Markdown.headingLine.test("# a\n"))
+        // Multiline: lines end at `\n`, `\r`, U+2028 and U+2029, and a `\r\n` holds two ends.
+        #expect(Pattern(#"^x$"#, multiline: true).matches("x\u{0085}x").isEmpty)
+        #expect(Pattern(#"^x$"#, multiline: true).matches("x\nx").count == 2)
+        #expect(Pattern(#"^x$"#, multiline: true).matches("x\u{2028}x").count == 2)
+        #expect(Pattern(#"^x$"#, multiline: true).matches("x\r\nx").map(\.location) == [0, 3])
+    }
+}

@@ -19,6 +19,7 @@ The document is read with the web's own rules, ported line for line into Swift (
 
 - Every block keeps `src`, the exact lines it was read from. A parse and a serialize give the same bytes for every shape, laid out as a parse writes it ([web.md](./web.md) § Editing, *Writing back and saving*). The web's own fixtures are the app's round-trip tests.
 - Offsets are counted in UTF-16 code units, as JavaScript counts them, so a span the undo stack keeps is the same span on both clients.
+- The web's regular expressions are kept as written and run through ICU, with these constructs rewritten to JavaScript's meaning: `\s` and `trim()` count U+FEFF but not U+0085 or U+200B, `\d` is ASCII `0-9`, `.` stops only at `\n`, `\r`, U+2028 and U+2029, and `^` and `$` see the same four as line ends, with `$` never matching before a final line break. The `i` flag is still ICU's, which folds case across Unicode: `ſ` (U+017F) matches `s` and the Kelvin sign matches `k`, where the web's `/i` does not.
 - Math follows the web's rules: `$…$` closes on the first `$` at brace depth zero, never before a digit and never on a space; `\( … \)` is inline math; `\[ … \]` inside a line is math only around TeX, so `\[87\]` stays the reference `[87]`; `$$` and `\[` open display math by `mathFence`'s rule; an escaped `\$` or `\\(` opens nothing.
 
 ## Reading
