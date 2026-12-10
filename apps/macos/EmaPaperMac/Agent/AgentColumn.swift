@@ -16,16 +16,24 @@ final class AgentStore {
     /// the column was closed is taken when it opens.
     var newChatsTaken = 0
 
-    private static let stores = NSMapTable<WindowState, AgentStore>.weakToStrongObjects()
+    /// The stores by window, each with its window's state held weakly.
+    private static var stores: [ObjectIdentifier: Entry] = [:]
+
+    private struct Entry {
+        weak var state: WindowState?
+        let store: AgentStore
+    }
 
     /// The store of `state`'s window, made the first time the column asks for it; it goes
-    /// with the window.
+    /// with the window: a closed window's store and its models are dropped the next time a
+    /// column asks for one.
     static func of(_ state: WindowState) -> AgentStore {
-        if let store = stores.object(forKey: state) {
-            return store
+        stores = stores.filter { $0.value.state != nil }
+        if let entry = stores[ObjectIdentifier(state)] {
+            return entry.store
         }
         let store = AgentStore()
-        stores.setObject(store, forKey: state)
+        stores[ObjectIdentifier(state)] = Entry(state: state, store: store)
         return store
     }
 }
@@ -132,11 +140,12 @@ struct AgentColumn: View {
 
     private func make(_ scope: AgentScope) -> AgentModel {
         let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: { [weak app] in app?.library?.userID })
-        made.onChange = { [library, state] in
+        // The state weakly: the store that holds this model must not keep its window's alive.
+        made.onChange = { [library, weak state] in
             Task { await library.load() }
             // The document beside, read again when the agent edited it.
-            if case .document(let id) = scope, state.documentLink?.documentID == id {
-                state.documentLink?.reload()
+            if case .document(let id) = scope, let link = state?.documentLink, link.documentID == id {
+                link.reload()
             }
         }
         made.onTurnEnd = { [weak app] in
