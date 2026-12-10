@@ -81,6 +81,9 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[mac.md](./mac.md)** — the Mac app built from the iOS target with Mac Catalyst, and the plan for bringing the app to the web's features: the platform, the Mac App Store's rules, the Mac shell and its menus, and the parts of the work with their rules.
   - Read: anything that differs on the Mac, the menu bar, the Mac entitlements, or a feature the app takes over from the web.
   - Not here: what each part does (its own doc, listed in mac.md § Parts).
+- **[ios-originals.md](./ios-originals.md)** — the app's Original view on an iPhone, an iPad and the Mac: which view shows what, loading and failure, the PDF view (zoom, page indicator, links, password, find over the whole file, thumbnails, keys), the jump from a block to its place and `OriginalController`, the image view, the player, the text and no-preview views, the More menu, export and converting a kept file.
+  - Read: anything under `apps/ios/EmaPaper/Originals/`, or the jump the editor makes to the original.
+  - Not here: the web's viewers (pdf-viewer.md, media-viewer.md); the routes (api.md).
 - **[admin.md](./admin.md)** — the operator console: permissions and groups, signing in, the audit log, what an operator sees, the settings the database may override, and the console's routes and pages.
   - Read: anything under `/api/admin` or `/admin`, a new permission, or a setting the console may change.
   - Not here: the rules of the grants and codes it makes (billing.md).

@@ -89,7 +89,7 @@ What each screen calls:
 | Account | `GET /api/me` |
 | Files | `GET /v1/library`, `GET /v1/library/trash`, `POST /v1/library/{new_folder,move,rename,copy,trash,put_back,undo}` |
 | Upload | `POST /v1/parse` with `folder` |
-| Document | `GET /v1/library/documents/{id}`, `…/doc.md`, `…/notes.md`, `PUT …/notes.md`, `…/figures/…`, `…/images/{name}`, `…/original`, `…/file` |
+| Document | `GET /v1/library/documents/{id}`, `…/doc.md`, `…/notes.md`, `PUT …/notes.md`, `…/figures/…`, `…/images/{name}`, `…/original`, `…/file`, and `POST /api/library/documents/{id}/convert` ([ios-originals.md](./ios-originals.md) § Converting) |
 | Agent | the routes of [api.md](./api.md) § Chat, `GET /api/agents/chat/models`, and the chat agent's effort: `GET /api/agents` and `PUT /api/agents/chat/settings` with `effort` alone |
 
 ## Screens
@@ -158,22 +158,7 @@ A document's `doc.md` is markdown with page markers, figure placeholders and mat
 - The notes are read again whenever the document is. That read never replaces text the reader typed, before it or while it was out, and the ETag held stays the one that text is based on.
 - A save sends `If-Match` with the ETag the notes were read with. **409** `revision_conflict` reads the notes again and offers the reader both copies; nothing is overwritten.
 
-**Original** shows the bytes of `…/original`, or of `…/file` for a kept file. The view is picked by the file's type, the server's `Content-Type` first:
-
-- A PDF: PDFKit.
-- An image: a zoomable image view.
-- A video and an audio file: the system's player (`AVPlayerViewController`), with its own controls, full screen, AirPlay and Picture in Picture. It is never played by itself. Sound plays with the ring switch off.
-- A text file: its text, monospaced, selectable.
-- Anything else, and a video or audio file the system cannot play: a sheet that says so, with *Quick Look* and *Share* for the downloaded file.
-
-A kept video or audio file is not downloaded first. The player reads it in ranges of `…/file` ([media-viewer.md](./media-viewer.md)), so it starts before the file has arrived and a seek reads only what it needs:
-
-- The asset has an address on a scheme of the app's own, and an `AVAssetResourceLoaderDelegate` answers every read of it. The address names nothing and carries no token.
-- Each read is one `GET …/file` with `Range` and the bearer token in a header, through the same client as every other call: one refresh on a **401**. A read the player cancels cancels its request.
-- The file's type and length come from the **206** answer: `Content-Type` and the total of `Content-Range`.
-- An answer that is not a **206** cannot be streamed from. The app then downloads the whole file as it does any other original and plays that file.
-
-Every other original, and that fallback, is downloaded to a file. The download shows how much has arrived, as a bar once the length is known, with *Cancel*; a download that failed or was cancelled offers *Try Again*.
+**Original** shows the file itself: PDFKit for a PDF, with find, the page indicator, thumbnails and the jump from a block to its place; a zoomable image view; the system's player for a video and an audio file, read in ranges; a text file's text; and a sheet with *Quick Look*, *Share* and *Export* for anything else. Its More menu holds the file's facts, export, share and, on a PDF or an image kept as a file, *Convert to Markdown*. All of it is [ios-originals.md](./ios-originals.md).
 
 ## The agent view
 
@@ -216,7 +201,8 @@ apps/ios/
     Auth/                     # the OAuth flows, Google's sign-in, PKCE, the Keychain, the token refresher
     API/                      # APIClient, the payload types, errors, SSE
     Files/                    # the library, its operations, the Trash, upload
-    Document/                 # the document, notes and original views; the scheme handler
+    Document/                 # the document and notes views, the Original view's entry; the scheme handler
+    Originals/                # the PDF, image, player, text and no-preview views, the More menu (ios-originals.md)
     Agent/                    # conversations, the stream, the composer
     Account/
     Resources/                # Localizable.xcstrings, the asset catalog, the bundled reader page

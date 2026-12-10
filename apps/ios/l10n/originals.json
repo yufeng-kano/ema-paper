@@ -1,0 +1,262 @@
+{
+  "originals.audio.failed": {
+    "en": "This audio file can’t be played",
+    "zh-TW": "無法播放這個聲音檔"
+  },
+  "originals.back.hint": {
+    "en": "Goes back to where you were in the document.",
+    "zh-TW": "回到你剛才在文件中的位置。"
+  },
+  "originals.convert": {
+    "en": "Convert to Markdown…",
+    "zh-TW": "轉換成 Markdown…"
+  },
+  "originals.convert.body": {
+    "en": "It becomes a document you can read, mark and talk to, and stays where it is under its name. The parse agent’s model converts it, and each page costs your plan’s credits.",
+    "zh-TW": "它會變成可以閱讀、標記和對話的文件，並以原本的名稱留在原處。由解析 Agent 的模型轉換，每一頁會花費你方案的點數。"
+  },
+  "originals.convert.confirm": {
+    "en": "Convert",
+    "zh-TW": "轉換"
+  },
+  "originals.convert.not_accepted": {
+    "en": "This file type can’t be converted",
+    "zh-TW": "這種檔案類型無法轉換"
+  },
+  "originals.convert.title": {
+    "en": "Convert to Markdown",
+    "zh-TW": "轉換成 Markdown"
+  },
+  "originals.download": {
+    "en": "Download",
+    "zh-TW": "下載"
+  },
+  "originals.download.size %@": {
+    "en": "Download (%@)",
+    "zh-TW": "下載（%@）"
+  },
+  "originals.export": {
+    "en": "Export…",
+    "zh-TW": "匯出…"
+  },
+  "originals.facts.added %@": {
+    "en": "Date Added: %@",
+    "zh-TW": "加入日期：%@"
+  },
+  "originals.facts.dimensions %@": {
+    "en": "Dimensions: %@",
+    "zh-TW": "尺寸：%@"
+  },
+  "originals.facts.duration %@": {
+    "en": "Duration: %@",
+    "zh-TW": "長度：%@"
+  },
+  "originals.facts.file": {
+    "en": "File Details",
+    "zh-TW": "檔案資訊"
+  },
+  "originals.facts.kind %@": {
+    "en": "Kind: %@",
+    "zh-TW": "類型：%@"
+  },
+  "originals.facts.location %@": {
+    "en": "Location: %@",
+    "zh-TW": "位置：%@"
+  },
+  "originals.facts.location.root": {
+    "en": "Files",
+    "zh-TW": "檔案"
+  },
+  "originals.facts.pages %lld": {
+    "en": "Pages: %lld",
+    "zh-TW": "頁數：%lld"
+  },
+  "originals.facts.parse": {
+    "en": "Details",
+    "zh-TW": "資訊"
+  },
+  "originals.facts.size %@": {
+    "en": "Size: %@",
+    "zh-TW": "大小：%@"
+  },
+  "originals.failure.gone": {
+    "en": "This file is no longer here.",
+    "zh-TW": "這個檔案已經不在了。"
+  },
+  "originals.failure.network": {
+    "en": "Could not reach the server.",
+    "zh-TW": "無法連線到伺服器。"
+  },
+  "originals.failure.stopped": {
+    "en": "The download stopped.",
+    "zh-TW": "下載已停止。"
+  },
+  "originals.find": {
+    "en": "Find",
+    "zh-TW": "搜尋"
+  },
+  "originals.find.field": {
+    "en": "Find in File",
+    "zh-TW": "在檔案中搜尋"
+  },
+  "originals.find.next": {
+    "en": "Next",
+    "zh-TW": "下一個"
+  },
+  "originals.find.no_text": {
+    "en": "No searchable text",
+    "zh-TW": "沒有可搜尋的文字"
+  },
+  "originals.find.none": {
+    "en": "No results",
+    "zh-TW": "找不到結果"
+  },
+  "originals.find.position %lld %lld": {
+    "en": "%1$lld / %2$lld",
+    "zh-TW": "%1$lld / %2$lld"
+  },
+  "originals.find.previous": {
+    "en": "Previous",
+    "zh-TW": "上一個"
+  },
+  "originals.find.searching": {
+    "en": "Searching…",
+    "zh-TW": "搜尋中…"
+  },
+  "originals.image.failed": {
+    "en": "This image can’t be shown",
+    "zh-TW": "無法顯示這張圖片"
+  },
+  "originals.image.failed.body": {
+    "en": "This format can’t be shown here, or the file is damaged. Quick Look may open it, or you can export it.",
+    "zh-TW": "這裡無法顯示這種格式，或是檔案已經損壞。可以試試用「快速查看」打開，或是把它匯出。"
+  },
+  "originals.media.failed.body": {
+    "en": "The format isn’t supported here, or the file is damaged. You can export it and open it in another app.",
+    "zh-TW": "這裡不支援這種格式，或是檔案已經損壞。你可以把它匯出，用其他 App 打開。"
+  },
+  "originals.more": {
+    "en": "More",
+    "zh-TW": "更多"
+  },
+  "originals.no_preview.body": {
+    "en": "The Agent can still read it in any conversation.",
+    "zh-TW": "在任何對話中，Agent 仍然可以讀取它。"
+  },
+  "originals.no_preview.title": {
+    "en": "There is no preview for this kind of file",
+    "zh-TW": "這種檔案沒有預覽"
+  },
+  "originals.open_default": {
+    "en": "Open in Default App",
+    "zh-TW": "用預設 App 打開"
+  },
+  "originals.opening": {
+    "en": "Opening the file",
+    "zh-TW": "正在開啟檔案"
+  },
+  "originals.page.field %lld": {
+    "en": "Page number, %lld pages",
+    "zh-TW": "頁碼，共 %lld 頁"
+  },
+  "originals.page.field.label": {
+    "en": "Page",
+    "zh-TW": "頁"
+  },
+  "originals.page.hint": {
+    "en": "Type a page number to go to it",
+    "zh-TW": "輸入頁碼以跳頁"
+  },
+  "originals.page.indicator %lld %lld": {
+    "en": "Page %1$lld of %2$lld",
+    "zh-TW": "第 %1$lld 頁，共 %2$lld 頁"
+  },
+  "originals.parse_failed": {
+    "en": "The conversion did not finish. The original can still be read and exported.",
+    "zh-TW": "轉換沒有完成。原檔仍然可以閱讀和匯出。"
+  },
+  "originals.pdf.corrupt": {
+    "en": "This PDF can’t be shown",
+    "zh-TW": "無法顯示這份 PDF"
+  },
+  "originals.pdf.corrupt.body": {
+    "en": "The file’s contents can’t be read. It may have been damaged when it was uploaded. You can export the original and open it in another app.",
+    "zh-TW": "檔案的內容讀不出來，可能在上傳時就已經損壞。你可以匯出原檔，用其他 App 打開看看。"
+  },
+  "originals.pdf.password.body": {
+    "en": "The password is used only on this device, to open the file. It isn’t sent to the server or saved.",
+    "zh-TW": "密碼只在這台裝置上用來開啟檔案，不會傳到伺服器，也不會儲存。"
+  },
+  "originals.pdf.password.field": {
+    "en": "Password",
+    "zh-TW": "密碼"
+  },
+  "originals.pdf.password.open": {
+    "en": "Open",
+    "zh-TW": "開啟"
+  },
+  "originals.pdf.password.title": {
+    "en": "This PDF needs a password",
+    "zh-TW": "這份 PDF 需要密碼"
+  },
+  "originals.pdf.password.wrong": {
+    "en": "That password isn’t right. Try again.",
+    "zh-TW": "密碼不對，再試一次。"
+  },
+  "originals.share": {
+    "en": "Share…",
+    "zh-TW": "分享…"
+  },
+  "originals.text.cut %@": {
+    "en": "The first %@ of the file.",
+    "zh-TW": "只顯示檔案開頭的 %@。"
+  },
+  "originals.text.failed": {
+    "en": "This file can’t be read",
+    "zh-TW": "無法讀取這個檔案"
+  },
+  "originals.thumbnails": {
+    "en": "Show Thumbnails",
+    "zh-TW": "顯示縮覽圖"
+  },
+  "originals.video.failed": {
+    "en": "This video can’t be played",
+    "zh-TW": "無法播放這部影片"
+  },
+  "originals.zoom": {
+    "en": "Zoom",
+    "zh-TW": "縮放比例"
+  },
+  "originals.zoom.actual_size": {
+    "en": "Actual Size",
+    "zh-TW": "實際大小"
+  },
+  "originals.zoom.fit_width": {
+    "en": "Fit Width",
+    "zh-TW": "符合寬度"
+  },
+  "originals.zoom.fit_window": {
+    "en": "Fit to Window",
+    "zh-TW": "符合視窗"
+  },
+  "originals.zoom.in": {
+    "en": "Zoom In",
+    "zh-TW": "放大"
+  },
+  "originals.zoom.level %@": {
+    "en": "Zoom %@",
+    "zh-TW": "縮放比例 %@"
+  },
+  "originals.zoom.level.fit %@": {
+    "en": "Zoom %@, fit",
+    "zh-TW": "縮放比例 %@，符合大小"
+  },
+  "originals.zoom.multiple %lld": {
+    "en": "Zoom to %lld×",
+    "zh-TW": "放大 %lld 倍"
+  },
+  "originals.zoom.out": {
+    "en": "Zoom Out",
+    "zh-TW": "縮小"
+  }
+}

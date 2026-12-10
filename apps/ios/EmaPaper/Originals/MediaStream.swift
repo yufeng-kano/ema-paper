@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 /// Feeds the system's player a kept file in the ranges it asks for, from `…/file` with the
 /// bearer token in a header, so a video starts before it has all arrived and a seek reads
-/// only what it needs (docs/ios.md § The document view).
+/// only what it needs (docs/ios-originals.md § The player).
 final class MediaStream: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     /// What a ranged answer says of the whole file.
     struct Information: Equatable {
