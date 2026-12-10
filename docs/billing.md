@@ -533,6 +533,7 @@ Pay's own backend is **Dodo Payments**, which is the merchant of record (tax, in
 - `credits_available` is the balance a charge is measured against (§ Top-up packs).
 - `pack_checkout_available` is whether this user can buy a pack now: Pay reachable with its checkout open, a pack on sale, and the current period a paid plan's.
 - `pay_reachable` is `false` when Pay could not be reached and `null` with Pay unconfigured; in both cases `checkout_available` is `false`.
+- The iOS app's token gets the answer without `checkout_available`, `pack_checkout_available` and `pay_reachable` ([api.md](./api.md) § The app's bearer).
 - `period.source` is `subscription`, `grant` or `free` (§ Periods).
 - `plan_grant` is the bank and its open granted period, null for a user who never redeemed days and was never granted any (§ Redeem codes, § Operator grants).
 
