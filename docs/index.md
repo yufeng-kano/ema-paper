@@ -84,9 +84,9 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[ios-editor.md](./ios-editor.md)** — the app's native reader and editor: the web's parser in Swift, math, figures, outline, folds, find, block editing, saving with the revision, undo, and the notes with excerpts and backlinks.
   - Read: anything under `apps/ios/EmaPaper/Editor`, or a change to the parser's rules in `app/lib/markdown.ts`, which the app ports.
   - Not here: the web's own rules, which it follows (web.md § Result viewer).
-- **[mac.md](./mac.md)** — the Mac app built from the iOS target with Mac Catalyst, and the plan for bringing the app to the web's features: the platform, the Mac App Store's rules, the Mac shell and its menus, and the parts of the work with their rules.
-  - Read: anything that differs on the Mac, the menu bar, the Mac entitlements, or a feature the app takes over from the web.
-  - Not here: what each part does (its own doc, listed in mac.md § Parts).
+- **[mac.md](./mac.md)** — the native macOS app in `apps/macos`: why native and not Catalyst, the model layer it shares with the iOS app (`apps/shared/EmaCore`), the platform and the Mac App Store's rules, the design, the windows and menu bar, the screens and tests.
+  - Read: anything under `apps/macos` or `apps/shared`, or a feature the Mac app takes over from the web.
+  - Not here: the rules each screen follows (web.md, and the ios-*.md part docs for what EmaCore implements).
 - **[ios-settings.md](./ios-settings.md)** — the native app's settings: the sections and their layout on a phone, a tablet and the Mac, the theme and the body margins, the preferences, the Usage section without purchase, the Agent section (parse and chat settings, instructions, memory, skills, subagents), API keys, the MCP connector, the caches, the routes and the tests.
   - Read: anything under `apps/ios/EmaPaper/Settings` or `API/SettingsAPI.swift`.
   - Not here: the contract the Usage section renders (billing.md); the web's dialog (web.md § The settings dialog).
