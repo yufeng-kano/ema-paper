@@ -364,12 +364,10 @@ struct OpenDocumentView: View {
             .pickerStyle(.inline)
             Button("originals.zoom.actual_size") { controller.zoomToActualSize() }
         } label: {
-            if let scale {
-                Text(verbatim: scale.formatted(.percent.precision(.fractionLength(0))))
-                    .monospacedDigit()
-            } else {
-                Text(verbatim: "–")
-            }
+            // A width that holds 1600%: the toolbar measures a hidden-indicator menu short.
+            Text(verbatim: scale?.formatted(.percent.precision(.fractionLength(0))) ?? "–")
+                .monospacedDigit()
+                .frame(width: 46)
         }
         .menuIndicator(.hidden)
         .accessibilityLabel(scale.map { level in
