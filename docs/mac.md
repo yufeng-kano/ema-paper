@@ -35,13 +35,15 @@ apps/
       SignIn/            # the sign-in window
       Main/              # the main window: the split view, the sidebar, the window's state
       Files/             # the Files table, Recently Deleted, the parse sheets
-      Document/          # the document's screen and its own window
-      Agent/             # the Agent column
+      Document/          # the document's screen, its toolbar, the notes beside and its own window
+      Editor/            # the editor: one NSTextView on TextKit 2, its blocks, gutter, menus, math and pictures
+      Originals/         # the Original pane: PDFKit, the image view, the player, text, Quick Look
+      Agent/             # the Agent column: the thread, the answers, the composer, the conversation list
       Settings/          # the Settings scene
       Account/           # the AI data notice
       Commands/          # the menu bar
-      Resources/         # Localizable.xcstrings, the asset catalog
-    EmaPaperMacTests/    # the screen tests
+      Resources/         # Localizable.xcstrings, the asset catalog, the privacy manifest
+    EmaPaperMacTests/    # the screen tests, one file per part, and the window state's
 ```
 
 - A file moves into `EmaCore` when it compiles on both platforms without a view. A file that needs a platform type keeps it behind `#if canImport(UIKit)` / `#if canImport(AppKit)` only for a small value such as a colour or an image; anything larger stays in its app.
