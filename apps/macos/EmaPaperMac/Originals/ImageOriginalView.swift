@@ -143,15 +143,18 @@ final class CheckerView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
+        // A view draws past its bounds unless it clips (macOS 14): the squares stay on the picture.
+        let rect = dirtyRect.intersection(bounds)
+        guard !rect.isEmpty else { return }
         NSColor.white.setFill()
-        dirtyRect.fill()
+        rect.fill()
         NSColor(red: 0xe5 / 255, green: 0xe5 / 255, blue: 0xea / 255, alpha: 1).setFill()
         let side = 16 / max(magnification, 0.01)
-        let first = (column: Int(dirtyRect.minX / side), row: Int(dirtyRect.minY / side))
-        let last = (column: Int(dirtyRect.maxX / side), row: Int(dirtyRect.maxY / side))
+        let first = (column: Int(rect.minX / side), row: Int(rect.minY / side))
+        let last = (column: Int(rect.maxX / side), row: Int(rect.maxY / side))
         for row in first.row...last.row {
             for column in first.column...last.column where (row + column) % 2 == 1 {
-                CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side).fill()
+                CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side).intersection(rect).fill()
             }
         }
     }
