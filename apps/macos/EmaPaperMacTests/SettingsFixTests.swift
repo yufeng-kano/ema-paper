@@ -1,0 +1,163 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import EmaPaper
+
+/// The Agent tab's inline editors against what a reader does while an answer is out: a
+/// refused save, a tab left and opened again, a read that lands late. Each view is hosted in
+/// a window of its own on a stub whose `PUT`s are refused; a gate holds the request a test
+/// is about until the view has drawn what came before its answer.
+@Suite(.serialized) struct SettingsFixTests {
+    /// The stub's state: the routes it saw, the registry and the memory file it answers, and
+    /// the route held at the gate.
+    final class Stub: Sendable {
+        let seen = Locked<[String]>([])
+        let agents = Locked(SettingsTests.agents)
+        let memoryFile = Locked(SettingsScreenTests.memoryFile)
+        let held = Locked<String?>(nil)
+        let gate = DispatchSemaphore(value: 0)
+
+        func count(_ route: String) -> Int {
+            seen.withLock { $0.filter { $0 == route }.count }
+        }
+    }
+
+    /// An app signed in on a stub that answers the Agent tab's reads and refuses every `PUT`.
+    @MainActor static func app() -> (AppModel, Stub) {
+        let stub = Stub()
+        let (session, config) = StubURLProtocol.session { request, _ in
+            let route = "\(request.httpMethod ?? "") \(request.url!.path())"
+            stub.seen.withLock { $0.append(route) }
+            if stub.held.withLock({ $0 == route }) {
+                _ = stub.gate.wait(timeout: .now() + 10)
+            }
+            switch route {
+            case "GET /api/me": return .json(SettingsScreenTests.me)
+            case "GET /api/agents": return .json(stub.agents.withLock { $0 })
+            case "GET /api/agents/chat/models": return .json(SettingsScreenTests.models)
+            case "GET /api/agents/chat/memory-file": return .json(stub.memoryFile.withLock { $0 })
+            case let route where route.hasPrefix("PUT "): return .json(#"{"error": {"type": "server_error", "message": "Not now"}}"#, status: 500)
+            default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
+            }
+        }
+        let app = AppModel(
+            config: config, session: session,
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            caches: AccountCaches(
+                cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString),
+                originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString)
+            )
+        )
+        return (app, stub)
+    }
+
+    /// `view` in a window of its own, open until the test closes it.
+    @MainActor static func host(_ view: some View, app: AppModel) -> NSWindow {
+        let size = CGSize(width: 680, height: 520)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.contentViewController = NSHostingController(rootView: AnyView(view.environment(app)))
+        window.setContentSize(size)
+        window.orderFrontRegardless()
+        return window
+    }
+
+    /// Waits up to five seconds for `condition`.
+    @MainActor static func until(_ condition: () -> Bool) async throws {
+        for _ in 0..<100 where !condition() {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// The views of `window`, outermost first.
+    @MainActor static func views(_ window: NSWindow) -> [NSView] {
+        func collect(_ view: NSView) -> [NSView] {
+            [view] + view.subviews.flatMap(collect)
+        }
+        return window.contentView.map(collect) ?? []
+    }
+
+    /// The TextEditors' text views shown in `window`.
+    @MainActor static func textViews(_ window: NSWindow) -> [NSTextView] {
+        views(window).compactMap { $0 as? NSTextView }.filter { !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// Types `text` at the end of `field`, as the reader would.
+    @MainActor static func type(_ text: String, into field: NSTextView) {
+        field.insertText(text, replacementRange: NSRange(location: (field.string as NSString).length, length: 0))
+    }
+
+    /// A refused Save keeps what the reader typed: the settings put back are not a fresh
+    /// answer to show over the draft.
+    @Test @MainActor func aRefusedSaveKeepsTheTypedInstructions() async throws {
+        let (app, stub) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        let window = Self.host(Form { SettingsInstructionsRows(model: store.agents, agentName: "chat", maxChars: 4000) }.formStyle(.grouped), app: app)
+        defer { window.close() }
+        try await Self.until { Self.textViews(window).first?.string == "Be brief." }
+        Self.type(" Cite the page.", into: try #require(Self.textViews(window).first))
+        let draft = "Be brief. Cite the page."
+
+        // Save's request, held until the settings it shows at once are drawn.
+        stub.held.withLock { $0 = "PUT /api/agents/chat/settings" }
+        let saving = Task { await store.agents.saveInstructions("chat", text: draft, answerLanguage: "zh-TW", translateLanguage: nil) }
+        try await Self.until { stub.count("PUT /api/agents/chat/settings") == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.agents.agent("chat")?.settings.instructions == draft)
+        stub.gate.signal()
+        #expect(await saving.value == false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.agents.agent("chat")?.settings.instructions == "Be brief.")
+        #expect(store.agents.error != nil)
+        #expect(Self.textViews(window).first?.string == draft)
+    }
+
+    /// Leaving the tab and coming back keeps the draft; the saved instructions are not put
+    /// over it.
+    @Test @MainActor func theInstructionsDraftOutlivesTheTabBeingLeft() async throws {
+        let (app, _) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        let tabs = TabsShown()
+        let window = Self.host(Tabs(shown: tabs) { Form { SettingsInstructionsRows(model: store.agents, agentName: "chat", maxChars: 4000) }.formStyle(.grouped) }, app: app)
+        defer { window.close() }
+        try await Self.until { Self.textViews(window).first?.string == "Be brief." }
+        Self.type(" Cite the page.", into: try #require(Self.textViews(window).first))
+
+        tabs.tab = 1
+        try await Self.until { Self.textViews(window).isEmpty }
+        #expect(Self.textViews(window).isEmpty)
+        tabs.tab = 0
+        try await Self.until { !Self.textViews(window).isEmpty }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(Self.textViews(window).first?.string == "Be brief. Cite the page.")
+    }
+}
+
+/// Which of `Tabs`' two tabs shows.
+@MainActor @Observable final class TabsShown {
+    var tab = 0
+}
+
+/// `content` in the first of two tabs: leaving it and coming back keeps its state, as the
+/// Settings window's tabs do.
+private struct Tabs<Content: View>: View {
+    @Bindable var shown: TabsShown
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        TabView(selection: $shown.tab) {
+            content
+                .tabItem { Text(verbatim: "One") }
+                .tag(0)
+            Text(verbatim: "Elsewhere")
+                .tabItem { Text(verbatim: "Two") }
+                .tag(1)
+        }
+    }
+}

@@ -159,6 +159,8 @@ struct SettingsInstructionsRows: View {
     @State private var text = ""
     @State private var answerLanguage: String?
     @State private var translateLanguage: String?
+    /// The saved values the editor last showed; nil until they were read.
+    @State private var base: AgentSettings?
     @State private var isSaving = false
     @State private var showsContext = false
 
@@ -167,6 +169,10 @@ struct SettingsInstructionsRows: View {
     private var textChanged: Bool { text != (saved?.instructions ?? "") }
     private var languagesChanged: Bool {
         isChat && (answerLanguage != saved?.answerLanguage || translateLanguage != saved?.translateLanguage)
+    }
+    /// Something typed or picked over what the editor last showed.
+    private var hasDraft: Bool {
+        text != (base?.instructions ?? "") || answerLanguage != base?.answerLanguage || translateLanguage != base?.translateLanguage
     }
     private var isOver: Bool { maxChars.map { settingsLength(text) > $0 } ?? false }
 
@@ -198,12 +204,14 @@ struct SettingsInstructionsRows: View {
             }
         }
         .padding(.vertical, 2)
-        .onAppear(perform: reset)
-        // A fresh answer replaces what shows, never a draft being edited.
-        .onChange(of: saved) { old, _ in
-            if text == (old?.instructions ?? ""), answerLanguage == old?.answerLanguage, translateLanguage == old?.translateLanguage {
-                reset()
-            }
+        // A fresh answer, or the tab opened again, replaces what shows, never a draft being
+        // edited. A draft is judged against what the editor showed, not the previous
+        // answer: a refused save puts back settings the draft itself had replaced.
+        .onAppear {
+            if !hasDraft { reset() }
+        }
+        .onChange(of: saved) {
+            if !hasDraft { reset() }
         }
         .sheet(isPresented: $showsContext) {
             SettingsContextSheet(model: model)
@@ -242,6 +250,7 @@ struct SettingsInstructionsRows: View {
         text = saved?.instructions ?? ""
         answerLanguage = saved?.answerLanguage
         translateLanguage = saved?.translateLanguage
+        base = saved
     }
 
     private func save() {
