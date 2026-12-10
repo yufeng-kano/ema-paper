@@ -45,6 +45,8 @@ struct AgentColumn: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
     let state: WindowState
+    /// The document's ask this column last saw waiting (`WindowState.pendingAsk`).
+    @State private var seenAsk: AgentAsk?
 
     private var store: AgentStore { AgentStore.of(state) }
 
@@ -89,6 +91,15 @@ struct AgentColumn: View {
         .onChange(of: libraryHeld) { _, held in
             if !held, wanted.isLibrary, store.library?.scope != wanted {
                 Task { await take(wanted) }
+            }
+        }
+        // An ask is the document's that showed when it was made: one not yet taken goes when
+        // the window moves, and when the column closes. One made since is the next column's.
+        .onChange(of: state.pendingAsk, initial: true) { _, ask in seenAsk = ask }
+        .onChange(of: state.place) { state.pendingAsk = nil }
+        .onDisappear {
+            if state.pendingAsk == seenAsk {
+                state.pendingAsk = nil
             }
         }
     }
@@ -242,9 +253,10 @@ struct AgentPanel: View {
             store.newChatsTaken = request
             startNew()
         }
-        // What a document asked for, once the conversation it goes to has been read.
+        // What a document asked for, once the conversation it goes to has been read: only by
+        // the document's own conversations, beside it.
         .onChange(of: AskKey(ask: state.pendingAsk, ready: !model.isLoading), initial: true) { _, key in
-            guard let asked = key.ask, key.ready else { return }
+            guard let asked = key.ask, key.ready, case .document(let id) = model.scope, state.place == .document(id) else { return }
             state.pendingAsk = nil
             handle(asked)
         }
