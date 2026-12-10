@@ -14,8 +14,9 @@ struct AgentComposer: View {
     let library: LibraryModel
     /// The panel's request for focus: a new conversation, an ask that waits.
     let focusRequest: Int
-    let locale: String
     let onSend: () -> Void
+    /// The ring card's *Compact now*.
+    let onCompact: () -> Void
     @Environment(AppModel.self) private var app
     @State private var focused = false
     /// The composer's own request for focus: the Commands control.
@@ -253,7 +254,7 @@ struct AgentComposer: View {
                 AgentModelPill(model: model)
                     .padding(.leading, 6)
             }
-            AgentContextRing(model: model, locale: locale)
+            AgentContextRing(model: model, onCompact: onCompact)
             Spacer(minLength: 4)
             if model.liveTurnID != nil {
                 Button {
@@ -511,7 +512,7 @@ private struct AgentModelPill: View {
 /// context ring).
 private struct AgentContextRing: View {
     let model: AgentModel
-    let locale: String
+    let onCompact: () -> Void
     @State private var showsCard = false
 
     /// The fill, 0…1; nil on the draft and while the size is unknown.
@@ -550,7 +551,11 @@ private struct AgentContextRing: View {
         .accessibilityLabel(Text("agent.ring"))
         .accessibilityValue(Text(verbatim: label))
         .popover(isPresented: $showsCard, arrowEdge: .top) {
-            AgentContextCard(model: model, locale: locale)
+            // The card closes first: the AI notice may be asked before it compacts.
+            AgentContextCard(model: model) {
+                showsCard = false
+                onCompact()
+            }
         }
     }
 }
@@ -558,7 +563,7 @@ private struct AgentContextRing: View {
 /// The ring's card: the tokens, the cache's state, the idle compaction switch and Compact now.
 private struct AgentContextCard: View {
     let model: AgentModel
-    let locale: String
+    let onCompact: () -> Void
 
     var body: some View {
         let conversation = model.conversation
@@ -588,9 +593,7 @@ private struct AgentContextCard: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .disabled(model.chatSettings == nil)
-            Button("agent.ring.compact_now") {
-                Task { await model.compactNow(locale: locale) }
-            }
+            Button("agent.ring.compact_now", action: onCompact)
             .controlSize(.small)
             .disabled(conversation?.compactable != true || model.liveTurnID != nil || model.isSending)
         }

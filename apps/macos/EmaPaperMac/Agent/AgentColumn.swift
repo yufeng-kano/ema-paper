@@ -203,14 +203,17 @@ struct AgentPanel: View {
             AgentThreadView(
                 model: model,
                 followRequest: followRequest,
-                locale: locale
+                locale: locale,
+                afterConsent: afterConsent
             )
             AgentComposer(
                 model: model,
                 library: library,
                 focusRequest: focusRequest,
-                locale: locale,
-                onSend: { send() }
+                onSend: { send() },
+                onCompact: {
+                    afterConsent { Task { await model.compactNow(locale: locale) } }
+                }
             )
         }
         .environment(\.openURL, OpenURLAction(handler: open))
@@ -361,19 +364,24 @@ struct AgentPanel: View {
         focusRequest += 1
     }
 
-    /// Sends what the composer holds; nothing goes to a model before the reader agreed to the
-    /// AI notice, which the window asks (docs/ios.md § Screens, *The AI notice*).
+    /// Sends what the composer holds.
     private func send(onlyAsked: Bool = false) {
         guard model.canSend else { return }
         let model = model
         let locale = locale
-        let go: () -> Void = {
+        afterConsent {
             Task {
                 if await model.send(locale: locale, onlyAsked: onlyAsked) {
                     followRequest += 1
                 }
             }
         }
+    }
+
+    /// Runs what goes to a model, a send, *Compact now* or an edited message saved, once the
+    /// reader agreed to the AI notice, which the window asks first (docs/ios.md § Screens,
+    /// *The AI notice*).
+    private func afterConsent(_ go: @escaping () -> Void) {
         if app.hasAIConsent {
             go()
         } else {
