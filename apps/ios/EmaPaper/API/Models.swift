@@ -22,6 +22,10 @@ struct Me: Decodable, Sendable {
         let selectionMaxChars: Int
         /// How long the Trash keeps an item; 0 is for ever, nil an answer without it.
         let trashRetentionDays: Int?
+        /// The caps the settings' editors count against (docs/ios-settings.md § Agent).
+        let promptMaxChars: Int?
+        let instructionsMaxChars: Int?
+        let memoryMaxChars: Int?
 
         enum CodingKeys: String, CodingKey {
             case uploadMaxBytes = "upload_max_bytes"
@@ -32,6 +36,9 @@ struct Me: Decodable, Sendable {
             case attachmentExtensions = "attachment_extensions"
             case selectionMaxChars = "selection_max_chars"
             case trashRetentionDays = "trash_retention_days"
+            case promptMaxChars = "prompt_max_chars"
+            case instructionsMaxChars = "instructions_max_chars"
+            case memoryMaxChars = "memory_max_chars"
         }
     }
 
@@ -40,10 +47,13 @@ struct Me: Decodable, Sendable {
     let creditsRemaining: Double
     let chatMinCredits: Double
     let defaultView: String
+    /// The parse agent's switch: whether an uploaded PDF or image is converted on arrival.
+    let autoConvert: Bool?
     let limits: Limits
 
     enum CodingKeys: String, CodingKey {
         case user, plan, limits
+        case autoConvert = "auto_convert"
         case creditsRemaining = "credits_remaining"
         case chatMinCredits = "chat_min_credits"
         case defaultView = "default_view"

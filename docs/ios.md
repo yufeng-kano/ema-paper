@@ -7,6 +7,7 @@ The native iPhone and iPad app: SwiftUI, in `apps/ios`. It is a second client of
 What the app does:
 
 - signs the reader in ([auth.md](./auth.md) § 4, *The iOS app*);
+- has the web's settings but buying: general, preferences, account, usage, the agents' settings with memory, skills and subagents, API keys and the MCP connector ([ios-settings.md](./ios-settings.md));
 - shows the Files library and puts it in order: folders, move, rename, copy, the Trash and Put Back;
 - uploads a PDF or an image to be parsed into a folder, from Files, Photos or the document scanner;
 - opens a document: its text with figures and math, its notes, and its original;
@@ -15,7 +16,7 @@ What the app does:
 
 What it leaves to the web app:
 
-- buying: plans, top-up packs, checkout, the customer portal and redeem codes. The app shows the plan, the credits and the limits as facts ([mac.md](./mac.md) § App Store);
+- buying: plans, top-up packs, checkout, the customer portal and redeem codes. The app shows the plan, the credits and the limits as facts ([mac.md](./mac.md) § App Store, [ios-settings.md](./ios-settings.md) § Usage);
 - the operator console.
 
 Everything else the web app does, the app does too, with its token on the control plane ([api.md](./api.md) § The app's bearer, [mac.md](./mac.md) § Parts).
@@ -85,6 +86,7 @@ What each screen calls:
 | Screen | Routes |
 |--------|--------|
 | Account | `GET /api/me` |
+| Settings | the routes of [ios-settings.md](./ios-settings.md) § Code |
 | Files | `GET /v1/library`, `GET /v1/library/trash`, `POST /v1/library/{new_folder,move,rename,copy,trash,put_back,undo}` |
 | Upload | `POST /v1/parse` with `folder` |
 | Document | `GET /v1/library/documents/{id}`, `…/doc.md`, `…/notes.md`, `PUT …/notes.md`, `…/figures/…`, `…/images/{name}`, `…/original`, `…/file` |
@@ -217,6 +219,7 @@ apps/ios/
     Document/                 # the document, notes and original views; the scheme handler
     Agent/                    # conversations, the stream, the composer
     Account/
+    Settings/                 # the settings: general, preferences, usage, the agents, API keys, MCP (docs/ios-settings.md)
     Resources/                # Localizable.xcstrings, the asset catalog, the bundled reader page
   EmaPaperTests/              # Swift Testing
 ```

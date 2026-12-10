@@ -4,6 +4,7 @@ import SwiftUI
 /// (docs/ios.md § Screens).
 struct AccountView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
     @State private var legalPage: URL?
     @State private var showsDelete = false
     @State private var typedEmail = ""
@@ -27,8 +28,8 @@ struct AccountView: View {
                 ProgressView()
             }
             Section {
-                Button("account.privacy") { legalPage = model.config.webURL.appending(path: "privacy") }
-                Button("account.terms") { legalPage = model.config.webURL.appending(path: "terms") }
+                Button("account.privacy") { openLegal(model.config.webURL.appending(path: "privacy")) }
+                Button("account.terms") { openLegal(model.config.webURL.appending(path: "terms")) }
                 NavigationLink("account.acknowledgements") {
                     ScrollView {
                         // The repository's notices, bundled as they are.
@@ -57,11 +58,13 @@ struct AccountView: View {
                 }
             }
         }
+        #if !targetEnvironment(macCatalyst)
         .sheet(isPresented: Binding(get: { legalPage != nil }, set: { if !$0 { legalPage = nil } })) {
             if let legalPage {
                 SafariView(url: legalPage).ignoresSafeArea()
             }
         }
+        #endif
         .sheet(isPresented: $showsDelete) {
             NavigationStack {
                 Form {
@@ -124,5 +127,15 @@ struct AccountView: View {
         .navigationTitle("account.title")
         .navigationBarTitleDisplayMode(.large)
         .refreshable { await model.loadMe() }
+    }
+
+    /// The in-app browser on an iPhone and an iPad; the Mac has none, and opens the default
+    /// browser (docs/mac.md § Platform).
+    private func openLegal(_ url: URL) {
+        #if targetEnvironment(macCatalyst)
+        openURL(url)
+        #else
+        legalPage = url
+        #endif
     }
 }
