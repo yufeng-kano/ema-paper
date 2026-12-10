@@ -182,6 +182,7 @@ struct AgentPanel: View {
     let store: AgentStore
     @Environment(AppModel.self) private var app
     @Environment(\.controlActiveState) private var activeState
+    @Environment(\.openWindow) private var openWindow
     @State private var showsList = false
     /// Bumped to give the composer's field focus.
     @State private var focusRequest = 0
@@ -403,7 +404,7 @@ struct AgentPanel: View {
 
     /// A link in an answer: the web opens in the browser; `/files?folder=` and
     /// `/files?document=`, the two the agent writes (docs/web.md § The Files page's Agent
-    /// card, *Links to the library*), move the window there.
+    /// card, *Links to the library*), are followed by `follow`.
     private func open(_ url: URL) -> OpenURLAction.Result {
         if url.scheme == "https" || url.scheme == "http" {
             return .systemAction
@@ -415,8 +416,22 @@ struct AgentPanel: View {
             return .handled
         }
         guard let place = Self.place(for: url, in: library) else { return .discarded }
-        state.go(place)
+        Self.follow(place, from: state) { openWindow(id: "document", value: $0) }
         return .handled
+    }
+
+    /// Takes the window where a link of the agent's to the library goes. A document's own
+    /// window stays on its document, whose conversations its column shows: another document
+    /// opens in a window of its own, as *Open in New Window* does, and a folder, which only
+    /// the main window shows, is not followed.
+    static func follow(_ place: WindowState.Place, from state: WindowState, openDocument: (Int) -> Void) {
+        guard state.isDocumentWindow else {
+            state.go(place)
+            return
+        }
+        if case .document(let id) = place, place != state.place {
+            openDocument(id)
+        }
     }
 
     /// Where a link of the agent's to the library takes the window, as `MainWindow` opens an
