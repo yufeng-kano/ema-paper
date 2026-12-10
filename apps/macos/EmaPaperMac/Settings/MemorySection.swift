@@ -33,20 +33,23 @@ struct SettingsMemorySections: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
-            HStack(spacing: 12) {
-                Picker("settings.memory.kind", selection: $memories.filter) {
-                    ForEach([nil] + MemoryItem.kinds.map(Optional.some), id: \.self) { kind in
-                        Text(verbatim: "\(filterTitle(kind)) \(memories.count(of: kind).formatted())").tag(kind)
-                    }
+            // The segmented filter beside the search where both fit, above it where they
+            // don't, and a menu where the segments alone are wider than the pane.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    filterPicker.pickerStyle(.segmented).fixedSize()
+                    Spacer(minLength: 8)
+                    searchField.frame(width: 160)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                Spacer()
-                TextField("settings.memory.search", text: $memories.search, prompt: Text("settings.memory.search"))
-                    .textFieldStyle(.roundedBorder)
-                    .labelsHidden()
-                    .frame(width: 160)
+                VStack(alignment: .leading, spacing: 8) {
+                    filterPicker.pickerStyle(.segmented).fixedSize()
+                    searchField
+                }
+                HStack(spacing: 12) {
+                    filterPicker.pickerStyle(.menu).fixedSize()
+                    Spacer(minLength: 8)
+                    searchField.frame(width: 160)
+                }
             }
             let shown = memories.shown
             if shown.isEmpty, memories.hasLoaded {
@@ -112,6 +115,23 @@ struct SettingsMemorySections: View {
             }
             .settingsFooter()
         }
+    }
+
+    private var filterPicker: some View {
+        @Bindable var memories = memories
+        return Picker("settings.memory.kind", selection: $memories.filter) {
+            ForEach([nil] + MemoryItem.kinds.map(Optional.some), id: \.self) { kind in
+                Text(verbatim: "\(filterTitle(kind)) \(memories.count(of: kind).formatted())").tag(kind)
+            }
+        }
+        .labelsHidden()
+    }
+
+    private var searchField: some View {
+        @Bindable var memories = memories
+        return TextField("settings.memory.search", text: $memories.search, prompt: Text("settings.memory.search"))
+            .textFieldStyle(.roundedBorder)
+            .labelsHidden()
     }
 
     private func filterTitle(_ kind: String?) -> String {

@@ -183,6 +183,10 @@ import Testing
         try await ScreenTests.show("settings-skill-editor", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 640)) { true }
         let subagent = try #require(store.extensions.subagents.first)
         try await ScreenTests.show("settings-subagent-editor", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680)) { true }
+        // Read only: the editor's *view only* note and bash greyed out with its own note.
+        var readOnly = subagent
+        readOnly.writes = false
+        try await ScreenTests.show("settings-subagent-editor-read-only", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: readOnly, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680)) { true }
         try await ScreenTests.show("settings-delete-account", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360)) { true }
         try await ScreenTests.show("settings-delete-account-dark", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: true) { true }
         Self.expectOnlyReads(seen)
