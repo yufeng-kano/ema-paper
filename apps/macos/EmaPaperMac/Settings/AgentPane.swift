@@ -180,7 +180,9 @@ struct SettingsPromptRow: View {
 }
 
 /// *Advanced: replace the whole system prompt*: closed unless the prompt is not the
-/// default; inside, what a replaced prompt gives up, and the prompt's row.
+/// default; inside, what a replaced prompt gives up, and the prompt's row. Once open it
+/// closes only when the reader closes it: *Restore Default* shows the default at once, and
+/// closing then would take away the prompt sheet still waiting on its save.
 struct SettingsAdvancedPrompt: View {
     let model: AgentSettingsModel
     let agentName: String
@@ -188,9 +190,11 @@ struct SettingsAdvancedPrompt: View {
     let maxChars: Int?
     @State private var isOpen: Bool?
 
+    private var isEdited: Bool { model.agent(agentName)?.settings.prompt != nil }
+
     var body: some View {
         DisclosureGroup("settings.agent.advanced", isExpanded: Binding(
-            get: { isOpen ?? (model.agent(agentName)?.settings.prompt != nil) },
+            get: { isOpen ?? isEdited },
             set: { isOpen = $0 }
         )) {
             Text(note)
@@ -198,6 +202,9 @@ struct SettingsAdvancedPrompt: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             SettingsPromptRow(model: model, agentName: agentName, maxChars: maxChars)
+        }
+        .onChange(of: isEdited, initial: true) {
+            if isEdited, isOpen == nil { isOpen = true }
         }
     }
 }

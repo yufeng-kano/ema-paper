@@ -22,6 +22,9 @@ import Testing
         }
     }
 
+    /// The registry with the chat agent's prompt replaced.
+    static let editedPrompt = SettingsTests.agents.replacingOccurrences(of: #"{"model": null, "prompt": null"#, with: #"{"model": null, "prompt": "You are my agent.""#)
+
     /// An app signed in on a stub that answers the Agent tab's reads and refuses every `PUT`.
     @MainActor static func app() -> (AppModel, Stub) {
         let stub = Stub()
@@ -82,6 +85,11 @@ import Testing
     /// The TextEditors' text views shown in `window`.
     @MainActor static func textViews(_ window: NSWindow) -> [NSTextView] {
         views(window).compactMap { $0 as? NSTextView }.filter { !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// The height of the form's content: a disclosure group that closes makes it shorter.
+    @MainActor static func formHeight(_ window: NSWindow) -> CGFloat? {
+        views(window).lazy.compactMap { $0 as? NSScrollView }.first?.documentView?.frame.height
     }
 
     /// Types `text` at the end of `field`, as the reader would.
@@ -191,6 +199,53 @@ import Testing
         try await Task.sleep(for: .milliseconds(300))
         #expect(store.agents.memoryFile?.text == "# Notes\n")
         #expect(Self.textViews(window).first?.string == "# Notes\n- Units are SI.\n- Cite the page.\n- Draft.\n")
+    }
+
+    /// *Restore Default* saved on an edited prompt: the group that holds the prompt's row,
+    /// and so its sheet, stays open while the `PUT` is out and after it is refused.
+    @Test @MainActor func restoringTheDefaultKeepsTheAdvancedGroupOpen() async throws {
+        let (app, stub) = Self.app()
+        stub.agents.withLock { $0 = Self.editedPrompt }
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        #expect(store.agents.agent("chat")?.settings.prompt == "You are my agent.")
+        let window = Self.host(Form { SettingsAdvancedPrompt(model: store.agents, agentName: "chat", note: "settings.agent.advanced_note", maxChars: 20000) }.formStyle(.grouped), app: app)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        let open = try #require(Self.formHeight(window))
+
+        stub.held.withLock { $0 = "PUT /api/agents/chat/settings" }
+        let saving = Task { await store.agents.savePrompt("chat", "You are the agent.") }
+        try await Self.until { stub.count("PUT /api/agents/chat/settings") == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.agents.agent("chat")?.settings.prompt == nil)
+        #expect(Self.formHeight(window) == open)
+        stub.gate.signal()
+        #expect(await saving.value == false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.agents.agent("chat")?.settings.prompt == "You are my agent.")
+        #expect(Self.formHeight(window) == open)
+    }
+
+    /// Closed on the default prompt, the group opens when a fresh registry shows it edited,
+    /// as a cached registry read first would.
+    @Test @MainActor func theAdvancedGroupOpensWhenTheRegistryShowsAnEditedPrompt() async throws {
+        let (app, stub) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        #expect(store.agents.agent("chat")?.settings.prompt == nil)
+        let window = Self.host(Form { SettingsAdvancedPrompt(model: store.agents, agentName: "chat", note: "settings.agent.advanced_note", maxChars: 20000) }.formStyle(.grouped), app: app)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        let closed = try #require(Self.formHeight(window))
+
+        stub.agents.withLock { $0 = Self.editedPrompt }
+        await store.agents.load()
+        #expect(store.agents.agent("chat")?.settings.prompt == "You are my agent.")
+        try await Self.until { (Self.formHeight(window) ?? 0) > closed }
+        #expect((Self.formHeight(window) ?? 0) > closed)
     }
 }
 
