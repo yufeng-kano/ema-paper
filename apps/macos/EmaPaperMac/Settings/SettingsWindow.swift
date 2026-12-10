@@ -1,32 +1,89 @@
 import SwiftUI
 
-/// The sections of the Settings window (docs/mac.md § Windows and menus).
+/// The sections of the Settings window (docs/mac.md § Windows and menus), in the web's order
+/// (docs/ios-settings.md § The screen).
 enum SettingsTab: String, CaseIterable, Hashable {
     case general, preferences, account, usage, agent, keys, mcp
 
     /// The tab the next opening of Settings shows: the account menu's *Usage* asks for it.
-    @MainActor static var requested: SettingsTab?
+    /// It is observed, so a Settings window already open turns to it as well.
+    @MainActor static var requested: SettingsTab? {
+        get { SettingsRequest.shared.tab }
+        set { SettingsRequest.shared.tab = newValue }
+    }
 }
 
-/// The app's Settings window, ⌘, (docs/mac.md § Screens, *Settings*): a toolbar tab per
-/// section (built in its own step).
+/// Where `SettingsTab.requested` is kept: an observed value, which a static property alone
+/// is not.
+@MainActor
+@Observable
+private final class SettingsRequest {
+    static let shared = SettingsRequest()
+    var tab: SettingsTab?
+}
+
+/// The app's Settings window, ⌘, (docs/mac.md § Screens, *Settings*; docs/ios-settings.md):
+/// the system's settings window with a toolbar tab per section, each a grouped `Form`.
+/// It holds the signed-in account's `SettingsStore`, made per user id, so a late answer
+/// for another account lands in a store no pane shows.
 struct SettingsWindow: View {
     @Environment(AppModel.self) private var app
+    /// The open tab; *General* until one was picked or asked for.
     @State private var tab: SettingsTab = .general
+    @State private var store: SettingsStore?
+
+    /// Nil while signed out: no store is made and nothing is read.
+    private var userID: Int? { app.me?.user.id ?? app.cachedUserID }
 
     var body: some View {
         TabView(selection: $tab) {
             ForEach(SettingsTab.allCases, id: \.self) { tab in
-                Text(verbatim: tab.rawValue)
-                    .frame(width: 560, height: 360)
+                pane(tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .tag(tab)
             }
         }
-        .onAppear {
-            if let requested = SettingsTab.requested {
+        // The window follows the reader's theme, as the main window does.
+        .settingsAppearance()
+        .task(id: "\(app.isSignedIn) \(userID.map(String.init) ?? "-")") {
+            guard app.isSignedIn else {
+                store = nil
+                return
+            }
+            if store == nil || store?.userID != userID {
+                store = SettingsStore(api: app.api, caches: app.caches, userID: userID)
+            }
+        }
+        .onChange(of: SettingsRequest.shared.tab, initial: true) {
+            if let requested = SettingsRequest.shared.tab {
                 tab = requested
-                SettingsTab.requested = nil
+                SettingsRequest.shared.tab = nil
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func pane(_ tab: SettingsTab) -> some View {
+        switch tab {
+        case .general:
+            SettingsGeneralPane()
+        case .account:
+            SettingsAccountPane()
+        case .mcp:
+            SettingsMCPPane()
+        case .preferences, .usage, .agent, .keys:
+            if !app.isSignedIn {
+                SettingsSignedOutPane()
+            } else if let store, store.userID == userID {
+                switch tab {
+                case .preferences: SettingsPreferencesPane(model: store.preferences)
+                case .usage: SettingsUsagePane(model: store.usage)
+                case .agent: SettingsAgentPane(store: store)
+                default: SettingsKeysPane(model: store.keys)
+                }
+            } else {
+                ProgressView()
+                    .settingsPane(idealHeight: 320)
             }
         }
     }
@@ -55,5 +112,24 @@ extension SettingsTab {
         case .keys: "key"
         case .mcp: "point.3.connected.trianglepath.dotted"
         }
+    }
+}
+
+extension View {
+    /// A pane's size in the Settings window, which takes each tab's ideal size: the web's
+    /// content width, and a tall pane scrolls inside the height it is given.
+    func settingsPane(idealHeight: CGFloat) -> some View {
+        frame(width: 680)
+            .frame(minHeight: 280, idealHeight: idealHeight, maxHeight: .infinity)
+    }
+}
+
+/// What a pane bound to the account shows while signed out.
+struct SettingsSignedOutPane: View {
+    var body: some View {
+        Text("settings.signed_out")
+            .font(.system(size: 13))
+            .foregroundStyle(.secondary)
+            .settingsPane(idealHeight: 280)
     }
 }
