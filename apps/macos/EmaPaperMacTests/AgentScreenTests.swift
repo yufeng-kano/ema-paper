@@ -101,11 +101,15 @@ import Testing
         return StubURLProtocol.Answer(headers: ["Content-Type": "text/event-stream"], body: Data(body.utf8))
     }
 
-    /// The app on stubs; every request is recorded as `METHOD path` with its body.
-    @MainActor static func app(recording requests: Locked<[(String, Data)]> = Locked([])) -> AppModel {
+    /// The app on stubs; every request is recorded as `METHOD path` with its body. A GET of a
+    /// path in `slow` is answered after 0.6 s, for what a test does while a model reads.
+    @MainActor static func app(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = []) -> AppModel {
         let (session, config) = StubURLProtocol.session { request, body in
             let path = request.url!.path()
             requests.withLock { $0.append(("\(request.httpMethod ?? "GET") \(path)", body)) }
+            if request.httpMethod == "GET", slow.contains(path) {
+                Thread.sleep(forTimeInterval: 0.6)
+            }
             if request.httpMethod == "POST", path.hasSuffix("/messages") {
                 return .json(#"{"turn_id": "t9", "message_id": 99}"#)
             }

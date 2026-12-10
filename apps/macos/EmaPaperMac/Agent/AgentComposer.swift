@@ -8,16 +8,19 @@ import UniformTypeIdentifiers
 /// and a foot with Attach, Commands, the model pill, the context ring and Send or Stop.
 ///
 /// Return sends, ⌘Return too, ⇧Return starts a new line and ⌘. stops; a Return that
-/// confirms an input method's composition only confirms it.
+/// confirms an input method's composition only confirms it, and Send waits for it.
 struct AgentComposer: View {
     @Bindable var model: AgentModel
     let library: LibraryModel
     /// The panel's request for focus: a new conversation, an ask that waits.
     let focusRequest: Int
-    let locale: String
     let onSend: () -> Void
+    /// The ring card's *Compact now*.
+    let onCompact: () -> Void
     @Environment(AppModel.self) private var app
     @State private var focused = false
+    /// An input method's composition is open in the field.
+    @State private var composing = false
     /// The composer's own request for focus: the Commands control.
     @State private var ownFocusRequest = 0
     @State private var fieldHeight = AgentComposerField.height(lines: AgentComposerField.minLines)
@@ -181,6 +184,7 @@ struct AgentComposer: View {
             text: $model.draft,
             height: $fieldHeight,
             focused: $focused,
+            composing: $composing,
             focusRequest: focusRequest + ownFocusRequest,
             editable: model.liveTurnID == nil,
             onKey: key,
@@ -253,7 +257,7 @@ struct AgentComposer: View {
                 AgentModelPill(model: model)
                     .padding(.leading, 6)
             }
-            AgentContextRing(model: model, locale: locale)
+            AgentContextRing(model: model, onCompact: onCompact)
             Spacer(minLength: 4)
             if model.liveTurnID != nil {
                 Button {
@@ -280,13 +284,12 @@ struct AgentComposer: View {
                     }
                     .foregroundStyle(.white)
                     .frame(width: 26, height: 26)
-                    .background(Color.accentColor.opacity(model.canSend ? 1 : 0.4), in: Circle())
+                    .background(Color.accentColor.opacity(model.canSend && !composing ? 1 : 0.4), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .help(Text("agent.send"))
                 .accessibilityLabel(Text("agent.send"))
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!model.canSend)
+                .disabled(!model.canSend || composing)
             }
         }
         .labelStyle(.iconOnly)
@@ -511,7 +514,7 @@ private struct AgentModelPill: View {
 /// context ring).
 private struct AgentContextRing: View {
     let model: AgentModel
-    let locale: String
+    let onCompact: () -> Void
     @State private var showsCard = false
 
     /// The fill, 0…1; nil on the draft and while the size is unknown.
@@ -550,7 +553,11 @@ private struct AgentContextRing: View {
         .accessibilityLabel(Text("agent.ring"))
         .accessibilityValue(Text(verbatim: label))
         .popover(isPresented: $showsCard, arrowEdge: .top) {
-            AgentContextCard(model: model, locale: locale)
+            // The card closes first: the AI notice may be asked before it compacts.
+            AgentContextCard(model: model) {
+                showsCard = false
+                onCompact()
+            }
         }
     }
 }
@@ -558,7 +565,7 @@ private struct AgentContextRing: View {
 /// The ring's card: the tokens, the cache's state, the idle compaction switch and Compact now.
 private struct AgentContextCard: View {
     let model: AgentModel
-    let locale: String
+    let onCompact: () -> Void
 
     var body: some View {
         let conversation = model.conversation
@@ -588,9 +595,7 @@ private struct AgentContextCard: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .disabled(model.chatSettings == nil)
-            Button("agent.ring.compact_now") {
-                Task { await model.compactNow(locale: locale) }
-            }
+            Button("agent.ring.compact_now", action: onCompact)
             .controlSize(.small)
             .disabled(conversation?.compactable != true || model.liveTurnID != nil || model.isSending)
         }
@@ -629,6 +634,7 @@ struct AgentComposerField: NSViewRepresentable {
     @Binding var text: String
     @Binding var height: CGFloat
     @Binding var focused: Bool
+    @Binding var composing: Bool
     let focusRequest: Int
     let editable: Bool
     let onKey: (AgentComposerKey) -> Bool
@@ -655,6 +661,9 @@ struct AgentComposerField: NSViewRepresentable {
         }
         textView.onPaste = { [weak coordinator = context.coordinator] files in
             coordinator?.parent.onPaste(files)
+        }
+        textView.onCommandReturn = { [weak coordinator = context.coordinator] in
+            coordinator?.parent.onKey(.send) ?? false
         }
         textView.font = Self.font
         textView.textColor = .labelColor
@@ -684,8 +693,15 @@ struct AgentComposerField: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let textView = scroll.documentView as? NSTextView else { return }
-        if textView.string != text, !textView.hasMarkedText() {
+        if textView.string != text {
+            // The draft was taken or set while an input method composed: the composition goes
+            // with what the field held, or confirming it would bring that text back.
+            if textView.hasMarkedText() {
+                textView.inputContext?.discardMarkedText()
+                textView.unmarkText()
+            }
             textView.string = text
+            context.coordinator.noteComposing(textView)
         }
         textView.isEditable = editable
         if context.coordinator.focusRequest != focusRequest {
@@ -736,9 +752,21 @@ struct AgentComposerField: NSViewRepresentable {
             }
         }
 
+        /// Whether an input method's composition is open: Send waits for it. Read once the
+        /// change is done, as an input method can mark and confirm in one key.
+        func noteComposing(_ textView: NSTextView) {
+            Task { @MainActor [self] in
+                let marked = textView.hasMarkedText()
+                if parent.composing != marked {
+                    parent.composing = marked
+                }
+            }
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let textView = notification.object as? NSTextView else { return }
             parent.text = textView.string
+            noteComposing(textView)
             measure(textView, width: textView.enclosingScrollView?.contentSize.width ?? textView.bounds.width)
         }
 
@@ -782,11 +810,23 @@ struct AgentComposerField: NSViewRepresentable {
     }
 }
 
-/// The field's text view: says when it gains and loses focus, and attaches what a paste
-/// carries besides text.
+/// The field's text view: says when it gains and loses focus, takes ⌘↩, and attaches what a
+/// paste carries besides text.
 private final class AgentComposerTextView: NSTextView {
     var onFocus: ((Bool) -> Void)?
     var onPaste: (([PickedFile]) -> Void)?
+    var onCommandReturn: (() -> Bool)?
+
+    /// ⌘↩ sends as Return does, by the composer's rules. It is the field's key, not the
+    /// window's, so it does nothing while the focus is elsewhere; during a composition it is
+    /// the input method's.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           !hasMarkedText(), onCommandReturn?() == true {
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()

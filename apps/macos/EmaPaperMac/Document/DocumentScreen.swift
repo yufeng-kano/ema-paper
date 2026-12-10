@@ -43,6 +43,7 @@ struct DocumentWindow: View {
         let state = WindowState()
         // The Agent column reads the place: this window's is its document.
         state.go(.document(documentID))
+        state.isDocumentWindow = true
         _state = State(initialValue: state)
     }
 

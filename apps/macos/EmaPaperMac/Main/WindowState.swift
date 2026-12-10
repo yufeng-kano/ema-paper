@@ -15,6 +15,8 @@ final class WindowState {
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
     var showsAgent = false
+    /// A document's own window (*Open in New Window*): its place stays on its document.
+    @ObservationIgnored var isDocumentWindow = false
     /// What a document asked the Agent for (*Ask the Agent*, a skill on a block), until the
     /// Agent column takes it.
     var pendingAsk: AgentAsk?

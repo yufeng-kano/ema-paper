@@ -16,16 +16,24 @@ final class AgentStore {
     /// the column was closed is taken when it opens.
     var newChatsTaken = 0
 
-    private static let stores = NSMapTable<WindowState, AgentStore>.weakToStrongObjects()
+    /// The stores by window, each with its window's state held weakly.
+    private static var stores: [ObjectIdentifier: Entry] = [:]
+
+    private struct Entry {
+        weak var state: WindowState?
+        let store: AgentStore
+    }
 
     /// The store of `state`'s window, made the first time the column asks for it; it goes
-    /// with the window.
+    /// with the window: a closed window's store and its models are dropped the next time a
+    /// column asks for one.
     static func of(_ state: WindowState) -> AgentStore {
-        if let store = stores.object(forKey: state) {
-            return store
+        stores = stores.filter { $0.value.state != nil }
+        if let entry = stores[ObjectIdentifier(state)] {
+            return entry.store
         }
         let store = AgentStore()
-        stores.setObject(store, forKey: state)
+        stores[ObjectIdentifier(state)] = Entry(state: state, store: store)
         return store
     }
 }
@@ -37,6 +45,8 @@ struct AgentColumn: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
     let state: WindowState
+    /// The document's ask this column last saw waiting (`WindowState.pendingAsk`).
+    @State private var seenAsk: AgentAsk?
 
     private var store: AgentStore { AgentStore.of(state) }
 
@@ -83,6 +93,15 @@ struct AgentColumn: View {
                 Task { await take(wanted) }
             }
         }
+        // An ask is the document's that showed when it was made: one not yet taken goes when
+        // the window moves, and when the column closes. One made since is the next column's.
+        .onChange(of: state.pendingAsk, initial: true) { _, ask in seenAsk = ask }
+        .onChange(of: state.place) { state.pendingAsk = nil }
+        .onDisappear {
+            if state.pendingAsk == seenAsk {
+                state.pendingAsk = nil
+            }
+        }
     }
 
     /// Makes or reuses the model for `scope` and reads its lists again, as a tab switch
@@ -114,29 +133,56 @@ struct AgentColumn: View {
     }
 
     /// The window opened another folder. The model's folder is fixed, so a model for the
-    /// new one takes over the draft, the command and the open conversation, once it has
-    /// read them; the old one shows meanwhile. Attachments cannot move between models, so
-    /// while the composer holds any the old folder stays until they are sent or removed.
+    /// new one takes over the draft, the command, the open conversation, an open edit and
+    /// the model picked for a new conversation, once it has read them; the old one shows
+    /// meanwhile. Attachments cannot move between models, so while the composer holds any
+    /// the old folder stays until they are sent or removed.
     private func moveLibrary(from current: AgentModel, to scope: AgentScope) async {
         guard !libraryHeld else { return }
         let next = make(scope)
         next.expanded = current.expanded
-        await next.load(opening: current.detail.map { .conversation($0.conversation.id) } ?? .new)
-        guard !Task.isCancelled, store.library === current, !libraryHeld else { return }
+        var opened = current.detail?.conversation.id
+        await next.load(opening: opened.map { .conversation($0) } ?? .new)
+        // The reader can pick another conversation, or start a new one, on the old model while
+        // the new one reads: the new one follows until both show the same.
+        while true {
+            // A held move runs in a task of its own, which a folder change does not cancel: the
+            // window may want yet another folder by now.
+            guard !Task.isCancelled, store.library === current, wanted == scope, !libraryHeld else { return }
+            let shown = current.detail?.conversation.id
+            if shown == opened {
+                break
+            }
+            opened = shown
+            if let shown {
+                await next.open(shown)
+            } else {
+                next.startNew()
+            }
+        }
         // What was typed while the new model read its lists.
         next.draft = current.draft
         next.command = current.command
         next.notice = current.notice
+        for case .user(let message) in next.items.map(\.kind) where message.messageID == current.editingMessageID {
+            next.beginEdit(message)
+            next.editText = current.editText
+        }
         store.library = next
+        // On the draft alone: on a conversation the pick is the conversation's, saved at once.
+        if next.detail == nil, let picked = current.pickedModel {
+            await next.pick(model: picked)
+        }
     }
 
     private func make(_ scope: AgentScope) -> AgentModel {
         let made = AgentModel(scope: scope, api: app.api, caches: app.caches, userID: { [weak app] in app?.library?.userID })
-        made.onChange = { [library, state] in
+        // The state weakly: the store that holds this model must not keep its window's alive.
+        made.onChange = { [library, weak state] in
             Task { await library.load() }
             // The document beside, read again when the agent edited it.
-            if case .document(let id) = scope, state.documentLink?.documentID == id {
-                state.documentLink?.reload()
+            if case .document(let id) = scope, let link = state?.documentLink, link.documentID == id {
+                link.reload()
             }
         }
         made.onTurnEnd = { [weak app] in
@@ -162,6 +208,7 @@ struct AgentPanel: View {
     let store: AgentStore
     @Environment(AppModel.self) private var app
     @Environment(\.controlActiveState) private var activeState
+    @Environment(\.openWindow) private var openWindow
     @State private var showsList = false
     /// Bumped to give the composer's field focus.
     @State private var focusRequest = 0
@@ -182,14 +229,17 @@ struct AgentPanel: View {
             AgentThreadView(
                 model: model,
                 followRequest: followRequest,
-                locale: locale
+                locale: locale,
+                afterConsent: afterConsent
             )
             AgentComposer(
                 model: model,
                 library: library,
                 focusRequest: focusRequest,
-                locale: locale,
-                onSend: { send() }
+                onSend: { send() },
+                onCompact: {
+                    afterConsent { Task { await model.compactNow(locale: locale) } }
+                }
             )
         }
         .environment(\.openURL, OpenURLAction(handler: open))
@@ -233,9 +283,10 @@ struct AgentPanel: View {
             store.newChatsTaken = request
             startNew()
         }
-        // What a document asked for, once the conversation it goes to has been read.
+        // What a document asked for, once the conversation it goes to has been read: only by
+        // the document's own conversations, beside it.
         .onChange(of: AskKey(ask: state.pendingAsk, ready: !model.isLoading), initial: true) { _, key in
-            guard let asked = key.ask, key.ready else { return }
+            guard let asked = key.ask, key.ready, case .document(let id) = model.scope, state.place == .document(id) else { return }
             state.pendingAsk = nil
             handle(asked)
         }
@@ -339,19 +390,24 @@ struct AgentPanel: View {
         focusRequest += 1
     }
 
-    /// Sends what the composer holds; nothing goes to a model before the reader agreed to the
-    /// AI notice, which the window asks (docs/ios.md § Screens, *The AI notice*).
+    /// Sends what the composer holds.
     private func send(onlyAsked: Bool = false) {
         guard model.canSend else { return }
         let model = model
         let locale = locale
-        let go: () -> Void = {
+        afterConsent {
             Task {
                 if await model.send(locale: locale, onlyAsked: onlyAsked) {
                     followRequest += 1
                 }
             }
         }
+    }
+
+    /// Runs what goes to a model, a send, *Compact now* or an edited message saved, once the
+    /// reader agreed to the AI notice, which the window asks first (docs/ios.md § Screens,
+    /// *The AI notice*).
+    private func afterConsent(_ go: @escaping () -> Void) {
         if app.hasAIConsent {
             go()
         } else {
@@ -382,7 +438,7 @@ struct AgentPanel: View {
 
     /// A link in an answer: the web opens in the browser; `/files?folder=` and
     /// `/files?document=`, the two the agent writes (docs/web.md § The Files page's Agent
-    /// card, *Links to the library*), move the window there.
+    /// card, *Links to the library*), are followed by `follow`.
     private func open(_ url: URL) -> OpenURLAction.Result {
         if url.scheme == "https" || url.scheme == "http" {
             return .systemAction
@@ -394,8 +450,22 @@ struct AgentPanel: View {
             return .handled
         }
         guard let place = Self.place(for: url, in: library) else { return .discarded }
-        state.go(place)
+        Self.follow(place, from: state) { openWindow(id: "document", value: $0) }
         return .handled
+    }
+
+    /// Takes the window where a link of the agent's to the library goes. A document's own
+    /// window stays on its document, whose conversations its column shows: another document
+    /// opens in a window of its own, as *Open in New Window* does, and a folder, which only
+    /// the main window shows, is not followed.
+    static func follow(_ place: WindowState.Place, from state: WindowState, openDocument: (Int) -> Void) {
+        guard state.isDocumentWindow else {
+            state.go(place)
+            return
+        }
+        if case .document(let id) = place, place != state.place {
+            openDocument(id)
+        }
     }
 
     /// Where a link of the agent's to the library takes the window, as `MainWindow` opens an

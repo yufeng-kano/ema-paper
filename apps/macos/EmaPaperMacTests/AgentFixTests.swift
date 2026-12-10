@@ -1,0 +1,303 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import EmaPaper
+
+/// What the Agent column does with its window, past the screens of `AgentScreenTests`: an
+/// ask stays with its document, a link stays out of a document's own window, what reaches a
+/// model waits for the AI notice, ⌘↩ is the field's, a composition never comes back, a
+/// folder change carries what the reader did, and a closed window's store goes. Every answer
+/// is a stub; a message is only ever sent to one.
+@Suite(.serialized) struct AgentFixTests {
+    /// The library's and documents 21 and 22's stubs, signed in and read.
+    @MainActor static func signedIn(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = []) async throws -> (AppModel, LibraryModel) {
+        let app = AgentScreenTests.app(recording: requests, slow: slow)
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        return (app, library)
+    }
+
+    /// The column for `state` in a window of its own, which the test closes.
+    @MainActor static func host(_ library: LibraryModel, _ state: WindowState, app: AppModel) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: AgentScreenTests.column(library, state).environment(app)))
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.setContentSize(CGSize(width: 380, height: 760))
+        window.orderFrontRegardless()
+        return window
+    }
+
+    /// Closes `window` and lets its content go.
+    @MainActor static func close(_ window: NSWindow) {
+        window.close()
+        window.contentViewController = nil
+    }
+
+    /// Waits up to five seconds for a condition, then expects it.
+    @MainActor static func wait(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
+        for _ in 0..<100 where !condition() {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(condition(), sourceLocation: sourceLocation)
+    }
+
+    /// The composer's text view in `window`.
+    @MainActor static func field(in window: NSWindow) -> NSTextView? {
+        func field(in view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.delegate is AgentComposerField.Coordinator { return text }
+            return view.subviews.lazy.compactMap(field(in:)).first
+        }
+        return window.contentView.flatMap(field(in:))
+    }
+
+    /// Return in `window`, ⌘↩ with `.command`.
+    @MainActor static func returnKey(_ window: NSWindow, _ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+    }
+
+    // MARK: The document's ask
+
+    /// An ask made while the document's conversations still read, and the window then goes
+    /// to a folder: the library's conversations never take it, and nothing is sent.
+    @Test @MainActor func anAskStaysWithItsDocument() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (app, library) = try await Self.signedIn(recording: requests, slow: ["/api/library/documents/21/conversations"])
+        app.agreeToAI()
+        let state = WindowState()
+        state.go(.document(21))
+        state.pendingAsk = AgentAsk(selection: "a passage", section: nil, command: "translate", send: true)
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.document?.isLoading == true }
+        state.go(.folder(3))
+        try await Self.wait { store.library?.conversation?.id == 8 && store.library?.isLoading == false }
+        #expect(state.pendingAsk == nil)
+        #expect(store.library?.command == nil)
+        #expect(store.document?.command == nil)
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+    }
+
+    // MARK: Links in a document's own window
+
+    /// A document's own window stays on its document: a folder is not followed, another
+    /// document opens in a window of its own; the main window moves.
+    @Test @MainActor func libraryLinksInADocumentsOwnWindow() {
+        let window = WindowState()
+        window.go(.document(21))
+        window.isDocumentWindow = true
+        var opened: [Int] = []
+        AgentPanel.follow(.folder(3), from: window) { opened.append($0) }
+        AgentPanel.follow(.document(21), from: window) { opened.append($0) }
+        AgentPanel.follow(.document(22), from: window) { opened.append($0) }
+        #expect(window.place == .document(21))
+        #expect(window.backStack == [.folder(nil)])
+        #expect(opened == [22])
+
+        let main = WindowState()
+        main.go(.document(21))
+        AgentPanel.follow(.folder(3), from: main) { opened.append($0) }
+        #expect(main.place == .folder(3))
+        #expect(opened == [22])
+    }
+
+    // MARK: The AI notice
+
+    /// An edited message saved runs a new turn: it waits for the AI notice, as a send and
+    /// *Compact now* do, and goes once the reader agreed.
+    @Test @MainActor func aSavedEditWaitsForTheNotice() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (app, library) = try await Self.signedIn(recording: requests)
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        let posts = { requests.withLock { $0.filter { $0.0.hasPrefix("POST") }.map(\.0) } }
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.document?.isLoading == false && store.document?.lastEventID == 6 }
+        let model = try #require(store.document)
+        // The last message, in view at the thread's end.
+        for case .user(let message) in model.items.map(\.kind) where message.messageID == 7 {
+            model.beginEdit(message)
+            model.editText = "再查一下 PaaS 的定義"
+        }
+        #expect(model.editingMessageID == 7)
+        // Return in the editor, once it has the focus, saves.
+        try await Self.wait {
+            guard let text = window.firstResponder as? NSTextView else { return false }
+            return !(text.delegate is AgentComposerField.Coordinator)
+        }
+        window.sendEvent(try Self.returnKey(window))
+        try await Self.wait { state.showsAIConsent }
+        #expect(state.heldAction != nil)
+        #expect(posts().isEmpty)
+
+        app.agreeToAI()
+        state.heldAction?()
+        state.heldAction = nil
+        try await Self.wait { !posts().isEmpty }
+        #expect(posts() == ["POST /api/conversations/7/messages/7/edit"])
+    }
+
+    // MARK: The field's keys
+
+    /// ⌘↩ is the field's own key: with the focus elsewhere it does nothing; in the field it
+    /// goes by the composer's rules, so a partial command picks from the menu, never sent as
+    /// text, and a draft is sent, after the AI notice.
+    @Test @MainActor func commandReturnIsTheFieldsKey() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (app, library) = try await Self.signedIn(recording: requests)
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.document?.isLoading == false && store.document?.lastEventID == 6 && Self.field(in: window) != nil }
+        let model = try #require(store.document)
+        let text = try #require(Self.field(in: window))
+        let key = try Self.returnKey(window, .command)
+
+        // The focus elsewhere, with a draft Send would take: the window has no such key.
+        model.draft = "hello"
+        window.makeFirstResponder(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!window.performKeyEquivalent(with: key))
+        #expect(!state.showsAIConsent)
+
+        // In the field, on a partial command with the menu open: it picks, never sends.
+        window.makeFirstResponder(text)
+        model.draft = "/tr"
+        try await Self.wait { model.skillsLoaded }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!window.performKeyEquivalent(with: key))
+        text.keyDown(with: key)
+        try await Self.wait { model.command?.name == "translate" }
+        #expect(model.draft.isEmpty)
+        #expect(!state.showsAIConsent)
+
+        // A draft: sent as Return sends it, after the notice.
+        model.command = nil
+        model.draft = "hello"
+        text.keyDown(with: key)
+        try await Self.wait { state.showsAIConsent }
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+    }
+
+    /// The draft taken while an input method composes, as a send takes it: the composition
+    /// goes with it, and what is typed next never brings the sent text back.
+    @Test @MainActor func aCompositionNeverBringsTheSentTextBack() async throws {
+        let (app, library) = try await Self.signedIn()
+        let state = WindowState()
+        state.go(.document(22))
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.document?.isLoading == false && Self.field(in: window) != nil }
+        let model = try #require(store.document)
+        let text = try #require(Self.field(in: window))
+        let nowhere = NSRange(location: NSNotFound, length: 0)
+        window.makeFirstResponder(text)
+        text.insertText("你好 ", replacementRange: nowhere)
+        text.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: nowhere)
+        #expect(text.hasMarkedText())
+        try await Self.wait { model.draft == "你好 ni" }
+
+        model.draft = ""
+        try await Self.wait { text.string.isEmpty }
+        #expect(!text.hasMarkedText())
+        #expect(model.draft.isEmpty)
+        text.insertText("嗎", replacementRange: nowhere)
+        #expect(model.draft == "嗎")
+    }
+
+    // MARK: A folder change
+
+    /// The model picked for a new conversation goes with the draft to the new folder's model,
+    /// and nothing is saved for it.
+    @Test @MainActor func aFolderChangeCarriesThePickedModel() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (app, library) = try await Self.signedIn(recording: requests)
+        let state = WindowState()
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.library?.conversation?.id == 8 && store.library?.isLoading == false }
+        let old = try #require(store.library)
+        old.startNew()
+        await old.pick(model: "m-2")
+        #expect(old.modelID == "m-2")
+        state.go(.folder(3))
+        try await Self.wait { store.library?.scope == .library(folderID: 3) }
+        let model = try #require(store.library)
+        #expect(model.detail == nil)
+        #expect(model.modelID == "m-2")
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("PUT") } })
+    }
+
+    /// A New Chat on the old folder's model while the new one reads its lists holds: the new
+    /// one opens on the draft, not on the conversation the move began with.
+    @Test @MainActor func aNewChatDuringAFolderChangeHolds() async throws {
+        let (app, library) = try await Self.signedIn(slow: ["/api/library/conversations"])
+        let state = WindowState()
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.library?.conversation?.id == 8 && store.library?.isLoading == false }
+        let old = try #require(store.library)
+        state.go(.folder(3))
+        // The new folder's model reads its list for 0.6 s; the old one still shows.
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(store.library === old)
+        old.startNew()
+        try await Self.wait { store.library?.scope == .library(folderID: 3) && store.library?.isLoading == false }
+        #expect(store.library?.detail == nil)
+    }
+
+    /// A message being edited stays open, with its text, across a folder change.
+    @Test @MainActor func aFolderChangeKeepsAnOpenEdit() async throws {
+        let (app, library) = try await Self.signedIn()
+        let state = WindowState()
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.library?.conversation?.id == 8 && store.library?.isLoading == false }
+        let old = try #require(store.library)
+        for case .user(let message) in old.items.map(\.kind) where message.messageID == 1 {
+            old.beginEdit(message)
+            old.editText = "只收 Raft"
+        }
+        #expect(old.editingMessageID == 1)
+        state.go(.folder(3))
+        try await Self.wait { store.library?.scope == .library(folderID: 3) }
+        #expect(store.library?.editingMessageID == 1)
+        #expect(store.library?.editText == "只收 Raft")
+    }
+
+    // MARK: The store's lifetime
+
+    /// A closed window's state, its store and its models go: nothing the store holds keeps
+    /// the window's state alive.
+    @Test @MainActor func aClosedWindowsStoreGoes() async throws {
+        let (app, library) = try await Self.signedIn()
+        weak var closedState: WindowState?
+        weak var closedModel: AgentModel?
+        do {
+            let state = WindowState()
+            state.go(.document(22))
+            let store = AgentStore.of(state)
+            let window = Self.host(library, state, app: app)
+            try await Self.wait { store.document?.isLoading == false && store.document?.models.isEmpty == false }
+            closedState = state
+            closedModel = store.document
+            Self.close(window)
+        }
+        try await Self.wait {
+            _ = AgentStore.of(WindowState())
+            return closedState == nil && closedModel == nil
+        }
+    }
+}

@@ -9,6 +9,8 @@ struct AgentThreadContext {
     /// The reader opened something: the thread stops following.
     let onExpand: () -> Void
     let locale: String
+    /// Runs what goes to a model once the reader agreed to the AI notice.
+    let afterConsent: (@escaping () -> Void) -> Void
 
     var scope: AgentScope { model.scope }
     var labels: StepLabels { StepLabels(library: scope.isLibrary) }
@@ -38,12 +40,13 @@ struct AgentThreadView: View {
     /// Bumped by a send and by opening a conversation: go to the end and follow again.
     let followRequest: Int
     let locale: String
+    let afterConsent: (@escaping () -> Void) -> Void
     @State private var following = true
     @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
         let thread = model.thread
-        let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale)
+        let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale, afterConsent: afterConsent)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in
@@ -335,9 +338,12 @@ private struct AgentMessageEditor: View {
         .onAppear { focused = true }
     }
 
+    /// The saved text runs a new turn: it waits for the AI notice as a send does.
     private func save() {
         guard model.canSaveEdit(message) else { return }
-        Task { await model.saveEdit(message, locale: context.locale) }
+        context.afterConsent {
+            Task { await model.saveEdit(message, locale: context.locale) }
+        }
     }
 }
 
