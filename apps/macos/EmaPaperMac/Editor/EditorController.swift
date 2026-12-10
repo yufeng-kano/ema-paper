@@ -153,10 +153,11 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let before = self.inputs
         self.inputs = inputs
         textView.isEditable = inputs.isEditable
-        if before.revision != inputs.revision {
+        if before.revision != inputs.revision, inputs.editing == nil {
             // A copy read or saved again: the pictures that failed are asked for once more
             // (docs/web.md § Figures, *A crop that 404s*), and the cache, which a changed text
-            // empties, is looked up again.
+            // empties, is looked up again. Not on the saves an open editor makes at each pause
+            // in the typing.
             failedPictures = []
             loadedPictures = []
         }
