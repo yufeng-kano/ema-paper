@@ -135,6 +135,13 @@ extension EditorController {
     /// The block menu, the web's groups (docs/ios-editor.md § Editing, *The block menu*).
     func blockMenu(_ at: BlockAt) -> NSMenu {
         let menu = NSMenu()
+        // Typing not yet handed on renumbers the blocks after the open one once an action
+        // closes it: handed on now, and this block counted as the action will find it.
+        var at = at
+        if let editing, !editing.isNew, at.page == editing.ref.at.page, at.index > editing.ref.at.index {
+            flushEditor()
+            at.index += (model.editing?.span ?? editing.span) - editing.span
+        }
         guard let block = model.block(BlockRef(file: file, at: at)) else { return menu }
         let run = self.run(at)
         let isRun = run.first != run.last

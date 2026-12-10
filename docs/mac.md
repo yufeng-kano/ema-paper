@@ -43,7 +43,7 @@ apps/
       Account/           # the AI data notice
       Commands/          # the menu bar
       Resources/         # Localizable.xcstrings, the asset catalog, the privacy manifest
-    EmaPaperMacTests/    # the screen tests, one file per part, and the window state's
+    EmaPaperMacTests/    # the screen tests, one file per part, the review fixes' tests, and the window state's
 ```
 
 - A file moves into `EmaCore` when it compiles on both platforms without a view. A file that needs a platform type keeps it behind `#if canImport(UIKit)` / `#if canImport(AppKit)` only for a small value such as a colour or an image; anything larger stays in its app.
@@ -86,7 +86,7 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - The notes beside stand at the document's left, as on the web, with a grip: 240–560 pt wide, 320 at first and on a double-click on the grip, hidden when dragged under 120 pt.
   - Find is the document's and the original's; the notes alone have none, as on iOS.
   - More holds the facts, *Convert to Markdown…* on a file kept as a file, and Export Original…; retry and re-convert are the Files list's, as on the web.
-  - A document's own window publishes no window state, so Go, New Chat and the Files items are disabled while it is in front.
+  - A document's own window publishes no window state, so Go, New Chat and the Files items are disabled while it is in front. Signing out closes it. The library is read every 2 s while a parse is on its way, by the app and not a window, so a document window alone still sees its parse finish.
 - **The Agent** is a trailing column (`inspector`) beside the Files list or the document, resizable, remembered per window.
   - Its conversations are the open document's on a document and the library's on a folder; the Trash keeps the last folder's. The column's models outlive its closing, and a New Chat made while it is closed holds.
   - The head's title opens the conversation list as a popover: rename inline, delete with a confirmation, New.

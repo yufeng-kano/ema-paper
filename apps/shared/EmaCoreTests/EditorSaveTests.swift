@@ -157,6 +157,28 @@ import Testing
         #expect(model.editing == nil)
     }
 
+    /// No editor opens while a close's save is out: one opened on the text as it was would
+    /// write back over the block action, Undo or Redo the close was made for.
+    @Test @MainActor func noEditorOpensWhileACloseIsSaving() async throws {
+        let server = Server(markdown: "<!-- page: 1 -->\n# Title\n\nFirst.\n\nSecond.")
+        let model = Self.model(server)
+        await model.load()
+        let second = BlockRef(file: .document, at: BlockAt(page: 0, index: 2))
+        await model.open(BlockRef(file: .document, at: BlockAt(page: 0, index: 1)))
+        model.liveEdit("First, edited.")
+        server.locked { server.saveDelay = 0.4 }
+        let close = Task { await model.close() }
+        for _ in 0..<200 where !model.document.isSaving {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(model.document.isSaving)
+        await model.open(second)
+        #expect(model.editing == nil)
+        await close.value
+        await model.open(second)
+        #expect(model.editing?.ref == second)
+    }
+
     @Test @MainActor func a409ReadsTheCopyAgainDropsTheDraftAndTheUndoStepsAndSaysSo() async {
         let server = Server(markdown: "# Title\n\nOne.\n\nTwo.")
         let model = Self.model(server)

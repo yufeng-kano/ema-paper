@@ -101,6 +101,9 @@ final class EditorModel {
     private(set) var isLoaded = false
     private var history = UndoHistory()
     private var reloadPending = false
+    /// Closes whose save is out. No editor opens meanwhile: one opened on the text as it was
+    /// would write back over the block action, Undo or Redo the close was made for.
+    private var closing = 0
     private var isReloading = false
     private var statusTask: Task<Void, Never>?
     /// How long a status note with *Undo* stays: 8 s on a touch screen.
@@ -466,7 +469,7 @@ final class EditorModel {
 
     /// Opens an editor on a block, writing back the one open first.
     func open(_ ref: BlockRef, caret: Int? = nil) async {
-        guard isEditable, let block = self.block(ref) else { return }
+        guard isEditable, closing == 0, let block = self.block(ref) else { return }
         if let editing {
             if editing.ref == ref { return }
             await close()
@@ -515,6 +518,8 @@ final class EditorModel {
         editorFlush = nil
         guard let editing else { return }
         self.editing = nil
+        closing += 1
+        defer { closing -= 1 }
         await saver(editing.ref.file).flush()
     }
 

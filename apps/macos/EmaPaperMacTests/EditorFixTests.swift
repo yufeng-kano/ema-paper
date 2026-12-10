@@ -428,4 +428,25 @@ import Testing
             #expect(item.validateMenuItem(item) == kept)
         }
     }
+
+    /// An action from the menu of a block below the open one acts on that block, though the
+    /// typing that split the open one in two is handed on only as the action closes it.
+    @Test @MainActor func anActionBelowAnOpenBlockFindsItsBlockAfterTheWriteBack() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        let below = try #require(model.placed(.document).first { $0.block.src.hasPrefix("我們發現線上 tokenizer") })
+        _ = try await Self.open(controller, model, at: "Masked image modeling needs")
+        let opened = try #require(model.editing?.ref.at)
+        try #require(below.at.page == opened.page && below.at.index == opened.index + 1)
+        let editor = try #require(controller.editorRange)
+        controller.textView.setSelectedRange(NSRange(location: NSMaxRange(editor), length: 0))
+        controller.textView.doCommand(by: #selector(NSResponder.insertNewline(_:)))
+        controller.textView.insertText("Split off.", replacementRange: controller.textView.selectedRange())
+        let menu = controller.blockMenu(below.at)
+        let delete = try #require(menu.items.firstIndex { $0.title == String(localized: "editor.menu.delete", bundle: .main) })
+        menu.performActionForItem(at: delete)
+        try await Self.wait { model.editing == nil && !model.text(.document).contains("我們發現線上 tokenizer") }
+        #expect(model.text(.document).contains("Split off."))
+        #expect(model.text(.document).contains("Masked image modeling needs"))
+    }
 }
