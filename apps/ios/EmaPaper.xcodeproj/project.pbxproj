@@ -62,6 +62,7 @@
 		76ACCE23DD3592B384326824 /* EditorPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 22018A5F7A2F32BB803B12A1 /* EditorPane.swift */; };
 		77CC634D40022F7B75C32D13 /* AppCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57F280D483F5BFC0F5A2DECE /* AppCommands.swift */; };
 		7ACC3DB85997ECB3F3984262 /* OriginalOverlays.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4DADC51312542D01B715D47 /* OriginalOverlays.swift */; };
+		7B196B267BA41F3FD4539ED9 /* Core.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = FD8E129C2D4EA022F2E0A257 /* Core.xcstrings */; };
 		7BDD41B8531C41F32E07823F /* APITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28FDD39947901BA99A171E29 /* APITests.swift */; };
 		7DEA468281AB23F0493FB8B2 /* Reader in Resources */ = {isa = PBXBuildFile; fileRef = 35DABEBC724898859DE17D22 /* Reader */; };
 		7F366658A4F151977F5D8EDA /* ExtensionsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3446F1C549775BA57615F6EE /* ExtensionsModel.swift */; };
@@ -279,6 +280,7 @@
 		F962572187EA97FD5D72F1AF /* LibraryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryTests.swift; sourceTree = "<group>"; };
 		FB788FEDB5F4838D42803BD0 /* MemoriesModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoriesModel.swift; sourceTree = "<group>"; };
 		FCA937187E6DC718DBAB4200 /* BlockViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockViews.swift; sourceTree = "<group>"; };
+		FD8E129C2D4EA022F2E0A257 /* Core.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Core.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -361,6 +363,7 @@
 				4D49273C7A3AC10E44484FCA /* Editor */,
 				7C3C175AE10A7E941E355FDE /* Library */,
 				2133FCD6BFA73090C5164201 /* Settings */,
+				FD8E129C2D4EA022F2E0A257 /* Core.xcstrings */,
 			);
 			path = EmaCore;
 			sourceTree = "<group>";
@@ -758,6 +761,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B1D587EC01A7F6D7F264DFA1 /* Assets.xcassets in Resources */,
+				7B196B267BA41F3FD4539ED9 /* Core.xcstrings in Resources */,
 				40E1E0087B552C576445A079 /* InfoPlist.xcstrings in Resources */,
 				8D3DE6F3D6C661B7DD295F4A /* Localizable.xcstrings in Resources */,
 				0DD69F54F7C038B9FFFA98C2 /* PrivacyInfo.xcprivacy in Resources */,

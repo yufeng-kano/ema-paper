@@ -17,7 +17,7 @@ enum Pictures {
         if let image = memory.object(forKey: key) {
             return image
         }
-        let name = ReaderSchemeHandler.cacheName(path)
+        let name = ReaderURL.cacheName(path)
         if let userID, let name, let data = caches.read(name, userID: userID), let image = UIImage(data: data) {
             memory.setObject(image, forKey: key)
             return image

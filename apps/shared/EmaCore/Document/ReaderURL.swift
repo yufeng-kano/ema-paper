@@ -15,6 +15,16 @@ enum ReaderURL {
         case api(String)
     }
 
+    /// Where a document's figure or inserted image is kept: in the document's own folder,
+    /// which a changed text drops (docs/ios.md § Caches).
+    static func cacheName(_ path: String) -> String? {
+        let parts = path.split(separator: "/")
+        guard let at = parts.firstIndex(of: "documents"), at + 2 < parts.count else { return nil }
+        return "\(mediaFolder(String(parts[at + 1])))/\(parts[(at + 2)...].joined(separator: "_"))"
+    }
+
+    static func mediaFolder(_ documentID: String) -> String { "media/\(documentID)" }
+
     /// A document's markdown with its `sightread://pN/…` figure placeholders and its
     /// inserted images (`figures/img-<16 hex>.png|jpg`) pointing at this scheme. Any other
     /// URL is left as it is, and the page's content security policy loads none of them.

@@ -247,7 +247,7 @@ final class EditorModel {
         if let userID, wasClean {
             let data = Data(content.markdown.utf8)
             if caches.read(Self.cacheName(documentID), userID: userID) != data {
-                caches.remove(ReaderSchemeHandler.mediaFolder(String(documentID)), userID: userID)
+                caches.remove(ReaderURL.mediaFolder(String(documentID)), userID: userID)
             }
             caches.write(data, Self.cacheName(documentID), userID: userID)
         }
@@ -265,7 +265,7 @@ final class EditorModel {
         history.clear(.document)
         refreshDocument()
         refreshFolds()
-        show(String(localized: "editor.status.changed_underneath"))
+        show(String(localized: "editor.status.changed_underneath", table: "Core"))
     }
 
     /// Leaving the document: unsaved text is tried once more.
@@ -549,7 +549,7 @@ final class EditorModel {
             selection = (file, moved.first, moved.last)
         }
         scrollRequest = ScrollRequest(ref: BlockRef(file: file, at: moved.first), wash: false)
-        show(String(localized: "editor.status.moved"), offersUndo: true)
+        show(String(localized: "editor.status.moved", table: "Core"), offersUndo: true)
     }
 
     func delete(_ file: UndoFile, first: BlockAt, last: BlockAt) async {
@@ -558,7 +558,7 @@ final class EditorModel {
         guard await act(file, Markdown.replaceSources(text(file), doomed.map { ($0.at, "") })) else { return }
         selection = nil
         let count = doomed.filter { !$0.block.isComment }.count
-        show(String(localized: "editor.status.deleted \(count)"), offersUndo: true)
+        show(String(localized: "editor.status.deleted \(count)", table: "Core"), offersUndo: true)
     }
 
     func turn(_ file: UndoFile, first: BlockAt, last: BlockAt, into kind: TurnKind) async {
@@ -568,7 +568,7 @@ final class EditorModel {
         }
         guard !edits.isEmpty else { return }
         guard await act(file, Markdown.replaceSources(text(file), edits)) else { return }
-        show(String(localized: "editor.status.turned \(kind.title)"), offersUndo: true)
+        show(String(localized: "editor.status.turned \(kind.title)", table: "Core"), offersUndo: true)
     }
 
     /// Blocks dropped into the notes at a block's upper or lower half, or at the end.
@@ -576,7 +576,7 @@ final class EditorModel {
         let near = Markdown.placeNear(notes.text, target: target, after: after)
         guard let next = Excerpts.insertBlocks(notes: notes.text, near: near, markdown: markdown) else { return }
         guard await act(.notes, next) else { return }
-        show(String(localized: "editor.status.block_added"), offersUndo: true)
+        show(String(localized: "editor.status.block_added", table: "Core"), offersUndo: true)
     }
 
     // MARK: Undo
@@ -584,13 +584,13 @@ final class EditorModel {
     func undo() async {
         guard let result = history.undo({ text($0) }) else { return }
         await apply(result.file, result.text, now: true)
-        show(String(localized: "editor.status.undone"))
+        show(String(localized: "editor.status.undone", table: "Core"))
     }
 
     func redo() async {
         guard let result = history.redo({ text($0) }) else { return }
         await apply(result.file, result.text, now: true)
-        show(String(localized: "editor.status.redone"))
+        show(String(localized: "editor.status.redone", table: "Core"))
     }
 
     var canUndo: Bool { history.canUndo }
@@ -614,14 +614,14 @@ final class EditorModel {
         let heading = Outline.sectionOf(outline, at: at)
         let excerpt = Excerpts.markdown(
             passage: passage, section: heading.map { ($0.text, $0.slug) },
-            beginning: String(localized: "editor.excerpt.beginning")
+            beginning: String(localized: "editor.excerpt.beginning", table: "Core")
         )
-        let appended = Excerpts.append(notes: notes.text, passage: passage, excerpt: excerpt, heading: "## " + String(localized: "editor.excerpt.heading"))
+        let appended = Excerpts.append(notes: notes.text, passage: passage, excerpt: excerpt, heading: "## " + String(localized: "editor.excerpt.heading", table: "Core"))
         if appended.duplicate {
-            show(String(localized: "editor.status.already_in_notes"))
+            show(String(localized: "editor.status.already_in_notes", table: "Core"))
         } else {
             if await act(.notes, appended.notes) {
-                show(String(localized: "editor.status.added_to_notes"), offersUndo: true)
+                show(String(localized: "editor.status.added_to_notes", table: "Core"), offersUndo: true)
             }
         }
         scrollToNotes(offset: appended.at)
@@ -704,7 +704,7 @@ final class EditorModel {
     // MARK: Images
 
     struct ImageTooLarge: LocalizedError {
-        var errorDescription: String? { String(localized: "editor.image.too_large") }
+        var errorDescription: String? { String(localized: "editor.image.too_large", table: "Core") }
     }
 
     /// Uploads a picture and writes its line where it was put: the place is held by its
@@ -716,7 +716,7 @@ final class EditorModel {
             return
         }
         let place = Markdown.placeNear(text(target), target: near, after: after)
-        show(String(localized: "editor.status.uploading"))
+        show(String(localized: "editor.status.uploading", table: "Core"))
         do {
             let path = try await api.uploadImage(file: file, filename: filename, mediaType: mediaType)
             let line = Markdown.insertedImageLine(fileName: filename, path: path)
@@ -724,7 +724,7 @@ final class EditorModel {
             guard let inserted = Markdown.insertBlocks(text(target), target: found.target, after: found.after, src: line) else { return }
             guard await act(target, inserted.markdown) else { return }
             scrollRequest = ScrollRequest(ref: BlockRef(file: target, at: inserted.first), wash: true)
-            show(String(localized: "editor.status.image_added"), offersUndo: true)
+            show(String(localized: "editor.status.image_added", table: "Core"), offersUndo: true)
         } catch {
             show(error.localizedDescription)
         }
@@ -743,13 +743,13 @@ extension NameText {
     /// A block's name in the app's language (`viewer.names` of the web).
     static var localized: NameText {
         NameText(
-            formula: String(localized: "editor.name.formula"),
-            formulaTag: { String(localized: "editor.name.formula_tag \($0)") },
-            quoted: { String(localized: "editor.name.quoted \($0)") },
-            figure: { String(localized: "editor.name.figure \($0)") },
-            figureBare: String(localized: "editor.name.figure_bare"),
-            image: { String(localized: "editor.name.image \($0)") },
-            imageBare: String(localized: "editor.name.image_bare")
+            formula: String(localized: "editor.name.formula", table: "Core"),
+            formulaTag: { String(localized: "editor.name.formula_tag \($0)", table: "Core") },
+            quoted: { String(localized: "editor.name.quoted \($0)", table: "Core") },
+            figure: { String(localized: "editor.name.figure \($0)", table: "Core") },
+            figureBare: String(localized: "editor.name.figure_bare", table: "Core"),
+            image: { String(localized: "editor.name.image \($0)", table: "Core") },
+            imageBare: String(localized: "editor.name.image_bare", table: "Core")
         )
     }
 }
@@ -758,14 +758,14 @@ extension TurnKind {
     /// The kind's name, as *Turn into* lists it.
     var title: String {
         switch self {
-        case .paragraph: String(localized: "editor.kind.paragraph")
-        case .heading: String(localized: "editor.kind.heading")
-        case .subheading: String(localized: "editor.kind.subheading")
-        case .bulleted: String(localized: "editor.kind.bulleted")
-        case .numbered: String(localized: "editor.kind.numbered")
-        case .quote: String(localized: "editor.kind.quote")
-        case .formula: String(localized: "editor.kind.formula")
-        case .code: String(localized: "editor.kind.code")
+        case .paragraph: String(localized: "editor.kind.paragraph", table: "Core")
+        case .heading: String(localized: "editor.kind.heading", table: "Core")
+        case .subheading: String(localized: "editor.kind.subheading", table: "Core")
+        case .bulleted: String(localized: "editor.kind.bulleted", table: "Core")
+        case .numbered: String(localized: "editor.kind.numbered", table: "Core")
+        case .quote: String(localized: "editor.kind.quote", table: "Core")
+        case .formula: String(localized: "editor.kind.formula", table: "Core")
+        case .code: String(localized: "editor.kind.code", table: "Core")
         }
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 
-/// A catalog string by a key made at run time: a step's verb by its kind, a summary's part.
+/// A string of `Core.xcstrings` by a key made at run time: a step's verb by its kind, a summary's part.
 func agentString(_ key: String) -> String {
-    Bundle.main.localizedString(forKey: key, value: nil, table: nil)
+    Bundle.main.localizedString(forKey: key, value: nil, table: "Core")
 }
 
 /// A catalog format by a key made at run time, filled with `arguments`.
@@ -58,21 +58,21 @@ struct StepLabels {
         guard name == "doc.md" || name == "notes.md" else { return nil }
         let document = document ?? Steps.ownFileDocument(path)
         if library, let document {
-            return name == "doc.md" ? document : String(localized: "agent.files.notes_of \(document)")
+            return name == "doc.md" ? document : String(localized: "agent.files.notes_of \(document)", table: "Core")
         }
-        return name == "doc.md" ? String(localized: "agent.files.document") : String(localized: "agent.files.notes")
+        return name == "doc.md" ? String(localized: "agent.files.document", table: "Core") : String(localized: "agent.files.notes", table: "Core")
     }
 
     /// A step's target as the line draws it; `own` is a word, not a name, so not in mono.
     func target(_ step: Step) -> (text: String, own: Bool) {
         if Self.libraryKinds.contains(step.kind) {
             if let items = step.items {
-                return (items == 1 ? String(localized: "agent.step.items.one") : String(localized: "agent.step.items \(items)"), true)
+                return (items == 1 ? String(localized: "agent.step.items.one", table: "Core") : String(localized: "agent.step.items \(items)", table: "Core"), true)
             }
             if step.trash {
-                return (String(localized: "agent.files.trash"), true)
+                return (String(localized: "agent.files.trash", table: "Core"), true)
             }
-            return (step.target.isEmpty ? String(localized: "agent.files.all") : step.target, true)
+            return (step.target.isEmpty ? String(localized: "agent.files.all", table: "Core") : step.target, true)
         }
         let own = Self.fileKinds.contains(step.kind) ? ownFile(step.target, document: step.document) : nil
         return (own ?? step.target, own != nil)
@@ -80,30 +80,30 @@ struct StepLabels {
 
     func verb(_ step: Step) -> String {
         switch step.kind {
-        case .page: String(localized: "agent.step.page \(step.page.map(String.init) ?? "?")")
-        case .figure: String(localized: "agent.step.figure \(step.page.map(String.init) ?? "?")")
+        case .page: String(localized: "agent.step.page \(step.page.map(String.init) ?? "?")", table: "Core")
+        case .figure: String(localized: "agent.step.figure \(step.page.map(String.init) ?? "?")", table: "Core")
         default: agentString("agent.step.\(step.kind.rawValue)")
         }
     }
 
     func detail(_ step: Step) -> String {
         if let place = step.place {
-            return String(localized: "agent.step.to \(place.isEmpty ? String(localized: "agent.files.all") : place)")
+            return String(localized: "agent.step.to \(place.isEmpty ? String(localized: "agent.files.all") : place)", table: "Core")
         }
         if let name = step.name, !name.isEmpty {
-            return String(localized: "agent.step.rename_to \(name)")
+            return String(localized: "agent.step.rename_to \(name)", table: "Core")
         }
         if let lines = step.lines {
             guard let to = lines.to else {
-                return String(localized: "agent.step.from_line \(lines.from)")
+                return String(localized: "agent.step.from_line \(lines.from)", table: "Core")
             }
-            return to == lines.from ? String(localized: "agent.step.line \(lines.from)") : String(localized: "agent.step.lines \(lines.from) \(to)")
+            return to == lines.from ? String(localized: "agent.step.line \(lines.from)", table: "Core") : String(localized: "agent.step.lines \(lines.from) \(to)", table: "Core")
         }
         if let last = step.last {
-            return String(localized: "agent.step.last_lines \(last)")
+            return String(localized: "agent.step.last_lines \(last)", table: "Core")
         }
         if let file = step.file {
-            return String(localized: "agent.step.in_file \(ownFile(file, document: step.document) ?? file)")
+            return String(localized: "agent.step.in_file \(ownFile(file, document: step.document) ?? file)", table: "Core")
         }
         return ""
     }
@@ -127,7 +127,7 @@ struct StepLabels {
         let parts = Self.counts(steps).map { kind, count in
             count == 1 ? agentString("agent.summary.\(kind.rawValue).one") : agentString("agent.summary.\(kind.rawValue) %lld", count)
         }
-        let text = parts.joined(separator: String(localized: "agent.summary.separator"))
+        let text = parts.joined(separator: String(localized: "agent.summary.separator", table: "Core"))
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
@@ -135,7 +135,7 @@ struct StepLabels {
     /// else thinking.
     func inFlight(_ steps: [StepItem]) -> String {
         guard case .tool(let last)? = steps.last, last.status == .pending else {
-            return String(localized: "agent.thinking_now")
+            return String(localized: "agent.thinking_now", table: "Core")
         }
         let step = last.step
         switch step.kind {
@@ -153,15 +153,15 @@ struct StepLabels {
         let counted = steps.filter { if case .note = $0 { false } else { true } }.count
         if live {
             let action = inFlight(steps)
-            return counted > 0 ? String(localized: "agent.live_step \(action) \(counted)") : action
+            return counted > 0 ? String(localized: "agent.live_step \(action) \(counted)", table: "Core") : action
         }
         // A group of notes alone is the model thinking before it answered.
         let text = summary(steps)
-        return text.isEmpty ? String(localized: "agent.thought") : text
+        return text.isEmpty ? String(localized: "agent.thought", table: "Core") : text
     }
 
     static func duration(milliseconds: Int) -> String {
         let (minutes, seconds) = Steps.splitDuration(milliseconds: milliseconds)
-        return minutes > 0 ? String(localized: "agent.duration.minutes \(minutes) \(seconds)") : String(localized: "agent.duration.seconds \(seconds)")
+        return minutes > 0 ? String(localized: "agent.duration.minutes \(minutes) \(seconds)", table: "Core") : String(localized: "agent.duration.seconds \(seconds)", table: "Core")
     }
 }

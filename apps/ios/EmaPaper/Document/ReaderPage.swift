@@ -134,16 +134,6 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
         currentUserID = userID
     }
 
-    /// Where a document's figure or inserted image is kept: in the document's own folder,
-    /// which a changed text drops (docs/ios.md § Caches).
-    static func cacheName(_ path: String) -> String? {
-        let parts = path.split(separator: "/")
-        guard let at = parts.firstIndex(of: "documents"), at + 2 < parts.count else { return nil }
-        return "\(mediaFolder(String(parts[at + 1])))/\(parts[(at + 2)...].joined(separator: "_"))"
-    }
-
-    static func mediaFolder(_ documentID: String) -> String { "media/\(documentID)" }
-
     /// A kept picture's type, by its first bytes: a figure's path has no extension.
     private static func mediaType(_ data: Data) -> String {
         let head = [UInt8](data.prefix(12))
@@ -170,7 +160,7 @@ final class ReaderSchemeHandler: NSObject, WKURLSchemeHandler {
             }
             answer(task, url: url, data: data, mediaType: mediaType)
         case .api(let path):
-            let name = Self.cacheName(path)
+            let name = ReaderURL.cacheName(path)
             let userID = currentUserID()
             if let userID, let name, let data = caches.read(name, userID: userID) {
                 answer(task, url: url, data: data, mediaType: Self.mediaType(data))

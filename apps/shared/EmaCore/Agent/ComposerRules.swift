@@ -29,12 +29,12 @@ enum ComposerRules {
     /// conversation open, the draft having nothing to compact or name.
     static func builtinCommands(conversationOpen: Bool) -> [CommandOption] {
         var rows = [
-            CommandOption(name: newCommand, description: String(localized: "agent.command.new"), hint: "", group: .builtin),
-            CommandOption(name: initCommand, description: String(localized: "agent.command.init"), hint: String(localized: "agent.command.init.hint"), group: .builtin),
+            CommandOption(name: newCommand, description: String(localized: "agent.command.new", table: "Core"), hint: "", group: .builtin),
+            CommandOption(name: initCommand, description: String(localized: "agent.command.init", table: "Core"), hint: String(localized: "agent.command.init.hint", table: "Core"), group: .builtin),
         ]
         if conversationOpen {
-            rows.append(CommandOption(name: compactCommand, description: String(localized: "agent.command.compact"), hint: String(localized: "agent.command.compact.hint"), group: .builtin))
-            rows.append(CommandOption(name: renameCommand, description: String(localized: "agent.command.rename"), hint: String(localized: "agent.command.rename.hint"), group: .builtin))
+            rows.append(CommandOption(name: compactCommand, description: String(localized: "agent.command.compact", table: "Core"), hint: String(localized: "agent.command.compact.hint", table: "Core"), group: .builtin))
+            rows.append(CommandOption(name: renameCommand, description: String(localized: "agent.command.rename", table: "Core"), hint: String(localized: "agent.command.rename.hint", table: "Core"), group: .builtin))
         }
         return rows
     }

@@ -198,7 +198,7 @@ final class AgentSettingsModel {
             memoryFileError = nil
             return true
         } catch let refusal as APIError where refusal.status == 409 {
-            memoryFileError = String(localized: "settings.memory_file.busy")
+            memoryFileError = String(localized: "settings.memory_file.busy", table: "Core")
             return false
         } catch {
             memoryFileError = settingsMessage(error)

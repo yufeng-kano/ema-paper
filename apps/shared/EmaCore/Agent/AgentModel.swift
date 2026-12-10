@@ -396,7 +396,7 @@ final class AgentModel {
             sectionsMax: limits?.sectionsPerMessage, passageMax: limits?.selectionMaxChars
         )
         if outcome == .full {
-            notice = String(localized: "agent.sections.too_many \(limits?.sectionsPerMessage ?? 0)")
+            notice = String(localized: "agent.sections.too_many \(limits?.sectionsPerMessage ?? 0)", table: "Core")
             return .full
         }
         if let passage = ask.selection {
@@ -1033,7 +1033,7 @@ final class AgentModel {
             return true
         } catch {
             titleOverrides[id] = before
-            self.error = String(localized: "agent.rename.failed \(error.localizedDescription)")
+            self.error = String(localized: "agent.rename.failed \(error.localizedDescription)", table: "Core")
             return false
         }
     }
@@ -1043,7 +1043,7 @@ final class AgentModel {
         do {
             try await api.deleteConversation(id)
         } catch let refusal as APIError where refusal.status == 409 {
-            error = String(localized: "agent.delete.busy")
+            error = String(localized: "agent.delete.busy", table: "Core")
             return
         } catch {
             self.error = error.localizedDescription
@@ -1070,16 +1070,16 @@ final class AgentModel {
     func attach(_ picked: PickedFile, limits: Me.Limits) async {
         defer { try? FileManager.default.removeItem(at: picked.url) }
         guard attachments.count + attaching < limits.attachmentsPerMessage else {
-            error = String(localized: "agent.attach.too_many \(limits.attachmentsPerMessage)")
+            error = String(localized: "agent.attach.too_many \(limits.attachmentsPerMessage)", table: "Core")
             return
         }
         guard limits.attachmentExtensions.contains(".\(picked.url.pathExtension.lowercased())") else {
-            error = String(localized: "agent.attach.unsupported")
+            error = String(localized: "agent.attach.unsupported", table: "Core")
             return
         }
         let size = (try? picked.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size <= limits.attachmentMaxBytes else {
-            error = String(localized: "upload.too_large \(Int64(limits.attachmentMaxBytes).formatted(.byteCount(style: .file)))")
+            error = String(localized: "upload.too_large \(Int64(limits.attachmentMaxBytes).formatted(.byteCount(style: .file)))", table: "Core")
             return
         }
         attaching += 1

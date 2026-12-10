@@ -220,7 +220,7 @@ final class LibraryModel {
     func trash(_ items: [LibraryItem]) async {
         let paths = items.compactMap(path(of:))
         guard !paths.isEmpty else { return }
-        await organize("trash", ["paths": .array(paths.map(JSONValue.string))], note: String(localized: "files.note.trashed \(paths.count)"))
+        await organize("trash", ["paths": .array(paths.map(JSONValue.string))], note: String(localized: "files.note.trashed \(paths.count)", table: "Core"))
     }
 
     /// Moves `items` into `folderID` (nil the top). A row already there, and a folder into
@@ -289,7 +289,7 @@ final class LibraryModel {
     @discardableResult
     func newFolder(in folderID: Int?) async -> LibraryItem? {
         await create(.folder(0), in: folderID) { [api] in
-            try await api.createFolder(name: String(localized: "files.new_folder.name"), parentID: folderID)
+            try await api.createFolder(name: String(localized: "files.new_folder.name", table: "Core"), parentID: folderID)
         }
     }
 
@@ -297,7 +297,7 @@ final class LibraryModel {
     @discardableResult
     func newDocument(in folderID: Int?) async -> LibraryItem? {
         await create(.document(0), in: folderID) { [api] in
-            try await api.createDocument(name: String(localized: "files.new_document.name"), folderID: folderID)
+            try await api.createDocument(name: String(localized: "files.new_document.name", table: "Core"), folderID: folderID)
         }
     }
 
@@ -322,7 +322,7 @@ final class LibraryModel {
     func copyToClipboard(_ items: [LibraryItem]) {
         guard !items.isEmpty else { return }
         clipboard = items
-        show(String(localized: "files.note.copied \(items.count)"), undoable: false)
+        show(String(localized: "files.note.copied \(items.count)", table: "Core"), undoable: false)
     }
 
     /// The rows on the clipboard still in the library.
@@ -347,7 +347,7 @@ final class LibraryModel {
 
     func putBack(_ items: [Trash.Item]) async {
         guard !items.isEmpty else { return }
-        await organize("put_back", ["paths": .array(items.map { .string($0.path) })], note: String(localized: "files.note.put_back \(items.count)"))
+        await organize("put_back", ["paths": .array(items.map { .string($0.path) })], note: String(localized: "files.note.put_back \(items.count)", table: "Core"))
     }
 
     /// *Delete Immediately*: each item for good, which nothing undoes.
@@ -363,7 +363,7 @@ final class LibraryModel {
             }
         }
         if deleted > 0 {
-            show(String(localized: "files.note.deleted \(deleted)"), undoable: false)
+            show(String(localized: "files.note.deleted \(deleted)", table: "Core"), undoable: false)
         }
         await load()
     }
@@ -372,7 +372,7 @@ final class LibraryModel {
         error = nil
         do {
             try await api.emptyTrash()
-            show(String(localized: "files.note.emptied"), undoable: false)
+            show(String(localized: "files.note.emptied", table: "Core"), undoable: false)
         } catch {
             report(error)
         }
@@ -391,7 +391,7 @@ final class LibraryModel {
             if answer.failed > 0 {
                 error = answer.result
             }
-            show(String(localized: "files.note.undone"), undoable: false)
+            show(String(localized: "files.note.undone", table: "Core"), undoable: false)
         } catch {
             report(error)
         }
@@ -408,7 +408,7 @@ final class LibraryModel {
             if answer.failed > 0 {
                 error = answer.result
             }
-            show(String(localized: "files.note.redone"), undoable: false)
+            show(String(localized: "files.note.redone", table: "Core"), undoable: false)
         } catch {
             report(error)
         }
@@ -458,13 +458,13 @@ final class LibraryModel {
 
     static func actionName(_ tool: String) -> String {
         switch tool {
-        case "new_folder": String(localized: "files.new_folder")
-        case "new_document": String(localized: "files.new_document")
-        case "move": String(localized: "action.move")
-        case "rename": String(localized: "action.rename")
-        case "copy": String(localized: "action.copy")
-        case "trash": String(localized: "action.trash")
-        case "put_back": String(localized: "trash.put_back")
+        case "new_folder": String(localized: "files.new_folder", table: "Core")
+        case "new_document": String(localized: "files.new_document", table: "Core")
+        case "move": String(localized: "action.move", table: "Core")
+        case "rename": String(localized: "action.rename", table: "Core")
+        case "copy": String(localized: "action.copy", table: "Core")
+        case "trash": String(localized: "action.trash", table: "Core")
+        case "put_back": String(localized: "trash.put_back", table: "Core")
         default: ""
         }
     }
@@ -523,7 +523,7 @@ final class LibraryModel {
         for file in picked {
             let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             if let cap = policy.cap(for: policy.outcome(name: file.name, mediaType: file.mediaType)), size > cap {
-                error = String(localized: "files.upload.too_large \(file.name) \(Int64(cap).formatted(.byteCount(style: .file)))")
+                error = String(localized: "files.upload.too_large \(file.name) \(Int64(cap).formatted(.byteCount(style: .file)))", table: "Core")
                 try? FileManager.default.removeItem(at: file.url)
                 continue
             }

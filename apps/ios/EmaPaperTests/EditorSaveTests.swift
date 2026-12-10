@@ -170,7 +170,7 @@ import Testing
         #expect(model.document.revision == server.revision)
         #expect(!model.document.isDirty)
         #expect(!model.canUndo)
-        #expect(model.status?.text == String(localized: "editor.status.changed_underneath"))
+        #expect(model.status?.text == String(localized: "editor.status.changed_underneath", table: "Core"))
         #expect(model.placed.count == 4)
     }
 
@@ -266,7 +266,7 @@ import Testing
 
         await model.undo()
         #expect(model.document.text == "A.\n\nB.\n\nC.")
-        #expect(model.status?.text == String(localized: "editor.status.undone"))
+        #expect(model.status?.text == String(localized: "editor.status.undone", table: "Core"))
         await model.redo()
         #expect(model.document.text == "B.\n\nA.\n\nC.")
         #expect(server.locked { server.saves.map(\.markdown) } == ["B.\n\nA.\n\nC.", "A.\n\nB.\n\nC.", "B.\n\nA.\n\nC."])
@@ -284,12 +284,12 @@ import Testing
         await model.load()
 
         await model.quoteInNotes("A passage worth keeping.", at: BlockAt(page: 0, index: 1))
-        let heading = String(localized: "editor.excerpt.heading")
+        let heading = String(localized: "editor.excerpt.heading", table: "Core")
         #expect(model.notes.text == "## \(heading)\n\n> A passage worth keeping.\n\n[Intro](#intro)")
         #expect(model.markers[BlockAt(page: 0, index: 1)]?.count == 1)
 
         await model.quoteInNotes("A passage worth keeping.", at: BlockAt(page: 0, index: 1))
-        #expect(model.status?.text == String(localized: "editor.status.already_in_notes"))
+        #expect(model.status?.text == String(localized: "editor.status.already_in_notes", table: "Core"))
         #expect(server.locked { server.notesSaves.count } == 1)
         #expect(server.locked { server.notesSaves.first?.ifMatch } == "\"n1\"")
     }

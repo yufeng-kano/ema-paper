@@ -479,3 +479,8 @@ struct OriginalFileDocument: FileDocument {
         try FileWrapper(url: file, options: [])
     }
 }
+
+/// What the View menu's zoom and find items act on: the original in the focused window.
+extension FocusedValues {
+    @Entry var originalCommands: OriginalCommands?
+}

@@ -70,7 +70,7 @@ final class DocumentModel {
                 // A changed text may crop its figures anew at the same boxes: the kept
                 // pictures go with the old text.
                 if caches.read(Self.cacheName(documentID), userID: userID) != text {
-                    caches.remove(ReaderSchemeHandler.mediaFolder(String(documentID)), userID: userID)
+                    caches.remove(ReaderURL.mediaFolder(String(documentID)), userID: userID)
                 }
                 caches.write(text, Self.cacheName(documentID), userID: userID)
             }

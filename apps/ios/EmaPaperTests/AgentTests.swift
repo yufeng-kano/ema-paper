@@ -479,7 +479,7 @@ private func tool(_ step: StepItem) -> ToolStep? {
         }
         model.draft = "Hello"
         await model.send(locale: "en")
-        #expect(model.error == String(localized: "error.insufficient_credits"))
+        #expect(model.error == String(localized: "error.insufficient_credits", table: "Core"))
         #expect(model.draft == "Hello")
         refuse.withLock { $0 = false }
         model.error = nil

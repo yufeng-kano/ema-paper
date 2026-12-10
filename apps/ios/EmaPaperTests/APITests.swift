@@ -15,12 +15,12 @@ import Testing
         let error = APIError(status: 502, body: Data("<html>Bad Gateway</html>".utf8))
         #expect(error.type == "internal")
         #expect(error.message.isEmpty)
-        #expect(error.localizedDescription == String(localized: "error.generic"))
+        #expect(error.localizedDescription == String(localized: "error.generic", table: "Core"))
     }
 
     @Test func theAppsOwnCopyWinsForTheTypesItHas() {
         let error = APIError(status: 402, type: "insufficient_credits", message: "server wording")
-        #expect(error.localizedDescription == String(localized: "error.insufficient_credits"))
+        #expect(error.localizedDescription == String(localized: "error.insufficient_credits", table: "Core"))
     }
 
     @Test func aRefusedRequestThrowsTheTypedError() async throws {

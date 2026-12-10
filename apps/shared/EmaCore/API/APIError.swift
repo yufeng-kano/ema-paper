@@ -37,16 +37,16 @@ extension APIError: LocalizedError {
     /// (docs/ios.md § The API client).
     var errorDescription: String? {
         switch type {
-        case "insufficient_credits": String(localized: "error.insufficient_credits")
-        case "storage_full": String(localized: "error.storage_full")
-        case "rate_limit": String(localized: "error.rate_limit")
-        case "context_full": String(localized: "error.context_full")
-        default: message.isEmpty ? String(localized: "error.generic") : message
+        case "insufficient_credits": String(localized: "error.insufficient_credits", table: "Core")
+        case "storage_full": String(localized: "error.storage_full", table: "Core")
+        case "rate_limit": String(localized: "error.rate_limit", table: "Core")
+        case "context_full": String(localized: "error.context_full", table: "Core")
+        default: message.isEmpty ? String(localized: "error.generic", table: "Core") : message
         }
     }
 }
 
 /// The reader has no usable grant: there are no tokens, or a refresh was refused.
 struct SignedOutError: LocalizedError {
-    var errorDescription: String? { String(localized: "error.signed_out") }
+    var errorDescription: String? { String(localized: "error.signed_out", table: "Core") }
 }

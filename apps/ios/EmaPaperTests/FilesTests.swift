@@ -493,7 +493,7 @@ enum FilesFixture {
         model.enqueue([try Self.file("a.bin", bytes: 5)], into: nil, policy: UploadPolicy(limits: try Self.limits(), autoConvert: false))
         await model.uploadsFinished()
         #expect(model.uploads.isEmpty)
-        #expect(model.error == String(localized: "error.storage_full"))
+        #expect(model.error == String(localized: "error.storage_full", table: "Core"))
     }
 }
 

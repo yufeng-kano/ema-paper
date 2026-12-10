@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import Observation
 import PDFKit
-import SwiftUI
 
 /// One open document's original: the jump from a block to its place, the zoom and find
 /// requests a bar or a menu makes, and what a switch of view keeps — the download, the
@@ -200,8 +199,4 @@ struct OriginalCommands {
     let fit: @MainActor () -> Void
     /// Nil where the view has no find: an image, a video, a text file.
     let find: (@MainActor () -> Void)?
-}
-
-extension FocusedValues {
-    @Entry var originalCommands: OriginalCommands?
 }

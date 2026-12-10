@@ -122,7 +122,7 @@ import Testing
             return URL(string: "emapaper-test://oauth/callback")!
         }
         #expect(!model.isSignedIn)
-        #expect(model.error == String(localized: "error.signin_unavailable"))
+        #expect(model.error == String(localized: "error.signin_unavailable", table: "Core"))
     }
 
     @Test @MainActor func signingOutRevokesAndDeletesTheTokensButKeepsTheClient() async {
@@ -424,7 +424,7 @@ extension SignInTests {
                 : .json(#"{"error": "unauthorized_client", "error_description": "Only the app signs in natively"}"#, status: 400)
         }
         await model.signInWithApple(identityToken: "t", authorizationCode: nil, nonce: Nonce())
-        #expect(model.error == String(localized: "error.signin_unavailable"))
+        #expect(model.error == String(localized: "error.signin_unavailable", table: "Core"))
         // Registered for another redirect URI: the next sign-in registers again.
         #expect(secrets.read(TokenStore.clientKey) == nil)
     }

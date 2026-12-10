@@ -17,13 +17,13 @@ struct OAuthError: Error, Equatable, Sendable {
 
 extension OAuthError: LocalizedError {
     var errorDescription: String? {
-        description.isEmpty ? String(localized: "error.signin_failed") : description
+        description.isEmpty ? String(localized: "error.signin_failed", table: "Core") : description
     }
 }
 
 /// The sign-in was returned to the app with a `state` it did not send, or with no code.
 struct OAuthCallbackError: LocalizedError {
-    var errorDescription: String? { String(localized: "error.signin_failed") }
+    var errorDescription: String? { String(localized: "error.signin_failed", table: "Core") }
 }
 
 /// The app as a public client of the API's authorization server (docs/ios.md § Signing in).
@@ -51,7 +51,7 @@ struct OAuthClient: Sendable {
         } catch let error as OAuthError where error.error.hasPrefix("invalid_") {
             // The deployment does not take this app's redirect URI: the server's text
             // about it is for whoever runs the server, not for the reader.
-            throw OAuthError(error: error.error, description: String(localized: "error.signin_unavailable"))
+            throw OAuthError(error: error.error, description: String(localized: "error.signin_unavailable", table: "Core"))
         }
     }
 
@@ -108,7 +108,7 @@ struct OAuthClient: Sendable {
         } catch let error as OAuthError where error.error == "invalid_request" || error.error == OAuthError.unauthorizedClient {
             // The deployment does not take this provider or this client: its text is for
             // whoever runs the server, not for the reader.
-            throw OAuthError(error: error.error, description: String(localized: "error.signin_unavailable"))
+            throw OAuthError(error: error.error, description: String(localized: "error.signin_unavailable", table: "Core"))
         }
     }
 
