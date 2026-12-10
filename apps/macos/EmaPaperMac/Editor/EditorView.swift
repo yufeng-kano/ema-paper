@@ -7,6 +7,8 @@ struct EditorHooks {
     /// *Show in Original*: the block's page and, for a figure, its `yxyx_norm1000` box;
     /// empty for any other block.
     var onReveal: (@MainActor (_ page: Int, _ box: [Int]) -> Void)?
+    /// Whether the document kept its original: *Show in Original* is disabled without one.
+    var hasOriginal = true
     /// Bring the other file into sight, where it is another pane.
     var showNotes: @MainActor () -> Void = {}
     var showDocument: @MainActor () -> Void = {}

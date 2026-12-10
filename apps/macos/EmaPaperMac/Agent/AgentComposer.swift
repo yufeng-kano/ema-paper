@@ -821,7 +821,7 @@ private final class AgentComposerTextView: NSTextView {
     /// window's, so it does nothing while the focus is elsewhere; during a composition it is
     /// the input method's.
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 36, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+        if event.keyCode == 36, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
            !hasMarkedText(), onCommandReturn?() == true {
             return
         }

@@ -7,11 +7,9 @@ struct EmaPaperMacApp: App {
     /// Nil while the app is only the host of its unit tests: they make their own models on
     /// stubs, and the host must not read the Keychain, the caches or the network of the app
     /// installed under the same bundle id.
-    @State private var model: AppModel? = nil
-
-    init() {
+    @State private var model: AppModel? = {
         guard NSClassFromString("XCTestCase") == nil else {
-            return
+            return nil
         }
         let config = AppConfig(bundle: .main)
         let model = AppModel(config: config, session: URLSession(configuration: .ephemeral), secrets: KeychainStore(service: KeychainStore.service(for: config)))
@@ -20,8 +18,8 @@ struct EmaPaperMacApp: App {
         // its one reader is cancelled.
         Task { await model.watchSignOut() }
         Task { await model.pollParses() }
-        _model = State(initialValue: model)
-    }
+        return model
+    }()
 
     var body: some Scene {
         WindowGroup(id: "main") {

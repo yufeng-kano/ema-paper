@@ -354,9 +354,11 @@ struct FilesView: View {
         renameText = name
         renameSelection = stem
         renaming = item
-        renameFocused = true
-        // Again once the field has focus, which selects the whole name.
+        // Once the field is in the row. Focus selects the whole name, so the stem is set
+        // again after it.
         Task { @MainActor in
+            await Task.yield()
+            renameFocused = true
             await Task.yield()
             renameSelection = stem
         }

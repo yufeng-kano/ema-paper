@@ -101,7 +101,10 @@ private struct AccountRow: View {
                 SettingsTab.requested = .usage
                 openSettings()
             }
-            Button("menu.settings") { openSettings() }
+            Button("menu.settings") {
+                SettingsTab.requested = .general
+                openSettings()
+            }
             Divider()
             Button("account.sign_out") {
                 Task { await app.signOut() }

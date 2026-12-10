@@ -4,8 +4,10 @@ import UniformTypeIdentifiers
 
 /// A menu item that runs a closure.
 @MainActor
-final class ActionItem: NSMenuItem {
+final class ActionItem: NSMenuItem, NSMenuItemValidation {
     private let run: @MainActor () -> Void
+    /// Read by the menu's validation, which would enable any item with an action.
+    var allowed = true
 
     init(_ title: String, symbol: String? = nil, key: String = "", modifiers: NSEvent.ModifierFlags = [], run: @escaping @MainActor () -> Void) {
         self.run = run
@@ -21,6 +23,10 @@ final class ActionItem: NSMenuItem {
 
     @objc private func runAction() {
         run()
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        allowed
     }
 }
 
@@ -191,7 +197,7 @@ extension EditorController {
                 }
             })
             if let reveal = hooks.onReveal {
-                menu.addItem(ActionItem(String(localized: "editor.menu.show_in_original"), symbol: "doc.viewfinder") {
+                let item = ActionItem(String(localized: "editor.menu.show_in_original"), symbol: "doc.viewfinder") {
                     var page = model.pageNumber(at)
                     var box: [Int] = []
                     if case .figure(_, let own, let bbox, _) = block.kind {
@@ -199,7 +205,9 @@ extension EditorController {
                         box = bbox
                     }
                     reveal(page, box)
-                })
+                }
+                item.allowed = hooks.hasOriginal
+                menu.addItem(item)
             }
         }
         menu.addItem(.separator())

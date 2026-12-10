@@ -412,4 +412,20 @@ import Testing
         try await Task.sleep(for: .milliseconds(100))
         #expect(model.editing?.ref.at == table)
     }
+
+    /// *Show in Original* stays in the block menu of a parse that kept no original, disabled
+    /// (docs/ios-editor.md § The block menu).
+    @Test @MainActor func showInOriginalIsDisabledWithoutAnOriginal() async throws {
+        let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
+        defer { window.close() }
+        let at = try #require(model.placed(.document).first?.at)
+        let title = String(localized: "editor.menu.show_in_original", bundle: .main)
+        for kept in [true, false] {
+            var hooks = EditorHooks(onReveal: { _, _ in })
+            hooks.hasOriginal = kept
+            controller.update(model: model, hooks: hooks, inputs: controller.inputs)
+            let item = try #require(controller.blockMenu(at).items.first { $0.title == title } as? ActionItem)
+            #expect(item.validateMenuItem(item) == kept)
+        }
+    }
 }

@@ -90,19 +90,19 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
 - **The Agent** is a trailing column (`inspector`) beside the Files list or the document, resizable, remembered per window.
   - Its conversations are the open document's on a document and the library's on a folder; the Trash keeps the last folder's. The column's models outlive its closing, and a New Chat made while it is closed holds.
   - The head's title opens the conversation list as a popover: rename inline, delete with a confirmation, New.
-  - Answers are drawn natively from the editor's markdown parser and SwiftMath: text, formulas, tables, code and quotes; a figure shows its caption. A library link moves the window, a web link opens the browser.
-  - The composer is a text view of two to eight lines: Return and ⌘↩ send, ⇧↩ breaks the line, a Return that confirms an input method's composition is the input method's, ⌘. stops. Files attach by the picker, a paste or a drop on the column.
+  - Answers are drawn natively from the editor's markdown parser and SwiftMath: text, formulas, tables, code and quotes; a figure shows its caption. A library link moves the window, a web link opens the browser. In a document's own window, a link to another document opens it in a window of its own and a folder link is not followed: the folders are the main window's.
+  - The composer is a text view of two to eight lines: Return and ⌘↩ send, ⇧↩ breaks the line, a Return that confirms an input method's composition is the input method's, and Send waits for it; ⌘. stops. Files attach by the picker, a paste or a drop on the column.
   - A send asks the AI notice first, as the Files list's convert does. Errors are a line above the composer.
   - Beside a document, an asked section goes with its text, an answer's section link scrolls the document to it, and an edit by the agent reads the document again, as on iOS.
   - Not yet: the document's live selection as the composer's chip (`reading`). A passage goes with *Ask the Agent*; the iOS app passes no live selection either.
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
-  - Each tab is a grouped form 680 pt wide. Usage, Account and the Agent's account row open their tab in an open window too; the tab open is not kept across launches.
+  - Each tab is a grouped form 680 pt wide. The account menu's Usage and Settings… open Usage and General, in an open window too; ⌘, opens the tab last shown, which is not kept across launches.
   - *Language* opens System Settings › Language & Region, which sets a Mac app's language.
   - The Agent tab switches *Parse · Chat*. Its prompts, the context, memories, skills and subagents are edited in sheets; the instructions and the memory file inline with Cancel and Save, as on the web.
   - Usage has a Refresh button; the other tabs read again when opened. A key is revoked, and a memory acted on, by its button or its context menu.
   - Signed out, the tabs that read the account say *Sign in to see these settings.* and send nothing.
 - **The menu bar** (`.commands`):
-  - **File**: New Document ⌘N, New Folder ⇧⌘N, Upload… ⌘O, New Chat ⌥⌘N, Open in New Window, Close ⌘W, Export Original…
+  - **File**: New Window (the main window), New Document ⌘N, New Folder ⇧⌘N, Upload… ⌘O, New Chat ⌥⌘N, Open in New Window, Close ⌘W, Export Original…
   - **Edit**: Undo, Redo, Cut, Copy, Paste, Move Here ⌥⌘V, Duplicate ⌘D, Rename, Move to Trash ⌘⌫, Select All, Find ⌘F, Find Next ⌘G, Find Previous ⇧⌘G.
   - **View**: Document ⌘1, Notes ⌘2, Original ⌘3, Show Outline ⌃⌘O, Show Notes Beside ⌃⌘N, Show Agent ⌥⌘A, Show Sidebar ⌃⌘S, Zoom In ⌘+, Zoom Out ⌘−, Actual Size ⌘0 for the original, Refresh ⌘R.
   - **Go**: Back ⌘[, Forward ⌘], Enclosing Folder ⌘↑, Open ⌘↓, Recently Deleted ⌥⌘L.
@@ -118,6 +118,8 @@ Each screen has the web's behaviour. Its contract is the web's section, and the 
 - **Recently Deleted** — the Trash: Name, Original Location, Size and Date Trashed; Put Back, Delete Immediately, Empty Trash, the retention line beside the count.
 - **Document** — web.md § Result viewer and [ios-editor.md](./ios-editor.md): the document at the web's measure, math, figures, outline, folds, find, block editing with the handle, slash menu and selection toolbar, saving with the revision; the notes beside or in their pane, with excerpts and backlinks. The editor's text is an `NSTextView` on TextKit 2.
   - As built: the selection's actions are its context menu, not a toolbar; typing is undone by the editor's own undo and a block action by the window's; the way back has no key, ⌘[ being Go Back; page markers draw nothing.
+  - An open block is written back before anything else touches the file: a block action, Undo and Redo, the status note's Undo, and leaving the pane write it back and close it. A redraw (the theme, the type, the notes' width) keeps what is typed and the caret, and holds the reading place for 1.5 s as a jump's landing does.
+  - A picture that failed is asked for again once the file is read or saved anew with no block open, not at the saves made at each pause in the typing.
 - **Original** — [ios-originals.md](./ios-originals.md) and media-viewer.md: PDFKit's `PDFView` with thumbnails, find and the jump from a block; the image view; `AVPlayerView`; text; Quick Look for the rest.
 - **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
 - **Settings** — web.md § The settings dialog and [ios-settings.md](./ios-settings.md), without purchase.

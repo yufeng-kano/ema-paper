@@ -104,11 +104,12 @@ struct OpenDocumentView: View {
             state.pendingAsk = ask
             state.showsAgent = true
         }
-        // *Show in Original* is absent on a markdown document and on a parse whose original
-        // was not kept: there is no Original to show.
-        if source != nil {
+        // *Show in Original* is absent on a markdown document and disabled on a parse whose
+        // original was not kept (docs/ios-editor.md § The block menu).
+        if model.document.kind != "markdown" {
+            hooks.hasOriginal = source != nil
             hooks.onReveal = { page, box in
-                guard panes.contains(.original) else { return }
+                guard source != nil, panes.contains(.original) else { return }
                 // The jump lands in the Original, with the way back to the text
                 // (docs/ios-originals.md § The jump from the document).
                 let from = current ?? .document
