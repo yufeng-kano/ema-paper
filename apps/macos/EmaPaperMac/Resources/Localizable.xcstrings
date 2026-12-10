@@ -2751,11 +2751,24 @@
       }
     },
     "editor.fold.note %lld": {
+      "extractionState": "manual",
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld blocks collapsed"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld block collapsed"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld blocks collapsed"
+                }
+              }
+            }
           }
         },
         "zh-TW": {
@@ -4542,6 +4555,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "新增對話"
+          }
+        }
+      }
+    },
+    "menu.new_window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Window"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新增視窗"
           }
         }
       }
