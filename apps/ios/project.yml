@@ -35,6 +35,8 @@ targets:
       - path: EmaPaper
         excludes:
           - Resources/Reader
+      # The model layer the Mac app shares (docs/mac.md § Code).
+      - path: ../shared/EmaCore
       # The bundled reader page keeps its folder: the scheme handler serves it by path.
       - path: EmaPaper/Resources/Reader
         type: folder
