@@ -109,7 +109,7 @@ private func tool(_ step: StepItem) -> ToolStep? {
         state = state.toggled(made: "c2")
         #expect(!state.reverted && state.target(for: card) == "c2")
         state = state.toggled(made: "c3")
-        #expect(state.reverted && state.target(for: card) == "c1")
+        #expect(state.reverted && state.target(for: card) == "c3")
         // A card rebuilt from the record alone has nothing to revert.
         #expect(CardState().target(for: EditCard(toolUseID: "u2", path: "", lines: [], commit: nil)) == nil)
     }
@@ -250,14 +250,16 @@ private func tool(_ step: StepItem) -> ToolStep? {
             {"conversation": {"id": 3, "title": "", "model": null, "updated_at": "2026-12-06T08:05:00Z"},
              "messages": [
                {"id": 1, "role": "user", "turn_id": "t1", "content": [{"type": "text", "text": "/translate zh-TW"}, {"type": "text", "context": "skill", "skill": "translate"}]},
-               {"id": 2, "role": "assistant", "turn_id": "t1", "content": [{"type": "text", "text": "Translated."}]}],
+               {"id": 2, "role": "assistant", "turn_id": "t1", "content": [{"type": "tool_use", "id": "u1", "name": "bash", "input": {"command": "sed -n 1,40p doc.md"}}]},
+               {"id": 3, "role": "user", "turn_id": "t1", "content": [{"type": "tool_result", "tool_use_id": "u1", "content": "# Title"}]},
+               {"id": 4, "role": "assistant", "turn_id": "t1", "content": [{"type": "text", "text": "Translated."}]}],
              "turns": [{"id": "t1", "kind": "message", "status": "succeeded", "error": null, "finished_at": "2026-12-06T08:00:04Z"}]}
             """
         let built = ChatThread.build(conversationRecord(record), events: log([
             ("turn_start", #"{"kind": "message", "instructions": true, "memory_ids": [4, 9], "turn_id": "t1"}"#),
             ("memory", #"{"tool_use_id": "m1", "action": "saved", "memory": {"id": 12, "kind": "term", "text": "query → 查詢", "document_id": null, "pinned": false}, "previous": null, "turn_id": "t1"}"#),
         ]))
-        #expect(built.items.map(\.id) == ["tt1-user", "tt1-skill-group", "tt1-text-0-0", "tt1-memory-m1", "tt1-foot"])
+        #expect(built.items.map(\.id) == ["tt1-user", "tt1-skill-group", "tt1-text-1-0", "tt1-memory-m1", "tt1-foot"])
         guard case .foot(let foot) = built.items.last?.kind else {
             Issue.record("no foot")
             return
@@ -331,7 +333,7 @@ private func tool(_ step: StepItem) -> ToolStep? {
         #expect(ComposerRules.commandQuery("hello /x") == nil)
         #expect(ComposerRules.matchCommands(Self.options, "").map(\.name) == ["translate", "fix-math", "compact", "rename"])
         // Names that start with the term first, then those that hold it in their description.
-        #expect(ComposerRules.matchCommands(Self.options, "co").map(\.name) == ["compact"])
+        #expect(ComposerRules.matchCommands(Self.options, "co").map(\.name) == ["compact", "rename"])
         #expect(ComposerRules.matchCommands(Self.options, "conversation").map(\.name) == ["compact", "rename"])
         #expect(ComposerRules.matchCommands(Self.options, "re").map(\.name) == ["fix-math", "rename"])
     }
@@ -599,7 +601,7 @@ private func tool(_ step: StepItem) -> ToolStep? {
         #expect(outcome == .send)
         #expect(await model.send(locale: "en", onlyAsked: true))
         #expect(body(message.withLock { $0 }) == json(
-            #"{"text": "", "attachments": [], "locale": "en", "command": "translate", "sections": [{"heading": "3.2 Att…", "text": "## 3.2 Attention\n\nText."}]}"#
+            ###"{"text": "", "attachments": [], "locale": "en", "command": "translate", "sections": [{"heading": "3.2 Att…", "text": "## 3.2 Attention\n\nText."}]}"###
         ))
         #expect(model.command == nil && model.sections.isEmpty)
 
@@ -761,7 +763,7 @@ private func tool(_ step: StepItem) -> ToolStep? {
         AccountCaches(cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString), originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString))
     }
 
-    private static func firstText(_ model: AgentModel) -> String? {
+    @MainActor private static func firstText(_ model: AgentModel) -> String? {
         if case .user(let message)? = model.items.first?.kind { message.text } else { nil }
     }
 

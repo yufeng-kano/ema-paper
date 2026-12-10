@@ -93,7 +93,7 @@ import Testing
         #expect(reading(markdown) == [
             .heading(text: "Title", level: 1),
             .paragraph(text: #"Costs $5 and **bold** a\*b_c usage_log $G_t$<br>***x***"#),
-            .paragraph(text: #"\# not a heading"#),
+            .paragraph(text: ##"\# not a heading"##),
             .paragraph(text: #"1\. not a list"#),
             .list(ordered: false, items: ["one", "two"], start: nil),
         ])
