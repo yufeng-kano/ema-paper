@@ -62,10 +62,12 @@ final class DocumentModel {
     var notesAreDirty: Bool { notes != savedNotes }
     private var base: String { "/v1/library/documents/\(documentID)" }
 
-    func load() async {
+    /// Reads the row and, with `withText`, `doc.md` and the notes. The native editor reads the
+    /// text and the notes itself (docs/ios-editor.md), so the document view asks for the row.
+    func load(withText: Bool = true) async {
         do {
             document = try await api.get(base)
-            guard document.hasText else {
+            guard document.hasText, withText else {
                 return
             }
             let (text, _) = try await api.data(for: api.request("GET", "\(base)/doc.md"))

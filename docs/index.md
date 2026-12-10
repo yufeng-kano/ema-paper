@@ -81,6 +81,9 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **[ios-agent.md](./ios-agent.md)** — the native app's agent panel at the web's parity: the thread from the record and the events, step groups, steps, diff cards and revert, subagent cards, memory and *Used* lines, compaction, the composer's chips, commands and asks, editing a sent message and its versions, the context ring, and the conversation list.
   - Read: anything under `apps/ios/EmaPaper/Agent` or `API/AgentAPI.swift`.
   - Not here: the chat routes (api.md); the agent's behaviour (chat.md).
+- **[ios-editor.md](./ios-editor.md)** — the app's native reader and editor: the web's parser in Swift, math, figures, outline, folds, find, block editing, saving with the revision, undo, and the notes with excerpts and backlinks.
+  - Read: anything under `apps/ios/EmaPaper/Editor`, or a change to the parser's rules in `app/lib/markdown.ts`, which the app ports.
+  - Not here: the web's own rules, which it follows (web.md § Result viewer).
 - **[mac.md](./mac.md)** — the Mac app built from the iOS target with Mac Catalyst, and the plan for bringing the app to the web's features: the platform, the Mac App Store's rules, the Mac shell and its menus, and the parts of the work with their rules.
   - Read: anything that differs on the Mac, the menu bar, the Mac entitlements, or a feature the app takes over from the web.
   - Not here: what each part does (its own doc, listed in mac.md § Parts).
@@ -115,7 +118,7 @@ In the order a newcomer should meet them. Each entry says what the doc is the ho
 - **PDF engine:** Poppler CLI (`pdfinfo`, `pdftoppm`, `pdftotext`) via subprocess — the API and the worker never link a PDF library. See [parsing.md](./parsing.md).
   - The browser draws a PDF with the web app's own viewer, on permissively licensed libraries only ([pdf-viewer.md](./pdf-viewer.md)).
 - **Web:** Nuxt (latest stable) + TypeScript + `@nuxtjs/i18n` (en, zh-TW), pnpm ([web.md](./web.md) § Stack).
-- **iOS:** Swift 6 + SwiftUI, no third-party Swift package ([ios.md](./ios.md) § Stack).
+- **iOS:** Swift 6 + SwiftUI; one Swift package, SwiftMath, for the editor's math ([ios.md](./ios.md) § Stack).
 - **Data:** PostgreSQL only — relational state **and** job queue (`FOR UPDATE SKIP LOCKED`). No Redis, no message broker.
 - **Upstream:** Kano Proxy (`KANO_PROXY_BASE_URL`) on the operator's own key (`KANO_PROXY_API_KEY`, [auth.md](./auth.md) § 3); users connect none of their own.
   - The models are the deployment's (`PARSE_MODEL`, `MODEL_PRICES_JSON`, …, [billing.md](./billing.md) § Models and the operator's upstream), never hard-coded.

@@ -2,20 +2,26 @@ import SafariServices
 import SwiftUI
 
 /// A document: a switch between *Document*, *Notes* and *Original*, and the Agent as a sheet
-/// on an iPhone and a column on an iPad (docs/ios.md § Screens).
+/// on an iPhone and a column on an iPad (docs/ios.md § Screens). *Document* and *Notes* are
+/// the native editor (docs/ios-editor.md).
 struct DocumentView: View {
     let library: LibraryModel
     let documentID: Int
     /// Opens a folder or a document the agent linked to.
     var open: (FilesRoute) -> Void = { _ in }
+    /// *Show in original* from the editor: the block's page and, for a figure, its
+    /// `yxyx_norm1000` box (empty for any other block). The Originals part takes it; without
+    /// it the Original view is opened.
+    var onReveal: (@MainActor (_ page: Int, _ box: [Int]) -> Void)?
     @Environment(AppModel.self) private var app
 
     @State private var model: DocumentModel?
+    @State private var editor: EditorModel?
 
     var body: some View {
         Group {
-            if let model {
-                OpenDocumentView(model: model, library: library, open: open)
+            if let model, let editor {
+                OpenDocumentView(model: model, editor: editor, library: library, open: open, onReveal: onReveal)
             } else if library.library?.documents.contains(where: { $0.id == documentID }) == false {
                 ContentUnavailableView("document.gone", systemImage: "doc.questionmark")
             } else {
@@ -26,6 +32,7 @@ struct DocumentView: View {
         .task(id: library.library == nil) {
             if model == nil, let document = library.library?.documents.first(where: { $0.id == documentID }) {
                 model = DocumentModel(document: document, api: app.api, caches: app.caches, userID: library.userID)
+                editor = EditorModel(documentID: document.id, api: app.api, caches: app.caches, userID: library.userID)
             }
         }
     }
@@ -46,8 +53,11 @@ enum DocumentPane: String, CaseIterable, Identifiable {
 
 private struct OpenDocumentView: View {
     let model: DocumentModel
+    let editor: EditorModel
     let library: LibraryModel
     let open: (FilesRoute) -> Void
+    let onReveal: (@MainActor (_ page: Int, _ box: [Int]) -> Void)?
+    @AppStorage("editor.notes.beside") private var notesBeside = false
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
     /// The view last shown, kept across documents and launches; empty before the first.
@@ -55,8 +65,6 @@ private struct OpenDocumentView: View {
     @State private var pane: DocumentPane?
     @State private var showsAgent = false
     @State private var link: LinkTarget?
-    /// Whether the reader page has drawn the text: a long document takes the page a moment.
-    @State private var isDrawn = false
 
     struct LinkTarget: Identifiable {
         let url: URL
@@ -89,35 +97,35 @@ private struct OpenDocumentView: View {
         return panes.contains(preferred) ? preferred : panes.first
     }
 
+    /// What the editor asks of this screen (docs/ios-editor.md § Asking the agent, § Layout).
+    private var hooks: EditorHooks {
+        var hooks = EditorHooks(imageMaxBytes: app.me?.limits.imageMaxBytes)
+        hooks.onAsk = { ask in
+            // The agent's view takes a passage: a section goes as its markdown. The command
+            // and sending at once are the Agent part's to take from `AgentAsk`.
+            model.selection = ask.selection ?? ask.section.flatMap { editor.sectionMarkdown($0.id) }
+            showsAgent = true
+        }
+        // *Show in original* is absent on a markdown document.
+        if model.document.kind != "markdown" {
+            hooks.onReveal = { page, box in
+                if let onReveal {
+                    onReveal(page, box)
+                } else if panes.contains(.original) {
+                    pane = .original
+                }
+            }
+        }
+        return hooks
+    }
+
     var body: some View {
         Group {
             switch current {
             case .document:
-                if let markdown = model.markdown {
-                    ReaderView(
-                        markdown: markdown, mode: .document,
-                        onDrawn: { isDrawn = true },
-                        onSelection: { model.selectionChanged(to: $0, keepingLast: showsAgent && sizeClass == .compact) },
-                        onLink: { url in
-                            // Web links only: no other scheme is Safari's to open.
-                            if url.scheme == "https" || url.scheme == "http" {
-                                link = LinkTarget(url: url)
-                            }
-                        }
-                    )
-                    .ignoresSafeArea(edges: .bottom)
-                    .overlay {
-                        if !isDrawn {
-                            ProgressView()
-                        }
-                    }
-                    // The page is made anew each time this view comes back.
-                    .onDisappear { isDrawn = false }
-                } else {
-                    ProgressView()
-                }
+                EditorScreen(model: editor, file: .document, hooks: hooks)
             case .notes:
-                NotesView(model: model)
+                EditorScreen(model: editor, file: .notes, hooks: hooks)
             case .original:
                 OriginalView(model: model)
             case nil:
@@ -172,7 +180,12 @@ private struct OpenDocumentView: View {
             AgentView(
                 scope: .document(id: model.documentID),
                 selection: model.selection,
-                onChange: { Task { await model.load() } },
+                onChange: {
+                    Task {
+                        await model.load(withText: false)
+                        await editor.reload()
+                    }
+                },
                 onOpen: { showsAgent = false; open($0) },
                 onSent: {
                     // The passage kept under the sheet went with the message.
@@ -199,10 +212,24 @@ private struct OpenDocumentView: View {
         } message: {
             Text(model.error ?? "")
         }
-        .task { await model.load() }
+        .task { await model.load(withText: false) }
         // The row's state as the library's poll reads it: a parse that finishes opens.
         .onChange(of: library.library?.documents.first { $0.id == model.documentID }?.status) {
-            Task { await model.load() }
+            Task {
+                await model.load(withText: false)
+                await editor.reload()
+            }
+        }
+        // A locate from the notes, or an excerpt shown from the document, where the other
+        // file is another pane.
+        .onChange(of: editor.scrollRequest) { _, request in
+            guard let request, let current else { return }
+            let beside = sizeClass == .regular && notesBeside
+            if request.ref.file == .notes, current == .document, !beside {
+                pane = .notes
+            } else if request.ref.file == .document, current == .notes {
+                pane = .document
+            }
         }
     }
 }
@@ -218,71 +245,3 @@ struct SafariView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
-/// Plain markdown in a `TextEditor`, saved with `If-Match`.
-private struct NotesView: View {
-    @Bindable var model: DocumentModel
-    @FocusState private var isEditing: Bool
-
-    var body: some View {
-        TextEditor(text: $model.notes)
-            .font(.body)
-            .padding(.horizontal, 12)
-            .focused($isEditing)
-            // Nothing is typed before the notes are read: a save needs the ETag they came with.
-            .disabled(!model.notesAreLoaded)
-            .overlay(alignment: .topLeading) {
-                if model.notesAreLoaded, model.notes.isEmpty {
-                    // Where the editor's own first line starts.
-                    Text("notes.placeholder")
-                        .font(.body)
-                        .foregroundStyle(.tertiary)
-                        .padding(.leading, 17)
-                        .padding(.top, 8)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if model.notesFailedToLoad {
-                    ContentUnavailableView {
-                        Label("notes.load_failed", systemImage: "exclamationmark.triangle")
-                    } actions: {
-                        Button("action.retry") { Task { await model.loadNotes() } }
-                    }
-                } else if !model.notesAreLoaded {
-                    ProgressView()
-                }
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("action.save") { Task { await model.saveNotes() } }
-                        .disabled(!model.notesAreLoaded || !model.notesAreDirty || model.isSavingNotes)
-                }
-                // Puts the keyboard away: it covers the switch between the views.
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("action.done") { isEditing = false }
-                }
-            }
-            .sheet(item: $model.conflict) { conflict in
-                NavigationStack {
-                    List {
-                        Section("notes.conflict.theirs") {
-                            Text(conflict.theirs).font(.callout)
-                            Button("notes.conflict.use_theirs") {
-                                Task { await model.resolve(conflict, keepingMine: false) }
-                            }
-                        }
-                        Section("notes.conflict.mine") {
-                            Text(conflict.mine).font(.callout)
-                            Button("notes.conflict.keep_mine") {
-                                Task { await model.resolve(conflict, keepingMine: true) }
-                            }
-                        }
-                    }
-                    .navigationTitle("notes.conflict.title")
-                    .navigationBarTitleDisplayMode(.inline)
-                }
-                .interactiveDismissDisabled()
-            }
-    }
-}

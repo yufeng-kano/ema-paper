@@ -33,6 +33,8 @@ struct Me: Decodable, Sendable {
         var sectionHeadingMaxChars: Int? = nil
         var conversationTitleMaxChars: Int? = nil
         var idleCompactLeadSeconds: Int? = nil
+        /// The cap on a picture inserted into a document's text; nil an answer without it.
+        var imageMaxBytes: Int? = nil
 
         enum CodingKeys: String, CodingKey {
             case uploadMaxBytes = "upload_max_bytes"
@@ -50,6 +52,7 @@ struct Me: Decodable, Sendable {
             case sectionHeadingMaxChars = "section_heading_max_chars"
             case conversationTitleMaxChars = "conversation_title_max_chars"
             case idleCompactLeadSeconds = "idle_compact_lead_seconds"
+            case imageMaxBytes = "image_max_bytes"
         }
     }
 
