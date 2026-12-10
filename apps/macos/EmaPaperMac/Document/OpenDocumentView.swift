@@ -1,0 +1,623 @@
+import AppKit
+import QuickLook
+import SwiftUI
+
+/// An open document (docs/mac.md § Windows and menus, *A document*; § Screens, *Document*
+/// and *Original*): the pane switch between *Document*, *Notes* and *Original*, the notes
+/// beside the document, and the toolbar — the name, the switch, Outline, Find, Notes
+/// Beside, the original's zoom and thumbnails, More and the Agent. The editor's view is the
+/// editor's own (`EditorView`); this screen hands it its hooks and owns the toolbar's find
+/// field, the outline and the panes.
+struct OpenDocumentView: View {
+    let model: DocumentModel
+    let editor: EditorModel
+    let library: LibraryModel
+    let state: WindowState
+    @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
+    /// The pane last shown, kept across documents and launches; empty before the first.
+    @AppStorage("document.pane") private var lastPane = ""
+    @AppStorage("editor.notes.beside") private var notesBeside = false
+    @AppStorage("editor.notes.width") private var notesWidth = 320.0
+    @State private var pane: DocumentPane?
+    @State private var showsOutline = false
+    @FocusState private var findFocused: Bool
+    @State private var parseSheet: ParseSheet?
+    /// The AI notice was agreed to on the way to a conversion.
+    @State private var convertsAfterConsent = false
+    /// The file Quick Look's panel shows.
+    @State private var preview: URL?
+    @State private var exporting = false
+    /// Export was chosen before the file had arrived: the exporter opens when it does.
+    @State private var exportsWhenLoaded = false
+    /// A markdown document's text under its name, for the save panel.
+    @State private var exportFile: URL?
+
+    private var controller: OriginalController { .of(model) }
+
+    /// The document's row as the library's poll last read it, else as it was opened.
+    private var row: Library.Document {
+        library.document(model.documentID) ?? model.document
+    }
+
+    private var source: OriginalSource? { OriginalSource.of(model.document) }
+
+    /// The download of the original, kept by the document's controller.
+    private var loader: OriginalLoader? {
+        source.map { controller.loader(for: $0, document: model.document, api: app.api, caches: app.caches) }
+    }
+
+    /// The panes this document has: text and notes for a parse that succeeded and a
+    /// markdown document, the original where the server keeps one, the bytes for a file.
+    /// None while the parse runs: it opens once every page is done, as on the web.
+    private var panes: [DocumentPane] {
+        if row.isParsing {
+            return []
+        }
+        var panes: [DocumentPane] = model.document.hasText ? [.document, .notes] : []
+        if model.document.kind == "file" || model.document.original ?? (model.document.kind != "markdown") {
+            panes.append(.original)
+        }
+        return panes
+    }
+
+    /// The pane shown: the one picked, else the one last shown, else `default_view` of
+    /// `GET /api/me` the first time (docs/ios.md § Screens, *Document*).
+    private var current: DocumentPane? {
+        let preferred = pane ?? DocumentPane(rawValue: lastPane) ?? (app.me?.defaultView == "original" ? .original : .document)
+        return panes.contains(preferred) ? preferred : panes.first
+    }
+
+    private func show(_ pane: DocumentPane) {
+        self.pane = pane
+        lastPane = pane.rawValue
+    }
+
+    private var isPDF: Bool { source?.viewer == .pdf }
+
+    /// The original's zoom applies: a PDF open, or an image downloaded.
+    private var zooms: Bool {
+        current == .original && ((isPDF && controller.pdfReady) || (source?.viewer == .image && loader?.file != nil))
+    }
+
+    /// Only *Not saved* is drawn by the title, while a save fails or the copy is not yet
+    /// editable (docs/web.md § Result viewer, *The header*).
+    private var isNotSaved: Bool {
+        [editor.document, editor.notes].contains { $0.isDirty && ($0.failure != nil || !editor.isEditable) }
+    }
+
+    // MARK: The editor's hooks
+
+    /// What the editor asks of this screen (docs/ios-editor.md § Asking the agent, § Layout).
+    private var hooks: EditorHooks {
+        var hooks = EditorHooks(imageMaxBytes: app.me?.limits.imageMaxBytes)
+        hooks.onAsk = { ask in
+            // The Agent column puts it in the composer or sends it (docs/ios-agent.md § Asked
+            // from the document).
+            state.pendingAsk = ask
+            state.showsAgent = true
+        }
+        // *Show in Original* is absent on a markdown document.
+        if model.document.kind != "markdown" {
+            hooks.onReveal = { page, box in
+                guard panes.contains(.original) else { return }
+                // The jump lands in the Original, with the way back to the text
+                // (docs/ios-originals.md § The jump from the document).
+                let from = current ?? .document
+                pane = .original
+                controller.reveal(page: page, box: box, back: OriginalController.Back(label: String(localized: "editor.back")) {
+                    pane = from
+                })
+            }
+        }
+        hooks.showNotes = {
+            if !(current == .document && notesBeside) {
+                pane = .notes
+            }
+        }
+        hooks.showDocument = { pane = .document }
+        return hooks
+    }
+
+    // MARK: The view
+
+    var body: some View {
+        paneContent
+            .navigationTitle(model.document.name)
+            .navigationSubtitle(isNotSaved ? Text("editor.not_saved") : Text(verbatim: ""))
+            .toolbar { toolbar }
+            .fileExporter(
+                isPresented: $exporting,
+                document: loader?.file.map { OriginalFileDocument(file: $0) },
+                contentType: loader?.contentType ?? .data,
+                defaultFilename: exportName
+            ) { result in
+                if case .failure(let failure) = result, (failure as? CocoaError)?.code != .userCancelled {
+                    model.error = failure.localizedDescription
+                }
+            }
+            .fileMover(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { finishExport() } }), file: exportFile) { _ in
+                finishExport()
+            }
+            .quickLookPreview($preview)
+            .sheet(item: $parseSheet) { sheet in
+                ParseSheetView(sheet: sheet, library: library)
+            }
+            .alert("error.title", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
+                Button("action.ok", role: .cancel) {}
+            } message: {
+                Text(verbatim: model.error ?? "")
+            }
+            .focusedSceneValue(\.documentCommands, commands)
+            .task { await model.load(withText: false) }
+            // The row's state as the library's poll reads it: a parse that finishes opens.
+            .onChange(of: row.status) {
+                Task {
+                    await model.load(withText: false)
+                    await editor.reload()
+                }
+            }
+            // A kept file just converted opens on its text once the parse succeeds
+            // (docs/ios-originals.md § Converting).
+            .onChange(of: row.kind) { old, _ in
+                if old == "file" {
+                    pane = .document
+                }
+            }
+            // A locate from the notes, or an excerpt shown from the document, where the other
+            // file is another pane.
+            .onChange(of: editor.scrollRequest) { _, request in
+                guard let request, let current else { return }
+                if request.ref.file == .notes, current == .document, !notesBeside {
+                    pane = .notes
+                } else if request.ref.file == .document, current == .notes {
+                    pane = .document
+                }
+            }
+            .onChange(of: state.showsAIConsent) {
+                if !state.showsAIConsent, convertsAfterConsent {
+                    convertsAfterConsent = false
+                    parseSheet = .convert(row)
+                }
+            }
+            .onChange(of: controller.findFocusRequest) { findFocused = true }
+            .onDisappear { Task { await editor.leave() } }
+    }
+
+    @ViewBuilder
+    private var paneContent: some View {
+        switch current {
+        case .document:
+            documentPane
+                .searchable(text: Bindable(editor).findQuery, placement: .toolbar, prompt: Text("editor.find.placeholder"))
+                .searchFocused($findFocused)
+                .onSubmit(of: .search) { editor.stepHit(forward: !Self.shiftHeld) }
+        case .notes:
+            EditorView(model: editor, file: .notes, hooks: hooks)
+        case .original:
+            originalPane
+        case nil:
+            unopened
+        }
+    }
+
+    /// The document, with the notes beside it when they are asked for.
+    private var documentPane: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                if notesBeside, panes.contains(.notes) {
+                    NotesColumn(editor: editor, hooks: hooks) { notesBeside = false }
+                        .frame(width: min(max(240, notesWidth), max(240, geometry.size.width - 360)))
+                    NotesGrip(width: $notesWidth, total: geometry.size.width) { notesBeside = false }
+                }
+                EditorView(model: editor, file: .document, hooks: hooks)
+            }
+        }
+    }
+
+    /// The original; on a PDF the toolbar's field is PDFKit's find over the whole file.
+    @ViewBuilder
+    private var originalPane: some View {
+        let pane = OriginalPane(model: model, controller: controller, source: source, loader: loader, export: export, quickLook: quickLook)
+            .background {
+                // ⌘= zooms in too, on a layout where + needs Shift: a key with no menu item.
+                if zooms {
+                    Button("originals.zoom.in") { controller.zoomIn() }
+                        .keyboardShortcut("=", modifiers: .command)
+                        .opacity(0)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+        if isPDF {
+            pane
+                .searchable(text: Bindable(controller.find).query, placement: .toolbar, prompt: Text("originals.find.field"))
+                .searchFocused($findFocused)
+                .onSubmit(of: .search) {
+                    if Self.shiftHeld {
+                        controller.find.previous()
+                    } else {
+                        controller.find.next()
+                    }
+                }
+        } else {
+            pane
+        }
+    }
+
+    /// A parse that has no text yet, or failed with no original to show.
+    @ViewBuilder
+    private var unopened: some View {
+        Group {
+            if !row.isParsing, model.document.status == "failed" {
+                ContentUnavailableView("document.failed", systemImage: "exclamationmark.triangle", description: Text("document.failed.hint"))
+            } else {
+                ContentUnavailableView {
+                    Label("document.converting", systemImage: "hourglass")
+                } description: {
+                    Text("document.converting.hint")
+                } actions: {
+                    if let progress = row.progress {
+                        ProgressView(value: Double(progress.done), total: Double(progress.total)) {
+                            if progress.done < progress.total {
+                                Text("document.progress \(progress.done) \(progress.total)")
+                            } else {
+                                Text("files.state.checking")
+                            }
+                        }
+                        .frame(maxWidth: 280)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
+    }
+
+    /// Return steps to the next hit and ⇧Return to the previous one.
+    private static var shiftHeld: Bool {
+        NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+    }
+
+    // MARK: The toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if panes.count > 1 {
+            ToolbarItem(placement: .principal) {
+                Picker("document.pane", selection: Binding(get: { current ?? .document }, set: { show($0) })) {
+                    ForEach(panes) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+            }
+        }
+        if zooms {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button("originals.zoom.out", systemImage: "minus.magnifyingglass") { controller.zoomOut() }
+                zoomMenu
+                Button("originals.zoom.in", systemImage: "plus.magnifyingglass") { controller.zoomIn() }
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if current == .document, editor.outline.count >= 2 {
+                Button("editor.outline", systemImage: "list.bullet.indent") { showsOutline = true }
+                    .popover(isPresented: $showsOutline, arrowEdge: .bottom) {
+                        OutlineList(editor: editor, hooks: hooks) { showsOutline = false }
+                    }
+            }
+            if current == .document, panes.contains(.notes) {
+                Toggle(isOn: $notesBeside) {
+                    Label("editor.notes.beside", systemImage: "sidebar.leading")
+                }
+            }
+            if current == .original, isPDF, controller.pdfReady {
+                Toggle(isOn: Binding(get: { controller.showsThumbnails ?? true }, set: { controller.showsThumbnails = $0 })) {
+                    Label("originals.thumbnails", systemImage: "sidebar.squares.leading")
+                }
+            }
+            moreMenu
+            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+        }
+        if let counter = findCounter {
+            ToolbarItemGroup(placement: .primaryAction) {
+                counter
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                Button("editor.find.previous", systemImage: "chevron.up") { findStep(forward: false) }
+                    .disabled(!canStepFind)
+                Button("editor.find.next", systemImage: "chevron.down") { findStep(forward: true) }
+                    .disabled(!canStepFind)
+            }
+        }
+    }
+
+    /// The level, which opens fit and the presets with the current one ticked; a fit ticks
+    /// only the fit, a level between presets nothing (docs/ios-originals.md § Zoom).
+    private var zoomMenu: some View {
+        let scale = controller.zoomScale
+        let selection = Binding<Int>(
+            get: {
+                guard let scale else { return -2 }
+                if controller.isFit { return -1 }
+                let percent = Zoom.percent(scale)
+                return Zoom.presets.contains { Zoom.percent($0) == percent } ? percent : -2
+            },
+            set: { tag in
+                if tag == -1 {
+                    controller.zoomToFit()
+                } else if tag > 0 {
+                    controller.zoom(.scale(Double(tag) / 100))
+                }
+            }
+        )
+        return Menu {
+            Picker("originals.zoom", selection: selection) {
+                Text(isPDF ? LocalizedStringKey("originals.zoom.fit_width") : LocalizedStringKey("originals.zoom.fit_window")).tag(-1)
+                Divider()
+                ForEach(Zoom.presets, id: \.self) { preset in
+                    Text(verbatim: preset.formatted(.percent.precision(.fractionLength(0)))).tag(Zoom.percent(preset))
+                }
+            }
+            .pickerStyle(.inline)
+            Button("originals.zoom.actual_size") { controller.zoomToActualSize() }
+        } label: {
+            if let scale {
+                Text(verbatim: scale.formatted(.percent.precision(.fractionLength(0))))
+                    .monospacedDigit()
+            } else {
+                Text(verbatim: "–")
+            }
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(scale.map { level in
+            controller.isFit
+                ? Text("originals.zoom.level.fit \(level.formatted(.percent.precision(.fractionLength(0))))")
+                : Text("originals.zoom.level \(level.formatted(.percent.precision(.fractionLength(0))))")
+        } ?? Text("originals.zoom"))
+    }
+
+    // MARK: Find
+
+    /// The find field's counter while a query is in: the document's hits, or PDFKit's over
+    /// the whole file (docs/ios-originals.md § Find).
+    private var findCounter: Text? {
+        switch current {
+        case .document:
+            guard !editor.findQuery.isEmpty else { return nil }
+            return editor.hits.isEmpty ? Text("editor.find.none") : Text(verbatim: "\(editor.currentHit + 1) / \(editor.hits.count)")
+        case .original where isPDF:
+            switch controller.find.state.counter {
+            case .idle: return nil
+            case .searching: return Text("originals.find.searching")
+            case .position(let index, let total): return Text("originals.find.position \(index) \(total)")
+            case .noResults: return Text("originals.find.none")
+            case .noText: return Text("originals.find.no_text")
+            }
+        default:
+            return nil
+        }
+    }
+
+    private var canStepFind: Bool {
+        current == .original ? controller.find.state.canStep : !editor.hits.isEmpty
+    }
+
+    private func findStep(forward: Bool) {
+        if current == .original {
+            forward ? controller.find.next() : controller.find.previous()
+        } else {
+            editor.stepHit(forward: forward)
+        }
+    }
+
+    // MARK: More
+
+    /// Built when it opens (docs/ios-originals.md § The More menu): the facts, the parse's
+    /// own actions as the Files list has them, the view's own items, then the file.
+    private var moreMenu: some View {
+        Menu {
+            Section {
+                facts
+            } header: {
+                Text(model.document.kind == "file" ? LocalizedStringKey("originals.facts.file") : LocalizedStringKey("originals.facts.parse"))
+            }
+            Section {
+                parseItems
+            }
+            if current == .original, isPDF, controller.pdfReady {
+                Section {
+                    Toggle("originals.thumbnails", isOn: Binding(get: { controller.showsThumbnails ?? true }, set: { controller.showsThumbnails = $0 }))
+                }
+            }
+            Section {
+                fileItems
+            }
+        } label: {
+            Label("originals.more", systemImage: "ellipsis.circle")
+        }
+        .menuIndicator(.hidden)
+    }
+
+    @ViewBuilder
+    private var facts: some View {
+        let document = model.document
+        if let kind = OriginalFacts.kind(loader?.contentType ?? OriginalKind.type(name: document.name, mediaType: document.mediaType)) {
+            Text("originals.facts.kind \(kind)")
+        }
+        if source?.viewer == .image || source?.viewer == .player, let size = controller.pixelSize, let dimensions = OriginalFacts.dimensions(size) {
+            Text("originals.facts.dimensions \(dimensions)")
+        }
+        if source?.viewer == .player, let seconds = controller.duration, let duration = OriginalFacts.duration(seconds) {
+            Text("originals.facts.duration \(duration)")
+        }
+        if isPDF, let pages = controller.pdf?.document?.pageCount ?? document.pageCount, pages > 0 {
+            Text("originals.facts.pages \(pages)")
+        }
+        if let bytes = document.sizeBytes {
+            Text("originals.facts.size \(OriginalFacts.size(bytes))")
+        }
+        if let created = document.createdAt {
+            Text("originals.facts.added \(created.formatted(date: .abbreviated, time: .shortened))")
+        }
+        Text("originals.facts.location \(OriginalFacts.location(path: document.path) ?? String(localized: "originals.facts.location.root"))")
+    }
+
+    /// Retry, re-convert and convert, through the Files list's sheets (`ParseSheet`).
+    /// `original` is the document route's alone, so it is read from the document's row.
+    @ViewBuilder
+    private var parseItems: some View {
+        let document = model.document
+        if document.status == "failed", document.original == true, !row.isParsing {
+            Button((row.failedPages ?? 0) > 0 ? "files.retry_failed" : "files.retry_whole") { parseSheet = .retry(row) }
+        }
+        if row.reconvert?.status == "failed" {
+            Button("files.retry_failed") { parseSheet = .retry(row) }
+            Button("files.dismiss_reconvert") { Task { await library.dismissReconvert(document.id) } }
+        } else if document.kind == "pdf" || document.kind == "image", document.status == "succeeded", document.original == true, row.reconvert == nil, !row.isParsing {
+            Button("files.reconvert") { parseSheet = .reconvert(row) }
+        }
+        if document.kind == "file", FileRow.convertible(document) {
+            Button("originals.convert") { startConvert() }
+                .disabled(!canConvert)
+            if app.me != nil, !canConvert {
+                Text("originals.convert.not_accepted")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var fileItems: some View {
+        Button("originals.export") { export() }
+            .disabled(loader?.isLoading == true || APIClient.downloadRoute(for: model.document) == nil)
+        if let file = loader?.file {
+            ShareLink(item: file) { Text("originals.share") }
+            Button("action.quick_look") { preview = file }
+            Button("originals.open_default") { openURL(file) }
+        } else if let source, let loader, !source.downloadsOnOpen {
+            Button("originals.download") { Task { await loader.load() } }
+                .disabled(loader.isLoading)
+        }
+    }
+
+    // MARK: Converting
+
+    /// The parse agent takes the file's type (`accepted_media_types` of `GET /api/me`).
+    private var canConvert: Bool {
+        guard let limits = app.me?.limits else { return false }
+        let mediaType = model.document.mediaType
+            ?? OriginalKind.type(name: model.document.name, mediaType: nil)?.preferredMIMEType
+        return mediaType.map { limits.acceptedMediaTypes.contains($0) } ?? false
+    }
+
+    /// The AI notice first, the first time on this device and account
+    /// (docs/ios-originals.md § Converting).
+    private func startConvert() {
+        if app.hasAIConsent {
+            parseSheet = .convert(row)
+        } else {
+            state.heldAction = { convertsAfterConsent = true }
+            state.showsAIConsent = true
+        }
+    }
+
+    // MARK: Export and Quick Look
+
+    /// The original's bytes as downloaded, never a copy PDFKit re-wrote; downloaded first when
+    /// not here. A markdown document's text is read under its name (docs/ios-originals.md
+    /// § Export).
+    private func export() {
+        guard let loader else {
+            Task {
+                if let file = await library.download(model.document) {
+                    exportFile = file
+                }
+            }
+            return
+        }
+        if loader.file != nil {
+            exporting = true
+            return
+        }
+        exportsWhenLoaded = true
+        Task {
+            await loader.load()
+            if exportsWhenLoaded, loader.file != nil {
+                exporting = true
+            }
+            exportsWhenLoaded = false
+        }
+    }
+
+    private func quickLook() {
+        guard let loader else { return }
+        if let file = loader.file {
+            preview = file
+            return
+        }
+        Task {
+            await loader.load()
+            preview = loader.file
+        }
+    }
+
+    /// The exporter adds the extension of the type it is given; with none known, the name
+    /// keeps its own.
+    private var exportName: String {
+        let name = model.document.name
+        return loader?.contentType == nil ? name : (name as NSString).deletingPathExtension
+    }
+
+    private func finishExport() {
+        if let exportFile {
+            try? FileManager.default.removeItem(at: exportFile.deletingLastPathComponent())
+        }
+        exportFile = nil
+    }
+
+    // MARK: The menu bar
+
+    /// What the menu bar's File, Edit and View items act on while this document shows.
+    private var commands: DocumentCommands {
+        var commands = DocumentCommands(panes: panes, current: current)
+        commands.show = { show($0) }
+        commands.toggleAgent = { state.showsAgent.toggle() }
+        if current == .document, editor.outline.count >= 2 {
+            commands.showOutline = { showsOutline = true }
+        }
+        if panes.contains(.document), panes.contains(.notes) {
+            commands.notesBeside = notesBeside
+            commands.toggleNotesBeside = {
+                notesBeside.toggle()
+                if notesBeside, current == .notes {
+                    show(.document)
+                }
+            }
+        }
+        if zooms {
+            commands.zoom = { controller.zoom($0) }
+        }
+        switch current {
+        case .document:
+            commands.find = { findFocused = true }
+            if !editor.hits.isEmpty {
+                commands.findNext = { editor.stepHit(forward: true) }
+                commands.findPrevious = { editor.stepHit(forward: false) }
+            }
+        case .original where isPDF && controller.pdfReady:
+            commands.find = { controller.showFind() }
+            if controller.find.state.canStep {
+                commands.findNext = { controller.find.next() }
+                commands.findPrevious = { controller.find.previous() }
+            }
+        default:
+            break
+        }
+        if APIClient.downloadRoute(for: model.document) != nil, loader?.isLoading != true {
+            commands.exportOriginal = { export() }
+        }
+        return commands
+    }
+}
