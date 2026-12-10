@@ -320,6 +320,36 @@ import Testing
         #expect(library.document(999) == nil)
     }
 
+    /// The menu bar's document items (docs/mac.md § Windows and menus): File's Export
+    /// Original…, Edit's Find, Find Next and Find Previous, View's panes, Show Outline, Show
+    /// Notes Beside and the zoom, each shortcut in one place only.
+    @Test @MainActor func menuBar() throws {
+        let menus = try #require(NSApp.mainMenu).items.compactMap(\.submenu)
+        func items(_ menu: NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { [$0] + ($0.submenu.map(items) ?? []) }
+        }
+        func homes(_ key: String, _ modifiers: NSEvent.ModifierFlags) -> [String] {
+            menus.flatMap { menu in
+                items(menu).filter { $0.keyEquivalent == key && $0.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == modifiers }.map(\.title)
+            }
+        }
+        let shortcuts: [(String, NSEvent.ModifierFlags, String)] = [
+            ("1", .command, "document.pane.document"), ("2", .command, "document.pane.notes"), ("3", .command, "document.pane.original"),
+            ("o", [.control, .command], "menu.show_outline"), ("n", [.control, .command], "editor.notes.beside"),
+            ("+", .command, "originals.zoom.in"), ("-", .command, "originals.zoom.out"), ("0", .command, "originals.zoom.actual_size"),
+            ("f", .command, "menu.find"), ("g", .command, "menu.find_next"), ("g", [.shift, .command], "menu.find_previous"),
+        ]
+        for (key, modifiers, title) in shortcuts {
+            // The app's catalog names the item, translated or not yet.
+            #expect(homes(key, modifiers) == [String(localized: String.LocalizationValue(title))], "\(key) \(modifiers)")
+        }
+        // Go › Back keeps ⌘[: the way back's pill takes it in the window first.
+        #expect(homes("[", .command).count == 1)
+        let export = try #require(menus.flatMap(items).first { $0.title == String(localized: "menu.export_original") })
+        // No document shows: the document's items wait for one.
+        #expect(!export.isEnabled)
+    }
+
     /// A window that stays open while a test drives it; the caller closes it.
     @MainActor static func host(_ view: some View, app: AppModel, pane: String) -> NSWindow {
         let root = view.environment(app).defaultAppStorage(settings(pane: pane))

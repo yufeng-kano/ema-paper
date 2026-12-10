@@ -25,7 +25,7 @@ struct MacCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(state == nil)
         }
-        CommandGroup(after: .saveItem) {
+        CommandGroup(replacing: .importExport) {
             Button("menu.export_original") { document?.exportOriginal?() }
                 .disabled(document?.exportOriginal == nil)
         }
