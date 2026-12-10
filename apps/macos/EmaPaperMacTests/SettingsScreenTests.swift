@@ -1,0 +1,215 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import EmaPaper
+
+/// The Settings window's panes laid out on fixture answers, light and dark (docs/mac.md
+/// § Tests), each written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set. The
+/// answers are the shared settings tests' fixtures; every request the panes send is kept,
+/// and none may reach a route outside the settings' reads, a purchase route or
+/// `POST /api/keys` (docs/ios-settings.md § Code).
+@Suite(.serialized) struct SettingsScreenTests {
+    /// `GET /api/me` of a paid reader, with the caps the editors count against.
+    static let me = """
+        {"user": {"id": 7, "email": "reader@example.invalid", "name": "Local Developer", "picture": null},
+         "plan": "pro", "credits_remaining": 300, "period_end": "2027-01-01T00:00:00Z", "chat_min_credits": 5,
+         "pack_checkout_available": false, "auto_convert": true, "default_view": "markdown", "console": false,
+         "limits": {"upload_max_bytes": 134217728, "accepted_media_types": ["application/pdf", "image/png", "image/jpeg", "text/markdown"],
+                    "markdown_media_types": ["text/markdown"], "attachment_max_bytes": 20971520, "attachments_per_message": 8,
+                    "attachment_extensions": [".png", ".jpg", ".pdf", ".txt"], "selection_max_chars": 20000, "trash_retention_days": 30,
+                    "prompt_max_chars": 20000, "instructions_max_chars": 4000, "memory_max_chars": 500}}
+        """
+
+    static let models = """
+        {"data": [{"id": "model-a", "name": "Model A", "efforts": null}, {"id": "model-b", "name": "Model B", "efforts": ["low", "medium"]}],
+         "default": "model-a"}
+        """
+
+    static let memoryFile = """
+        {"text": "# Notes\\n- The reader writes in Traditional Chinese.\\n- Units are SI.\\n", "max_chars": 8000}
+        """
+
+    static let context = """
+        {"parts": [{"kind": "prompt", "text": "You are the agent.", "chars": 18, "own": false},
+                   {"kind": "instructions", "text": "Be brief.", "chars": 9},
+                   {"kind": "memory", "text": "- Use SI units", "chars": 14, "count": 3, "paused": false}],
+         "turn": {"text": "<context>…</context>", "chars": 20}}
+        """
+
+    /// The reads the panes may send, and nothing else.
+    static let reads: Set<String> = [
+        "GET /api/me", "GET /api/billing", "GET /api/sandbox", "GET /api/agents", "GET /api/agents/chat/models",
+        "GET /api/memories", "GET /api/skills", "GET /api/subagents", "GET /api/keys",
+        "GET /api/agents/chat/memory-file", "GET /api/agents/chat/context",
+    ]
+
+    /// An app signed in on a stub that answers the settings' reads, and the requests it saw.
+    @MainActor static func app() -> (AppModel, Locked<[String]>) {
+        let seen = Locked<[String]>([])
+        let (session, config) = StubURLProtocol.session { request, _ in
+            let route = "\(request.httpMethod ?? "") \(request.url!.path())"
+            seen.withLock { $0.append(route) }
+            switch route {
+            case "GET /api/me": return .json(me)
+            case "GET /api/billing": return .json(SettingsTests.billing)
+            case "GET /api/sandbox": return .json(SettingsTests.sandbox)
+            case "GET /api/agents": return .json(SettingsTests.agents)
+            case "GET /api/agents/chat/models": return .json(models)
+            case "GET /api/memories": return .json(SettingsTests.memories)
+            case "GET /api/skills": return .json(SettingsTests.skills)
+            case "GET /api/subagents": return .json(SettingsTests.subagents)
+            case "GET /api/keys": return .json(SettingsTests.keys)
+            case "GET /api/agents/chat/memory-file": return .json(memoryFile)
+            case "GET /api/agents/chat/context": return .json(context)
+            default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
+            }
+        }
+        let app = AppModel(
+            config: config, session: session,
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            caches: AccountCaches(
+                cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString),
+                originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString)
+            )
+        )
+        return (app, seen)
+    }
+
+    /// Every request was one of the settings' reads: no purchase route, no key minted.
+    static func expectOnlyReads(_ seen: Locked<[String]>) {
+        let routes = seen.withLock { $0 }
+        #expect(!routes.isEmpty)
+        #expect(Set(routes).isSubset(of: reads), "unexpected: \(Set(routes).subtracting(reads))")
+        #expect(!routes.contains { $0.contains("/api/billing/") })
+        #expect(!routes.contains("POST /api/keys"))
+    }
+
+    @Test @MainActor func generalPreferencesAccountAndMCP() async throws {
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let (app, seen) = Self.app()
+            await app.loadMe()
+            let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+            try await ScreenTests.show("settings-general\(suffix)", SettingsGeneralPane(), app: app, size: CGSize(width: 680, height: 330), dark: dark) { true }
+            try await ScreenTests.show("settings-preferences\(suffix)", SettingsPreferencesPane(model: store.preferences), app: app, size: CGSize(width: 680, height: 280), dark: dark) {
+                store.preferences.autoConvert != nil
+            }
+            #expect(store.preferences.defaultView == "markdown")
+            try await ScreenTests.show("settings-account\(suffix)", SettingsAccountPane(), app: app, size: CGSize(width: 680, height: 420), dark: dark) { app.me != nil }
+            try await ScreenTests.show("settings-mcp\(suffix)", SettingsMCPPane(), app: app, size: CGSize(width: 680, height: 400), dark: dark) { true }
+            Self.expectOnlyReads(seen)
+        }
+    }
+
+    @Test @MainActor func usage() async throws {
+        for dark in [false, true] {
+            let (app, seen) = Self.app()
+            await app.loadMe()
+            let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+            try await ScreenTests.show("settings-usage\(dark ? "-dark" : "")", SettingsUsagePane(model: store.usage), app: app, size: CGSize(width: 680, height: 900), dark: dark) {
+                store.usage.lastUpdated != nil && store.usage.sandbox != nil
+            }
+            #expect(store.usage.billingError == nil)
+            #expect(store.usage.creditsLeft == 0)
+            Self.expectOnlyReads(seen)
+            // The facts and nothing on sale: the two reads alone.
+            #expect(Set(seen.withLock { $0 }).subtracting(["GET /api/me"]) == ["GET /api/billing", "GET /api/sandbox"])
+        }
+    }
+
+    @Test @MainActor func keys() async throws {
+        for dark in [false, true] {
+            let (app, seen) = Self.app()
+            await app.loadMe()
+            let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+            try await ScreenTests.show("settings-keys\(dark ? "-dark" : "")", SettingsKeysPane(model: store.keys), app: app, size: CGSize(width: 680, height: 420), dark: dark) {
+                store.keys.hasLoaded
+            }
+            #expect(store.keys.keys.map(\.name) == ["laptop"])
+            Self.expectOnlyReads(seen)
+        }
+    }
+
+    /// Parse and Chat each laid out tall enough to show every group.
+    @Test @MainActor func agent() async throws {
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let (app, seen) = Self.app()
+            await app.loadMe()
+            let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+            try await ScreenTests.show("settings-agent-parse\(suffix)", SettingsAgentPane(store: store), app: app, size: CGSize(width: 680, height: 900), dark: dark) {
+                store.agents.agent("check") != nil
+            }
+            #expect(store.agents.tabs.map(\.name) == ["parse", "chat"])
+            // A window is no taller than the screen: Chat's lower groups are drawn on their own.
+            try await ScreenTests.show("settings-agent-chat\(suffix)", SettingsAgentPane(store: store, tab: "chat"), app: app, size: CGSize(width: 680, height: 1300), dark: dark) {
+                store.agents.memoryFile != nil && store.memories.hasLoaded && !store.extensions.subagents.isEmpty && !store.agents.models.isEmpty
+            }
+            let lower = Form {
+                SettingsMemoryFileSection(model: store.agents)
+                Section("settings.agent.tools") {
+                    SettingsChips(names: store.agents.agent("chat")?.tools ?? [])
+                }
+                SettingsExtensionsSections(model: store.extensions, agents: store.agents, promptMaxChars: app.me?.limits.promptMaxChars)
+            }
+            .formStyle(.grouped)
+            try await ScreenTests.show("settings-agent-chat-lower\(suffix)", lower, app: app, size: CGSize(width: 680, height: 820), dark: dark) {
+                store.agents.memoryFile != nil
+            }
+            // A stored model the catalog lacks would be listed first; this one names none.
+            #expect(store.agents.currentModel == "model-a")
+            #expect(store.memories.shown.map(\.id) == [2, 3, 1])
+            Self.expectOnlyReads(seen)
+        }
+    }
+
+    /// The sheets the Agent tab and the Account tab open, laid out on their own.
+    @Test @MainActor func editors() async throws {
+        let (app, seen) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        await store.memories.load()
+        await store.extensions.load()
+        let limits = app.me?.limits
+        try await ScreenTests.show("settings-prompt", SettingsPromptSheet(model: store.agents, agentName: "parse", maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 640, height: 520)) { true }
+        try await ScreenTests.show("settings-context", SettingsContextSheet(model: store.agents), app: app, size: CGSize(width: 560, height: 520)) {
+            store.agents.context != nil
+        }
+        let term = try #require(store.memories.memories.first { $0.id == 2 })
+        try await ScreenTests.show("settings-memory-editor", SettingsMemoryEditor(model: store.memories, editing: .existing(term), maxChars: limits?.memoryMaxChars), app: app, size: CGSize(width: 480, height: 320)) { true }
+        let skill = try #require(store.extensions.skills.first)
+        try await ScreenTests.show("settings-skill-editor", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 640)) { true }
+        let subagent = try #require(store.extensions.subagents.first)
+        try await ScreenTests.show("settings-subagent-editor", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680)) { true }
+        // Read only: the editor's *view only* note and bash greyed out with its own note.
+        var readOnly = subagent
+        readOnly.writes = false
+        try await ScreenTests.show("settings-subagent-editor-read-only", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: readOnly, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680)) { true }
+        try await ScreenTests.show("settings-delete-account", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360)) { true }
+        try await ScreenTests.show("settings-delete-account-dark", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: true) { true }
+        Self.expectOnlyReads(seen)
+    }
+
+    /// The whole window on the account menu's *Usage*: the request is taken and cleared.
+    /// Outside a Settings scene the tabs draw as a tab view, not in a toolbar.
+    @Test @MainActor func theWindowOpensOnTheRequestedTab() async throws {
+        let (app, seen) = Self.app()
+        await app.loadMe()
+        SettingsTab.requested = .usage
+        try await ScreenTests.show("settings-window", SettingsWindow(), app: app, size: CGSize(width: 680, height: 700)) {
+            SettingsTab.requested == nil && seen.withLock { $0.contains("GET /api/billing") }
+        }
+        #expect(SettingsTab.requested == nil)
+        Self.expectOnlyReads(seen)
+    }
+
+    /// Signed out, the window makes no store and reads nothing.
+    @Test @MainActor func signedOutSendsNothing() async throws {
+        let (app, seen) = Self.app()
+        await app.signOut()
+        try await ScreenTests.show("settings-signed-out", SettingsWindow(), app: app, size: CGSize(width: 680, height: 330)) { true }
+        #expect(seen.withLock { $0.allSatisfy { !$0.hasPrefix("GET") } })
+    }
+}
