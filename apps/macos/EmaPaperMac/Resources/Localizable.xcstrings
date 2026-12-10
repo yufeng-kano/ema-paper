@@ -2637,6 +2637,23 @@
         }
       }
     },
+    "editor.figure.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No stored crop for this figure"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這張圖沒有已儲存的裁切圖"
+          }
+        }
+      }
+    },
     "editor.find.next": {
       "localizations": {
         "en": {
@@ -2701,6 +2718,38 @@
         }
       }
     },
+    "editor.fold.collapse": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse Section"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收合這一節"
+          }
+        }
+      }
+    },
+    "editor.fold.expand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand Section"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展開這一節"
+          }
+        }
+      }
+    },
     "editor.fold.note %lld": {
       "localizations": {
         "en": {
@@ -2713,6 +2762,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已收合 %lld 個區塊"
+          }
+        }
+      }
+    },
+    "editor.image.pending": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This image could not be loaded"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法載入這張圖片"
           }
         }
       }

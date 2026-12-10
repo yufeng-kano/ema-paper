@@ -325,7 +325,7 @@ private final class PictureFrame: NSView {
         NSColor.separatorColor.setStroke()
         path.stroke()
         guard !pending else { return }
-        let text = String(localized: figure ? "editor.figure.pending" : "editor.image.pending")
+        let text = (figure ? String(localized: "editor.figure.pending") : String(localized: "editor.image.pending"))
         let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
         let size = (text as NSString).size(withAttributes: attributes)
         var y = (bounds.height - size.height) / 2

@@ -364,7 +364,8 @@ struct AgentPanel: View {
     /// (docs/ios-agent.md § Asked from the document), a section with its text as the
     /// document beside has it.
     private func handle(_ asked: AgentAsk) {
-        switch model.apply(asked, sectionMarkdown: { [state] in state.documentLink?.sectionMarkdown($0) }) {
+        let link: DocumentLink? = if case .document(let id) = model.scope, state.documentLink?.documentID == id { state.documentLink } else { nil }
+        switch model.apply(asked, sectionMarkdown: { link?.sectionMarkdown($0) }) {
         case .send:
             // Before the reader agreed, the ask waits in the composer.
             guard app.hasAIConsent else {
@@ -387,7 +388,9 @@ struct AgentPanel: View {
             return .systemAction
         }
         if url.scheme == AgentInline.sectionScheme {
-            state.documentLink?.showSection(url.path(percentEncoded: false))
+            if case .document(let id) = model.scope, let link = state.documentLink, link.documentID == id {
+                link.showSection(AgentInline.anchor(ofSection: url))
+            }
             return .handled
         }
         guard let place = Self.place(for: url, in: library) else { return .discarded }

@@ -64,7 +64,7 @@ final class EditorGutter {
                 let y = (center - Self.size / 2).rounded()
                 var x = left - 4 - Self.size
                 if showsChevron {
-                    let label = String(localized: collapsed ? "editor.fold.expand" : "editor.fold.collapse")
+                    let label = (collapsed ? String(localized: "editor.fold.expand") : String(localized: "editor.fold.collapse"))
                     _ = button(collapsed ? "chevron.right" : "chevron.down", label, at: CGPoint(x: x, y: y)) { _ in
                         model.toggleFold(at)
                     }

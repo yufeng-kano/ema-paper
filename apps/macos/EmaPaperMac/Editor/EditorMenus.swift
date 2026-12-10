@@ -229,7 +229,7 @@ extension EditorController {
         }
         if file == .document, block.isHeading, model.slug(at: at) != nil {
             let collapsed = model.isCollapsed(at)
-            menu.addItem(ActionItem(String(localized: collapsed ? "editor.fold.expand" : "editor.fold.collapse"), symbol: collapsed ? "chevron.right" : "chevron.down") {
+            menu.addItem(ActionItem((collapsed ? String(localized: "editor.fold.expand") : String(localized: "editor.fold.collapse")), symbol: collapsed ? "chevron.right" : "chevron.down") {
                 model.toggleFold(at)
             })
         }

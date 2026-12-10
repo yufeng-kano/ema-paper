@@ -152,8 +152,9 @@ struct FilesView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .dropDestination(for: LibraryDrop.self) { drops, _ in
-            // The row's own drop takes the rest of a folder's row; this cell also springs it open.
-            guard case .folder(let id) = row.id else { return false }
+            // A folder's row takes the drop and springs open; a document's row is the open
+            // folder's, as the table's own drop has it.
+            guard case .folder(let id) = row.id else { return drop(drops, into: folderID) }
             return drop(drops, into: id)
         } isTargeted: { targeted in
             if case .folder(let id) = row.id { state.springLoad(id, targeted: targeted) }

@@ -447,6 +447,14 @@ import Testing
         #expect(AgentPanel.place(for: try #require(URL(string: "/files?folder=999")), in: library) == .folder(nil))
         #expect(AgentPanel.place(for: try #require(URL(string: "#2-服務模型".addingPercentEncoding(withAllowedCharacters: .urlFragmentAllowed) ?? "")), in: library) == nil)
 
+        // A section link's address takes its anchor there and back, a CJK one and one with a
+        // slash or a space alike.
+        for anchor in ["2-服務模型", "s2", "a/b c", "p3-b12"] {
+            let url = try #require(AgentInline.sectionURL(anchor))
+            #expect(url.scheme == AgentInline.sectionScheme)
+            #expect(AgentInline.anchor(ofSection: url) == anchor)
+        }
+
         let runs = AgentInline.runs("見 [雲端](/files?folder=3) 與 https://example.com/a_b. 或 <https://example.org> 或 [x](javascript:alert(1))")
         #expect(runs == [
             .plain("見 "),

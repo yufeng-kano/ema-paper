@@ -157,6 +157,17 @@ struct AgentInline {
     /// A section link's address, `ema-section:<anchor>`, which the column's `openURL` takes.
     static let sectionScheme = "ema-section"
 
+    static func sectionURL(_ anchor: String) -> URL? {
+        var address = URLComponents()
+        address.scheme = sectionScheme
+        address.path = anchor
+        return address.url
+    }
+
+    static func anchor(ofSection url: URL) -> String {
+        url.path(percentEncoded: false)
+    }
+
     /// A run of a line: its text, or a link with its label.
     enum Run: Equatable {
         case plain(String)
@@ -269,10 +280,7 @@ struct AgentInline {
             run.font = .system(size: size * 0.92)
             run.backgroundColor = Color.secondary.opacity(0.12)
             // The column's `openURL` scrolls the document beside to the section.
-            var address = URLComponents()
-            address.scheme = Self.sectionScheme
-            address.path = anchor
-            run.link = address.url
+            run.link = Self.sectionURL(anchor)
             return Self.joined([Text(Image(systemName: "scope")).font(.system(size: size * 0.8)).foregroundStyle(.secondary), Text(run)])
         }
     }
@@ -300,6 +308,7 @@ enum AgentMath {
     }()
 
     static func render(_ tex: String, size: CGFloat, dark: Bool, display: Bool) -> Rendered? {
+        _ = MathRenderer.conventions
         let key = "\(display ? "D" : "T")|\(size)|\(dark)|\(tex)" as NSString
         if let box = cache.object(forKey: key) {
             return box.rendered

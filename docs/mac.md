@@ -94,6 +94,7 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - The composer is a text view of two to eight lines: Return and ⌘↩ send, ⇧↩ breaks the line, a Return that confirms an input method's composition is the input method's, ⌘. stops. Files attach by the picker, a paste or a drop on the column.
   - A send asks the AI notice first, as the Files list's convert does. Errors are a line above the composer.
   - Beside a document, an asked section goes with its text, an answer's section link scrolls the document to it, and an edit by the agent reads the document again, as on iOS.
+  - Not yet: the document's live selection as the composer's chip (`reading`). A passage goes with *Ask the Agent*; the iOS app passes no live selection either.
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
   - Each tab is a grouped form 680 pt wide. Usage, Account and the Agent's account row open their tab in an open window too; the tab open is not kept across launches.
   - *Language* opens System Settings › Language & Region, which sets a Mac app's language.
@@ -113,8 +114,10 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
 Each screen has the web's behaviour. Its contract is the web's section, and the iOS part doc where `EmaCore` already implements the rule.
 
 - **Files** — web.md § Files — the library. A `Table` with the web's four columns: Name (icon and name, a parse's state after it), Kind, Size and Date Added, Size and the date aligned right with their headers; Kind in the web's words (*PDF document*, *PNG image*, *Markdown document*, and the system's name for any other file's type); the web's Size (a folder shows none); the date without its year in the current year; folders first; sorting, multiple selection, context menus acting on the selection, drag and drop (Finder → upload, rows → a folder or the sidebar, rows → Finder exports the original), spring-loaded folders, inline rename, the parse states and progress, retry, re-convert, convert, Download Original.
+  - Not yet: dropping columns in a narrow list (web.md § Files, *A narrow list drops columns*). A table narrower than its columns scrolls sideways; spring-loaded folders and a name's tooltip are built.
 - **Recently Deleted** — the Trash: Name, Original Location, Size and Date Trashed; Put Back, Delete Immediately, Empty Trash, the retention line beside the count.
 - **Document** — web.md § Result viewer and [ios-editor.md](./ios-editor.md): the document at the web's measure, math, figures, outline, folds, find, block editing with the handle, slash menu and selection toolbar, saving with the revision; the notes beside or in their pane, with excerpts and backlinks. The editor's text is an `NSTextView` on TextKit 2.
+  - As built: the selection's actions are its context menu, not a toolbar; typing is undone by the editor's own undo and a block action by the window's; the way back has no key, ⌘[ being Go Back; page markers draw nothing.
 - **Original** — [ios-originals.md](./ios-originals.md) and media-viewer.md: PDFKit's `PDFView` with thumbnails, find and the jump from a block; the image view; `AVPlayerView`; text; Quick Look for the rest.
 - **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
 - **Settings** — web.md § The settings dialog and [ios-settings.md](./ios-settings.md), without purchase.

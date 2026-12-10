@@ -43,8 +43,10 @@ enum MathRenderer {
     }
 
     /// KaTeX's conventions, as the web typesets: an inline formula's limits and fractions one
-    /// style smaller, at the side, so a line of prose keeps its height.
-    private static let conventions: Void = {
+    /// style smaller, at the side, so a line of prose keeps its height. SwiftMath's setting
+    /// is the process's, so the Agent's answers take it too (`AgentMath`), whichever draws
+    /// first.
+    static let conventions: Void = {
         MTLayoutConventions.current = .tex
     }()
 

@@ -566,11 +566,14 @@ private func tool(_ step: StepItem) -> ToolStep? {
     /// read the conversation left back onto the screen.
     @Test @MainActor func aNewChatDuringTheReplayIsNotReplacedByTheConversationLeft() async throws {
         let reads = Locked(0)
+        let streamAsked = Locked(false)
+        let newChatPressed = DispatchSemaphore(value: 0)
         let model = Self.model(scope: .document(id: 34)) { request, _ in
             switch request.url!.path() {
             case "/api/conversations/3/events":
-                // The replay takes a moment, long enough for New Chat.
-                Thread.sleep(forTimeInterval: 0.3)
+                // The replay arrives only once New Chat was pressed.
+                streamAsked.withLock { $0 = true }
+                _ = newChatPressed.wait(timeout: .now() + 5)
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/event-stream"], body: Data("""
                     id: 20\nevent: text_delta\ndata: {"text": "Live ", "turn_id": "t3"}\n\n\
                     id: 22\nevent: turn_done\ndata: {"turn_id": "t3"}\n\n
@@ -585,8 +588,12 @@ private func tool(_ step: StepItem) -> ToolStep? {
         await model.open(3)
         #expect(model.liveTurnID == "t3")
         let streaming = Task { await model.stream() }
-        try await Task.sleep(for: .milliseconds(100))
+        // Until the events were asked for, up to 5 s.
+        for _ in 0..<500 where !streamAsked.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         model.startNew()
+        newChatPressed.signal()
         await streaming.value
 
         #expect(model.detail == nil)
