@@ -159,7 +159,11 @@ ema-paper/
       server/routes/              # robots.txt and sitemap.xml, prerendered; no API (docs/web.md § Search engines)
       public/                     # icons and the web manifest
       nuxt.config.ts, package.json, Dockerfile
+    shared/
+      EmaCore/                    # the native apps' model layer, compiled into both (docs/mac.md § Code)
+      EmaCoreTests/               # its tests, compiled into both apps' test targets
     ios/                          # the native iPhone and iPad app (docs/ios.md § Code)
+    macos/                        # the native Mac app (docs/mac.md § Code)
   deploy/
     caddy/Caddyfile               # production routing + TLS
     caddy/Caddyfile.local         # the local stack's single origin, plain HTTP

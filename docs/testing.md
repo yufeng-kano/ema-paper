@@ -281,9 +281,12 @@
   - the catalog check above covers the `viewer.image`, `viewer.video`, `viewer.audio` and `viewer.media` keys;
   - what the image view and the player do in a browser is checked by hand on the owner's Mac and iPhone with [media-viewer.md](./media-viewer.md) § The device test list. The rule above, no browser automation, stands.
 
-## iOS (`apps/ios`)
+## iOS (`apps/ios`) and macOS (`apps/macos`)
 
-Swift Testing under `xcodebuild test`, on a stub `URLProtocol` with no network ([ios.md](./ios.md) § Tests).
+Swift Testing under `xcodebuild test`, on a stub `URLProtocol` with no network ([ios.md](./ios.md) § Tests, [mac.md](./mac.md) § Tests).
+
+- The models' tests are `apps/shared/EmaCoreTests`, compiled into both apps' test targets, so each rule is checked on both platforms.
+- Each app keeps its screens' tests: `apps/ios/EmaPaperTests` on the shared iPhone simulator, `apps/macos/EmaPaperMacTests` on the Mac.
 
 ## Lint/format
 

@@ -22,19 +22,32 @@ apps/
     Document/            # DocumentModel, the original's loader and controller state
     Editor/              # the ported parser, the canonical serializer, excerpts, EditorModel, the saver
     Agent/               # AgentModel, the thread, steps, composer rules, AgentAsk
-    Settings/            # the settings' models and store
+    Settings/            # the settings' models and store, the theme and the reader's margins
+    Core.xcstrings       # the strings the models produce
+  shared/EmaCoreTests/   # EmaCore's tests and the fixtures they share, compiled into both test targets
   ios/                   # the iPhone and iPad app (ios.md)
   macos/
     project.yml          # XcodeGen's input
     EmaPaperMac.xcodeproj
-    Config/App.xcconfig  # the deployment's values, placeholders; Local.xcconfig overrides
-    EmaPaperMac/         # the Mac's views, its menus and windows, its AppKit bridges
-    EmaPaperMacTests/
+    Config/App.xcconfig  # the deployment's values, placeholders; Local.xcconfig (gitignored) overrides
+    EmaPaperMac/
+      App/               # the app: its scenes, the root view
+      SignIn/            # the sign-in window
+      Main/              # the main window: the split view, the sidebar, the window's state
+      Files/             # the Files table, Recently Deleted, the parse sheets
+      Document/          # the document's screen and its own window
+      Agent/             # the Agent column
+      Settings/          # the Settings scene
+      Account/           # the AI data notice
+      Commands/          # the menu bar
+      Resources/         # Localizable.xcstrings, the asset catalog
+    EmaPaperMacTests/    # the screen tests
 ```
 
 - A file moves into `EmaCore` when it compiles on both platforms without a view. A file that needs a platform type keeps it behind `#if canImport(UIKit)` / `#if canImport(AppKit)` only for a small value such as a colour or an image; anything larger stays in its app.
 - `EmaCore` is a folder both XcodeGen projects compile, not a Swift package, so its declarations keep internal access.
-- Each app keeps its own `Localizable.xcstrings`. Strings `EmaCore` produces (an error's sentence) live in `EmaCore/Core.xcstrings`, which both apps bundle.
+- Each app keeps its own `Localizable.xcstrings`. Strings `EmaCore` produces (an error's sentence) live in `EmaCore/Core.xcstrings`, which both apps bundle and read with `table: "Core"`.
+- The Mac target's product is *Ema Paper* and its module `EmaPaper`, the iOS app's, so the shared tests' `@testable import EmaPaper` reaches either app.
 - Third-party code: SwiftMath (MIT), for math, as on iOS ([ios-editor.md](./ios-editor.md)). Nothing else.
 
 ## Platform and App Store
@@ -64,7 +77,7 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - the sidebar, a source list: Files with the folder tree under it, Recently Deleted, and at its foot the account row (avatar, name) whose menu holds the address, Usage, Settings… and Sign Out;
   - the content: the open folder, the Trash, or the open document.
   - Minimum size 900 × 600 pt; the frame is restored.
-- **The Files toolbar**: Back and Forward, the folder's path as the title with its item count as the subtitle, then New Document, New Folder, Refresh, the Agent toggle, Upload… and the search field. On the Trash: Empty Trash.
+- **The Files toolbar**: Back and Forward; at the right New Document, New Folder, Refresh and the Agent toggle, then Upload… alone and filled, the web's one prominent button; then the search field. The toolbar shows no title: the content's large title says where the window is, the folder's path from *All Files* with each step a link, and its item count beside it, as on the web. On the Trash: Empty Trash at the right.
 - **A document** opens in the main window's content, and in a window of its own on *Open in New Window*. Its toolbar: Back, the name, the pane switch *Document · Notes · Original* as a segmented control, Outline, Find, Notes Beside, More, and the Agent toggle.
 - **The Agent** is a trailing column (`inspector`) beside the Files list or the document, resizable, remembered per window.
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
@@ -80,8 +93,8 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
 
 Each screen has the web's behaviour. Its contract is the web's section, and the iOS part doc where `EmaCore` already implements the rule.
 
-- **Files** — web.md § Files — the library. A `Table`: Name (icon and name, a parse's state after it), Date Modified, Kind, Size; sorting, multiple selection, context menus acting on the selection, drag and drop (Finder → upload, rows → a folder or the sidebar, rows → Finder exports the original), spring-loaded folders, inline rename, the parse states and progress, retry, re-convert, convert, Download Original.
-- **Recently Deleted** — the Trash: Put Back, Delete Immediately, Empty Trash, the retention line.
+- **Files** — web.md § Files — the library. A `Table` with the web's four columns: Name (icon and name, a parse's state after it), Kind, Size and Date Added, Size and the date aligned right with their headers; Kind in the web's words (*PDF document*, *PNG image*, *Markdown document*, and the system's name for any other file's type); the web's Size (a folder shows none); the date without its year in the current year; folders first; sorting, multiple selection, context menus acting on the selection, drag and drop (Finder → upload, rows → a folder or the sidebar, rows → Finder exports the original), spring-loaded folders, inline rename, the parse states and progress, retry, re-convert, convert, Download Original.
+- **Recently Deleted** — the Trash: Name, Original Location, Size and Date Trashed; Put Back, Delete Immediately, Empty Trash, the retention line beside the count.
 - **Document** — web.md § Result viewer and [ios-editor.md](./ios-editor.md): the document at the web's measure, math, figures, outline, folds, find, block editing with the handle, slash menu and selection toolbar, saving with the revision; the notes beside or in their pane, with excerpts and backlinks. The editor's text is an `NSTextView` on TextKit 2.
 - **Original** — [ios-originals.md](./ios-originals.md) and media-viewer.md: PDFKit's `PDFView` with thumbnails, find and the jump from a block; the image view; `AVPlayerView`; text; Quick Look for the rest.
 - **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
@@ -92,4 +105,7 @@ Each screen has the web's behaviour. Its contract is the web's section, and the 
 
 - Swift Testing on stub `URLProtocol`s, as on iOS; no test reaches a network or a paid model.
 - `EmaCore`'s tests run in both test targets.
-- Each screen is laid out on fixture answers, light and dark, and written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set.
+- Each screen is laid out on fixture answers, light and dark, and written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set (`EmaPaperMacTests/ScreenTests.swift`).
+  - The PNG is the window's view hierarchy drawn offscreen. What the window server composes is missing from it: the sidebar's and the toolbar's glass, a selected row's highlight, and likewise a PDF view, a player or a web view. The sidebar is therefore also drawn on its own, and those views are checked by their models' state.
+  - With `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays key and in front that long after its PNG, for a screenshot of the real screen.
+- The test host is built unsigned. It has no application identifier, so the data protection keychain refuses it and the Keychain's test is skipped; a signed run takes it.

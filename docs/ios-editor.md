@@ -115,7 +115,7 @@ New copy is in `apps/ios/l10n/editor.json`, en and zh-TW, merged into `Localizab
 
 ## Tests
 
-Swift Testing (`EmaPaperTests/Editor*.swift`): the round trip over the web's fixtures, the block shapes, the math delimiter rules, the canonical serializer and `convertBlock`, moves, excerpts, the undo stack, and the save flow on a stub `URLProtocol` (the base revision sent, a 409 reloading, a failure kept as unsaved work, a reload during a save repeated after it).
+Swift Testing (`apps/shared/EmaCoreTests/Editor*.swift`, run by both apps): the round trip over the web's fixtures, the block shapes, the math delimiter rules, the canonical serializer and `convertBlock`, moves, excerpts, the undo stack, and the save flow on a stub `URLProtocol` (the base revision sent, a 409 reloading, a failure kept as unsaved work, a reload during a save repeated after it).
 
 ## Not yet
 

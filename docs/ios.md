@@ -223,6 +223,7 @@ apps/shared/EmaCore/          # the model layer, compiled into this app and the 
   Agent/                      # the agent's model, the thread, steps, the composer's rules
   Settings/                   # the settings' models and store
   Core.xcstrings              # the strings the models produce, in en and zh-TW
+apps/shared/EmaCoreTests/     # the model layer's tests and shared fixtures, compiled into this app's and the Mac app's test targets
 apps/ios/
   project.yml                 # XcodeGen's input
   EmaPaper.xcodeproj          # generated, committed
@@ -239,12 +240,13 @@ apps/ios/
     Account/
     Settings/                 # the settings' views: general, preferences, usage, the agents, API keys, MCP (docs/ios-settings.md)
     Resources/                # Localizable.xcstrings, the asset catalog, the bundled reader page
-  EmaPaperTests/              # Swift Testing
+  EmaPaperTests/              # the screens' tests, the reader page's, the command router's
 ```
 
 ## Tests
 
 - Swift Testing, run with `xcodebuild test` on a simulator.
+- The test target compiles `apps/shared/EmaCoreTests` beside its own `EmaPaperTests`: the models' tests run here and in the Mac app's test target alike ([mac.md](./mac.md) § Tests).
 - No test reaches a network: `URLSession` runs on a stub `URLProtocol` ([testing.md](./testing.md) § Cost safety — users' upstream keys are real money, which holds for the app too).
 - While the app is only the host of its unit tests it makes no model: it reads no Keychain item, cache or network of the app installed under the same bundle id. The tests make their own models on stubs.
 - Covered: PKCE and the authorize URL, the `state` check, the native sign-in (Google's authorize URL, its code redeemed with the verifier, the nonce's hash sent and the raw nonce traded, Apple's code passed on, a refused trade), the refresh actor under two 401s at once and under a sign-out, the error shape, the SSE line reader over split chunks, the placeholder rewrite and what the scheme reaches, the library payload and the paths the app gives the control plane's rows, the selection's clicks, keys and type-ahead, the undo and redo stack, batch operations, copy, paste and move here, the upload queue's waits and caps, the undo record's round trip, the notes save and its conflict, the editor (the block round trip over the web's fixtures, the math delimiters, the canonical serializer, moves, excerpts, the undo stack, and saving with the revision: a 409, a failure, a reload during a save), the thread from the record and from the events, and the reader page itself in a web view (math typeset, a figure fetched through the scheme handler, raw HTML left as text, a remote picture refused).

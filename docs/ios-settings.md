@@ -205,7 +205,7 @@ The app's bearer takes each of these ([api.md](./api.md) § The app's bearer). I
 
 ## Tests
 
-Swift Testing on stub `URLProtocol`s ([ios.md](./ios.md) § Tests), in `EmaPaperTests/SettingsTests.swift`:
+Swift Testing on stub `URLProtocol`s ([ios.md](./ios.md) § Tests), in `apps/shared/EmaCoreTests/SettingsTests.swift`, run by both apps:
 
 - the real shapes of `GET /api/billing`, `GET /api/sandbox`, `GET /api/agents`, `GET /api/memories`, `GET /api/skills`, `GET /api/subagents` and `GET /api/keys` decode;
 - the Usage section reads `GET /api/billing` and `GET /api/sandbox` and no other route; an overdrawn period reads full with nothing left; its cache is shown to the same account and never to another;

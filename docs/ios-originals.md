@@ -247,7 +247,7 @@ apps/ios/EmaPaper/
 
 ## Tests
 
-Swift Testing, in `EmaPaperTests/OriginalsTests.swift`, on stub `URLProtocol`s ([ios.md](./ios.md) § Tests):
+Swift Testing, in `apps/shared/EmaCoreTests/OriginalsTests.swift` (run by both apps), on stub `URLProtocol`s ([ios.md](./ios.md) § Tests):
 
 - `PageFrame`: a box on an unrotated page, on a page turned by 90, 180 and 270 degrees, on a CropBox offset inside its MediaBox, on a CropBox that overhangs and one that misses its MediaBox, a rotation that is no multiple of 90, and a box given out of order or past 1000;
 - `FoldedText` and `FindState`: ligatures and width folded, whitespace runs, hits mapped back to the page's text, the first hit at or after the current page, the wrap, a query typed further keeping its hit or taking the next, hits arriving page by page, a file with no text;
