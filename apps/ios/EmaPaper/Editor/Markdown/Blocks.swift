@@ -236,7 +236,7 @@ enum Markdown {
     // swiftlint:disable:next function_body_length cyclomatic_complexity
     private static func parsePages(_ markdown: String, quoted: Bool) -> [PageBlocks] {
         var pages: [PageBlocks] = []
-        let lines = lines(of: markdown)
+        let lines = Self.lines(of: markdown)
         /// The index of the page being filled, nil before the first.
         var current: Int?
 
@@ -446,7 +446,7 @@ enum Markdown {
             if page.unmarked {
                 return blocks.joined(separator: "\n\n")
             }
-            let marker = marker(page.page)
+            let marker = Self.marker(page.page)
             return blocks.isEmpty ? marker : "\(marker)\n\(blocks.joined(separator: "\n\n"))"
         }
         .filter { !$0.isEmpty }
@@ -524,7 +524,7 @@ enum Markdown {
     /// A whole section's markdown, as a message carries it: the heading's source through the
     /// last block before the next heading of its level, comments left out.
     static func sectionSource(_ pages: [PageBlocks], at: BlockAt) -> String? {
-        let placed = placed(pages)
+        let placed = Self.placed(pages)
         guard let index = placed.firstIndex(where: { $0.at == at }), placed[index].block.isHeading else { return nil }
         let extent = sectionExtent(placed.map(\.block), heading: index)
         let parts = placed[extent].map(\.block).filter { !$0.isComment && !$0.src.isBlank }.map(\.src)
@@ -556,7 +556,7 @@ enum Markdown {
     /// the run is not one, the target is inside it, or nothing would change.
     static func moveBlocks(_ markdown: String, from: BlockAt, to: BlockAt, target: BlockAt, after: Bool) -> Moved? {
         let pages = parse(markdown)
-        let placed = placed(pages)
+        let placed = Self.placed(pages)
         guard
             let first = placed.firstIndex(where: { $0.at == from }),
             var last = placed.firstIndex(where: { $0.at == to }),
@@ -628,7 +628,7 @@ enum Markdown {
     }
 
     static func placeNear(_ markdown: String, target: BlockAt?, after: Bool) -> PlaceNear {
-        let placed = placed(parse(markdown))
+        let placed = Self.placed(parse(markdown))
         let gap: Int
         if let target {
             let edge = BlockAt(page: target.page, index: target.index + (after ? 1 : 0))
@@ -673,7 +673,7 @@ enum Markdown {
     }
 
     static func findPlace(_ markdown: String, _ near: PlaceNear) -> (target: BlockAt?, after: Bool) {
-        let placed = placed(parse(markdown))
+        let placed = Self.placed(parse(markdown))
         guard let found = nearestBlock(placed.map(\.block.src), near) else {
             return (nil, true)
         }
@@ -681,7 +681,7 @@ enum Markdown {
     }
 
     /// The line an uploaded image is written as.
-    static func imageLine(fileName: String, path: String) -> String {
+    static func insertedImageLine(fileName: String, path: String) -> String {
         var alt = Pattern(#"\.[^.]*$"#).replacingFirst(in: fileName) { _ in "" }
         alt = Pattern(#"[\[\]\n\r]"#).replacingAll(in: alt, with: " ")
         alt = Pattern(#"\s+"#).replacingAll(in: alt, with: " ").jsTrimmed

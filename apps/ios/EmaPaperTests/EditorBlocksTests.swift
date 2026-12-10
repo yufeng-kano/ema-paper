@@ -239,7 +239,7 @@ private func lines(_ lines: String...) -> String {
         #expect(place.target == BlockAt(page: 0, index: 2) && place.after)
         let inserted = Markdown.insertBlocks(changed, target: place.target, after: place.after, src: "![pic](figures/img-0123456789abcdef.png)")
         #expect(inserted?.markdown == lines("New first.", "", "Alpha.", "", "Beta.", "", "![pic](figures/img-0123456789abcdef.png)", "", "Gamma."))
-        #expect(Markdown.imageLine(fileName: "My [screen].shot.png", path: "figures/img-0123456789abcdef.png") == "![My screen .shot](figures/img-0123456789abcdef.png)")
+        #expect(Markdown.insertedImageLine(fileName: "My [screen].shot.png", path: "figures/img-0123456789abcdef.png") == "![My screen .shot](figures/img-0123456789abcdef.png)")
     }
 
     @Test func foldsHideTheirSectionAndAMoveStepsOverOne() {

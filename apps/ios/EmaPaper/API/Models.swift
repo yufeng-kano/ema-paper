@@ -22,6 +22,8 @@ struct Me: Decodable, Sendable {
         let selectionMaxChars: Int
         /// How long the Trash keeps an item; 0 is for ever, nil an answer without it.
         let trashRetentionDays: Int?
+        /// The cap on a picture inserted into a document's text; nil an answer without it.
+        let imageMaxBytes: Int?
 
         enum CodingKeys: String, CodingKey {
             case uploadMaxBytes = "upload_max_bytes"
@@ -32,6 +34,7 @@ struct Me: Decodable, Sendable {
             case attachmentExtensions = "attachment_extensions"
             case selectionMaxChars = "selection_max_chars"
             case trashRetentionDays = "trash_retention_days"
+            case imageMaxBytes = "image_max_bytes"
         }
     }
 
