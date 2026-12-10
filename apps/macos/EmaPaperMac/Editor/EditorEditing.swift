@@ -225,8 +225,10 @@ extension EditorController {
         let string = storage.string as NSString
         let at = min(max(location, editor.location), NSMaxRange(editor))
         var lineRange = string.paragraphRange(for: NSRange(location: min(at, string.length), length: 0))
-        // The editor's last line ends at the segment's `\n`, which is not its own.
-        lineRange = NSIntersectionRange(lineRange, NSRange(location: editor.location, length: editor.length + 1))
+        // The editor's last line ends at the segment's `\n`, which is not its own and cannot be
+        // replaced; an empty last line is the editor's end.
+        let own = NSIntersectionRange(lineRange, editor)
+        lineRange = own.length > 0 ? own : NSRange(location: at, length: 0)
         let style = ProseRenderer.lineStyle(storage, at: min(lineRange.location, max(0, storage.length - 1)))
         var marker = NSRange()
         var markerLength = 0
@@ -239,7 +241,12 @@ extension EditorController {
     /// Return: a heading starts a paragraph, an item the next item, an empty item ends the
     /// list (docs/ios-editor.md § Editing, *The editor*).
     private func newLine() -> Bool {
-        let caret = textView.selectedRange()
+        var caret = textView.selectedRange()
+        if caret.length > 0 {
+            // Over a selection in the editor, Return takes its place, as typing does.
+            replaceInEditor(caret, with: NSAttributedString(), caret: caret.location)
+            caret = textView.selectedRange()
+        }
         guard caret.length == 0, let line = line(at: caret.location), let storage = textView.textStorage else { return true }
         let text = (storage.string as NSString).substring(with: line.range).trimmingCharacters(in: .newlines)
         let body = (text as NSString).length > line.marker ? (text as NSString).substring(from: line.marker) : ""
@@ -302,6 +309,14 @@ extension EditorController {
             content.addAttribute(.emaLine, value: style.encoded, range: NSRange(location: 0, length: content.length))
         }
         replaceInEditor(lineRange, with: content, caret: lineRange.location + max(0, caret))
+        if content.length == 0 { typeEmptyLine(style) }
+    }
+
+    /// The editor's last line left empty has no character of its own to hold its style: the
+    /// typing holds it, and the editor's empty style when nothing else is left.
+    private func typeEmptyLine(_ style: LineStyle) {
+        if editorRange?.length == 0 { editor.emptyStyle = style }
+        textView.typingAttributes[.emaLine] = style.encoded
     }
 
     /// Return: a new line of `style` at the caret, the rest of the line moving with it.
@@ -362,6 +377,7 @@ extension EditorController {
                     content.addAttribute(.emaLine, value: next.encoded, range: NSRange(location: 0, length: content.length))
                 }
                 replaceInEditor(line.range, with: content, caret: line.range.location + (next.marker as NSString).length)
+                if content.length == 0 { typeEmptyLine(next) }
                 return
             }
         }
