@@ -16,10 +16,16 @@ struct FilesView: View {
     @State private var sortOrder = [KeyPathComparator(\FileRow.name, comparator: .localizedStandard)]
     @State private var renaming: LibraryItem?
     @State private var renameText = ""
+    @State private var renameSelection: TextSelection?
+    /// A rename sent and not answered yet: Return again sends nothing.
+    @State private var committingRename = false
     @FocusState private var renameFocused: Bool
     @State private var importing = false
     @State private var exportFile: URL?
     @State private var parseSheet: ParseSheet?
+    /// A sheet the reader asked for before agreeing to the AI notice, opened once the notice
+    /// has closed.
+    @State private var parseAfterConsent: ParseSheet?
 
     private var rows: [FileRow] {
         let folders = library.folders(in: folderID).map(FileRow.init(folder:))
@@ -38,6 +44,9 @@ struct FilesView: View {
         folderID.flatMap { library.folder($0)?.name } ?? String(localized: "files.all_files")
     }
 
+    /// What a drag of the library's own rows puts on the drag pasteboard.
+    private static let libraryItemsType = NSPasteboard.PasteboardType(UTType.emaLibraryItems.identifier)
+
     var body: some View {
         VStack(spacing: 0) {
             PathTitle(library: library, folderID: folderID, count: rows.count)
@@ -50,7 +59,9 @@ struct FilesView: View {
         .toolbar(removing: .title)
         .toolbar { toolbar }
         .searchable(text: Bindable(state).search, placement: .toolbar, prompt: Text("files.search"))
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+        // Files alone, as iOS and a Finder drop take them: a package is a folder the upload
+        // cannot send.
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             state.upload(PickedFile.copies(of: urls), into: folderID, app: app, library: library)
         }
@@ -58,11 +69,22 @@ struct FilesView: View {
             finishExport()
         }
         .sheet(item: $parseSheet) { sheet in
-            ParseSheetView(sheet: sheet, library: library)
+            ParseSheetView(sheet: sheet, library: library, opensWhenDone: true)
+        }
+        .onChange(of: state.showsAIConsent) {
+            if !state.showsAIConsent, let held = parseAfterConsent {
+                parseAfterConsent = nil
+                parseSheet = held
+            }
         }
         .focusedSceneValue(\.filesCommands, commands)
         .onAppear(perform: takePending)
         .onChange(of: library.made) { takeMade() }
+        // A revealed document in the folder already open, and rows that show only now.
+        .onChange(of: state.pendingSelection) { takePending() }
+        .onChange(of: rows.map(\.id)) { takePending() }
+        // A single upload, or a file converted here, opens by itself once it can.
+        .onChange(of: autoOpenKey, initial: true) { takeAutoOpen() }
     }
 
     // MARK: The table
@@ -112,6 +134,10 @@ struct FilesView: View {
             startRename(item)
             return .handled
         }
+        // Edit's Copy and Paste reach the rows while the table has focus; a field or the
+        // Agent's composer with focus answers them itself.
+        .onCommand(#selector(NSText.copy(_:)), perform: commands.copy)
+        .onCommand(#selector(NSText.paste(_:)), perform: commands.paste)
         .dropDestination(for: LibraryDrop.self) { drops, _ in
             _ = drop(drops, into: folderID)
         }
@@ -137,7 +163,7 @@ struct FilesView: View {
         HStack(spacing: 7) {
             FileIcon(row: row)
             if renaming == row.id {
-                TextField("", text: $renameText)
+                TextField("", text: $renameText, selection: $renameSelection)
                     .textFieldStyle(.plain)
                     .focused($renameFocused)
                     .onSubmit(commitRename)
@@ -157,7 +183,13 @@ struct FilesView: View {
             guard case .folder(let id) = row.id else { return drop(drops, into: folderID) }
             return drop(drops, into: id)
         } isTargeted: { targeted in
-            if case .folder(let id) = row.id { state.springLoad(id, targeted: targeted) }
+            guard case .folder(let id) = row.id else { return }
+            // Finder never springs open a folder being dragged: the rows dragged are the
+            // selection, and a drag from Finder carries none of them.
+            if targeted, selection.contains(row.id), NSPasteboard(name: .drag).types?.contains(Self.libraryItemsType) == true {
+                return
+            }
+            state.springLoad(id, targeted: targeted)
         }
     }
 
@@ -226,16 +258,16 @@ struct FilesView: View {
     @ViewBuilder
     private func documentItems(_ document: Library.Document) -> some View {
         if document.status == "failed", document.original == true {
-            Button(document.failedPages ?? 0 > 0 ? "files.retry_failed" : "files.retry_whole") { parseSheet = .retry(document) }
+            Button(document.failedPages ?? 0 > 0 ? "files.retry_failed" : "files.retry_whole") { startParse(.retry(document)) }
         }
         if document.reconvert?.status == "failed" {
-            Button("files.retry_failed") { parseSheet = .retry(document) }
+            Button("files.retry_failed") { startParse(.retry(document)) }
             Button("files.dismiss_reconvert") { Task { await library.dismissReconvert(document.id) } }
         } else if (document.kind == "pdf" || document.kind == "image"), document.status == "succeeded", document.original == true, document.reconvert == nil {
-            Button("files.reconvert") { parseSheet = .reconvert(document) }
+            Button("files.reconvert") { startParse(.reconvert(document)) }
         }
         if document.kind == "file", FileRow.convertible(document) {
-            Button("files.convert") { parseSheet = .convert(document) }
+            Button("files.convert") { startParse(.convert(document)) }
         }
         if APIClient.downloadRoute(for: document) != nil, !document.isParsing {
             switch document.kind {
@@ -267,6 +299,9 @@ struct FilesView: View {
         }
         if ordered.count == 1 {
             commands.rename = { startRename(ordered[0]) }
+            if case .document(let id) = ordered[0] {
+                commands.openInNewWindow = { openWindow(id: "document", value: id) }
+            }
         }
         if hasClipboard {
             commands.paste = paste
@@ -312,27 +347,53 @@ struct FilesView: View {
 
     private func startRename(_ item: LibraryItem) {
         guard let name = library.name(of: item) else { return }
+        // The name before its extension, a folder's whole name (web.md § Files — the
+        // library, *Rename*).
+        let stem = TextSelection(range: name.startIndex..<renameSelectionEnd(name, isFolder: item.isFolder))
         selection = [item]
         renameText = name
+        renameSelection = stem
         renaming = item
         renameFocused = true
+        // Again once the field has focus, which selects the whole name.
+        Task { @MainActor in
+            await Task.yield()
+            renameSelection = stem
+        }
     }
 
     private func commitRename() {
-        guard let item = renaming else { return }
+        guard let item = renaming, !committingRename else { return }
         let text = renameText
-        renaming = nil
-        guard text != library.name(of: item) else { return }
-        Task { _ = await library.rename(item, to: text) }
+        guard text != library.name(of: item) else {
+            renaming = nil
+            return
+        }
+        committingRename = true
+        Task {
+            let renamed = await library.rename(item, to: text)
+            committingRename = false
+            guard renaming == item else { return }
+            if renamed {
+                renaming = nil
+            } else {
+                // A name already taken: the field stays, the name selected for retyping.
+                renameSelection = TextSelection(range: renameText.startIndex..<renameText.endIndex)
+                renameFocused = true
+            }
+        }
     }
 
     private func cancelRename() {
         renaming = nil
     }
 
-    /// A folder or document just made is selected and named in place, as Finder does.
+    /// A folder or document just made is selected and named in place, as Finder does. Rows
+    /// this folder does not show, another folder's or a search's, are left for the list
+    /// that shows them.
     private func takeMade() {
-        guard let made = library.made else { return }
+        let shown = rows.map(\.id)
+        guard let made = library.made, !made.items.isEmpty, made.items.allSatisfy(shown.contains) else { return }
         library.made = nil
         selection = Set(made.items)
         if let item = made.renaming {
@@ -341,11 +402,34 @@ struct FilesView: View {
     }
 
     private func takePending() {
-        if let item = state.pendingSelection {
+        if let item = state.pendingSelection, rows.contains(where: { $0.id == item }) {
             selection = [item]
             state.pendingSelection = nil
         }
         takeMade()
+    }
+
+    /// The single upload's document in this folder, and whether it can open yet.
+    private var autoOpenKey: String? {
+        guard let id = library.autoOpen, let document = library.document(id), document.folderID == folderID else { return nil }
+        return "\(id)-\(document.status ?? "")-\(document.isParsing)"
+    }
+
+    private func takeAutoOpen() {
+        guard let id = library.autoOpen, let document = library.document(id), document.folderID == folderID, !document.isParsing else { return }
+        library.autoOpen = nil
+        state.go(.document(id))
+    }
+
+    /// Retry, re-convert and convert send the file to the model providers: the AI notice
+    /// first, the first time on this device and account (docs/ios.md § Screens, *Files*).
+    private func startParse(_ sheet: ParseSheet) {
+        if app.hasAIConsent {
+            parseSheet = sheet
+        } else {
+            state.heldAction = { parseAfterConsent = sheet }
+            state.showsAIConsent = true
+        }
     }
 
     private func drop(_ drops: [LibraryDrop], into folder: Int?) -> Bool {
@@ -438,8 +522,9 @@ private struct PathTitle: View {
     }
 }
 
-/// The status note, the error and the uploads on their way, under the rows.
-private struct FilesFooter: View {
+/// The status note, the error and the uploads on their way, under the rows of a folder and
+/// of the Trash.
+struct FilesFooter: View {
     let library: LibraryModel
 
     var body: some View {

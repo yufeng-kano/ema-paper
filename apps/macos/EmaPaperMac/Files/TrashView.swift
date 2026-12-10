@@ -8,7 +8,8 @@ struct TrashView: View {
     @Environment(WindowState.self) private var state
     let library: LibraryModel
 
-    @State private var selection: Set<Int> = []
+    /// Keyed by kind and id: a folder and a document may share an id.
+    @State private var selection: Set<LibraryItem> = []
     @State private var sortOrder = [KeyPathComparator(\TrashRow.trashedAt, order: .reverse)]
     @State private var confirming: Confirm?
 
@@ -17,7 +18,7 @@ struct TrashView: View {
         case empty
         var id: String {
             switch self {
-            case .delete(let items): "delete \(items.map(\.id))"
+            case .delete(let items): "delete \(items.map(\.key))"
             case .empty: "empty"
             }
         }
@@ -93,8 +94,8 @@ struct TrashView: View {
                 }
             }
             .tableStyle(.inset(alternatesRowBackgrounds: false))
-            .contextMenu(forSelectionType: Int.self) { ids in
-                let items = library.trash.filter { ids.contains($0.id) }
+            .contextMenu(forSelectionType: LibraryItem.self) { keys in
+                let items = library.trash.filter { keys.contains($0.key) }
                 if !items.isEmpty {
                     Button("trash.put_back") { Task { await library.putBack(items) } }
                     Divider()
@@ -112,15 +113,9 @@ struct TrashView: View {
                     }
                 }
             }
-            if let error = library.error {
-                Divider()
-                Text(verbatim: error)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 7)
-            }
+            // The note says what Put Back, the deletes and a double click did, as the
+            // folder's foot does.
+            FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .navigationTitle(Text("trash.title"))
@@ -170,7 +165,7 @@ struct TrashView: View {
 /// One row of the Trash, with the values its columns sort by.
 struct TrashRow: Identifiable {
     let item: Trash.Item
-    var id: Int { item.id }
+    var id: LibraryItem { item.key }
     var name: String { item.name }
     var trashedAt: Date { item.trashedAt }
     var sizeKey: Int { item.storageBytes ?? item.items ?? -1 }
