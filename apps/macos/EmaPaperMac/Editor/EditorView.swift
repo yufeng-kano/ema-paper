@@ -96,7 +96,8 @@ struct EditorView: View {
         VStack(spacing: 8) {
             if model.saver(file).isDirty, let failure = model.saver(file).failure {
                 Label {
-                    Text("editor.not_saved").bold() + Text(verbatim: " · \(failure)")
+                    // A key of placeholders alone, with nothing to translate: the words are the parts'.
+                    Text("\(Text("editor.not_saved").bold())\(Text(verbatim: " · \(failure)"))")
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
