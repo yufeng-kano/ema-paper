@@ -91,6 +91,7 @@ private struct DocumentWindowRoot: View {
                     guard activeState != .inactive, model.me == nil else { return }
                     await model.loadMeUntilAnswered()
                 }
+                .onAppear { model.noteOpened(documentID) }
         } else {
             Color.clear.onAppear { dismiss() }
         }

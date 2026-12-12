@@ -67,23 +67,39 @@ apps/
 
 ## Design
 
-The web app's design (web.md § Design system — light glass) drawn with macOS's own controls, at the Mac's density.
+A quiet, document-first window: a light sidebar beside a white content area, the chrome kept to one slim title row, the accent used sparingly. The behaviour is the web's; the look is a Mac writing app's, not the web's large titles.
 
-- **Type.** The system font. Body and table text 13 pt, secondary 11–12 pt, a screen's large title 26 pt bold; the reader's prose at the web's sizes (web.md § Result viewer).
-- **Colour.** The system's: window and content backgrounds, label colours, separators, the accent. The web's tokens are Apple's values, so the two match. Light and dark follow the system or the reader's *Theme*.
-- **Controls.** The system's at regular size: toolbar items, segmented controls, `Table`, the source-list sidebar, popovers, sheets, menus. No iOS-sized hit targets, no bottom bar, no floating circles over content.
-- **Hover and pointer.** Rows and toolbar items show hover as macOS does; links take the pointing hand.
-- A screen is checked against the web app's same screen, side by side, before it is done.
+- **Layout.** The sidebar runs the window's full height, with the window controls and the sidebar toggle in its top row. Beside it the content is one white area, whose top row is the title row. The Agent is a column at the right, apart by a hairline.
+- **The title row.** Back and Forward, then the place's title at 13 pt semibold: a folder's path with each ancestor a link, the Trash, or a document's name. A ⋯ menu beside the title holds the place's actions. Small icon buttons and the search field sit at the right.
+  - Toolbar items stand bare, without the glass capsule (`sharedBackgroundVisibility(.hidden)`). Only the search field keeps its rounded field, and a pane switch its segments.
+  - No large titles, no filled buttons in the toolbar.
+- **Type.** The system font. UI text 13 pt, secondary 11–12 pt, section headers 11 pt semibold in the secondary colour, an empty state's title 17 pt semibold. The reader's prose at the web's sizes (web.md § Result viewer).
+- **Colour.** The system's label, background and separator colours, and four warm-neutral colour sets in the asset catalog, each with dark and increased-contrast variants:
+  - `RowHover`, a row under the pointer;
+  - `RowSelected`, a selected row outside the sidebar, and a pressed one;
+  - `Bubble`, the reader's own message in the Agent;
+  - `Chip`, a chip: an attachment, the composer's scope, a tag.
+  - The accent marks links, Send, a toggle that is on, and focus. It never fills a row or a message.
+- **Rows.** 13 pt text with a 15 pt symbol in the secondary colour, a rounded highlight (6 pt radius), hover shown with `RowHover`. The sidebar keeps the system's source-list selection.
+- **Reading and conversation columns** are centred at the reader's measure with room between lines, and draw no boxes around the text.
+- **Controls.** The system's at regular size: segmented controls, `Table`, the source list, popovers, sheets, menus. No iOS-sized hit targets, no bottom bar, no floating circles over content.
+- **Hover and pointer.** Rows and toolbar items show hover; links take the pointing hand.
+- Light and dark follow the system or the reader's *Theme*. A screen is checked in both, side by side with its shot from before the change, before it is done.
 
 ## Windows and menus
 
 - **The main window.** A `NavigationSplitView`:
-  - the sidebar, a source list: Files with the folder tree under it, Recently Deleted, and at its foot the account row (avatar, name) whose menu holds the address, Usage, Settings… and Sign Out;
+  - the sidebar, a source list, top to bottom:
+    - three action rows: New Document, Upload… and Search, which act and select nothing;
+    - *Library*: All Files with the folder tree under it, then Recently Deleted with its count;
+    - *Recent*: the documents last opened on this Mac, newest first, at most eight. The list is the app's, kept per account in its defaults and forgotten at sign-out; a document no longer in the library drops out of it;
+    - at the foot the account row: the avatar, the name and the plan (*name · Free*), whose menu holds the address, Usage, Settings… and Sign Out.
   - the content: the open folder, the Trash, or the open document.
   - Minimum size 900 × 600 pt; the frame is restored.
-- **The Files toolbar**: Back and Forward; at the right New Document, New Folder, Refresh and the Agent toggle, then Upload… alone and filled, the web's one prominent button; then the search field. The toolbar shows no title: the content's large title says where the window is, the folder's path from *All Files* with each step a link, and its item count beside it, as on the web. On the Trash: Empty Trash at the right.
+- **Search** (⌘K, and the sidebar's Search row) opens a palette over the window: a field, and under it the library's folders and documents whose name holds the query, folders first, at most 50. With the query empty it lists the recent documents. The arrows move, Return opens the row, Escape or a click outside closes. Opening a folder goes to it; a document opens in the window. The Files search field still filters the open folder's rows.
+- **The Files title row**: Back and Forward; the folder's path from *All Files*, each step a link, the item count after it; the ⋯ menu with New Document, New Folder, Upload… and Refresh. At the right the search field and the Agent toggle. On the Trash: the title, the retention line, and Empty Trash at the right.
 - **A document** opens in the main window's content, and in a window of its own on *Open in New Window*.
-  - Its toolbar: Back and Forward, the name, the pane switch *Document · Notes · Original* as a segmented control, Outline, Notes Beside, More, the Agent toggle, and the find field at the trailing end.
+  - Its title row: Back and Forward, the name with More as its ⋯ menu, the pane switch *Document · Notes · Original* as a small segmented control, then at the right Outline, Notes Beside (Thumbnails on a PDF), the find field and the Agent toggle; the original's zoom stands before them.
   - The notes beside stand at the document's left, as on the web, with a grip: 240–560 pt wide, 320 at first and on a double-click on the grip, hidden when dragged under 120 pt.
   - Find is the document's and the original's; the notes alone have none, as on iOS.
   - More holds the facts, *Convert to Markdown…* on a file kept as a file, and Export Original…; retry and re-convert are the Files list's, as on the web.
@@ -92,6 +108,7 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - Its conversations are the open document's on a document and the library's on a folder; the Trash keeps the last folder's. The column's models outlive its closing, and a New Chat made while it is closed holds.
   - The head's title opens the conversation list as a popover: rename inline, delete with a confirmation, New.
   - Answers are drawn natively from the editor's markdown parser and SwiftMath: text, formulas, tables, code and quotes; a figure shows its caption. A library link moves the window, a web link opens the browser. In a document's own window, a link to another document opens it in a window of its own and a folder link is not followed: the folders are the main window's.
+  - The reader's messages stand in a soft `Bubble` at the right; the answers are plain text across the column. The composer is one rounded field pinned at the foot: the text on top, and in its foot attach at the left, the model and effort as a small text menu, Send at the right.
   - The composer is a text view of two to eight lines: Return and ⌘↩ send, ⇧↩ breaks the line, a Return that confirms an input method's composition is the input method's, and Send waits for it; ⌘. stops. Files attach by the picker, a paste or a drop on the column.
   - A send asks the AI notice first, as the Files list's convert does. Errors are a line above the composer.
   - Beside a document, an asked section goes with its text, an answer's section link scrolls the document to it, and an edit by the agent reads the document again, as on iOS.
@@ -106,7 +123,7 @@ The web app's design (web.md § Design system — light glass) drawn with macOS'
   - **File**: New Window (the main window), New Document ⌘N, New Folder ⇧⌘N, Upload… ⌘O, New Chat ⌥⌘N, Open in New Window, Close ⌘W, Export Original…
   - **Edit**: Undo, Redo, Cut, Copy, Paste, Move Here ⌥⌘V, Duplicate ⌘D, Rename, Move to Trash ⌘⌫, Select All, Find ⌘F, Find Next ⌘G, Find Previous ⇧⌘G.
   - **View**: Document ⌘1, Notes ⌘2, Original ⌘3, Show Outline ⌃⌘O, Show Notes Beside ⌃⌘N, Show Agent ⌥⌘A, Show Sidebar ⌃⌘S, Zoom In ⌘+, Zoom Out ⌘−, Actual Size ⌘0 for the original, Refresh ⌘R.
-  - **Go**: Back ⌘[, Forward ⌘], Enclosing Folder ⌘↑, Open ⌘↓, Recently Deleted ⌥⌘L.
+  - **Go**: Back ⌘[, Forward ⌘], Enclosing Folder ⌘↑, Open ⌘↓, Recently Deleted ⌥⌘L, Search Library… ⌘K.
   - **Window** and **Help**: the system's.
 - The keys of web.md § Files — the library, *The keyboard is Finder's*, hold in the Files list: arrows, ⇧-arrows, type-ahead, ↩ to rename, ⌘↓ to open, ⌘⌫ to trash.
 
@@ -124,7 +141,7 @@ Each screen has the web's behaviour. Its contract is the web's section, and the 
 - **Original** — [ios-originals.md](./ios-originals.md) and media-viewer.md: PDFKit's `PDFView` with thumbnails, find and the jump from a block; the image view; `AVPlayerView`; text; Quick Look for the rest.
 - **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
 - **Settings** — web.md § The settings dialog and [ios-settings.md](./ios-settings.md), without purchase.
-- **Sign in** — one window with the mark, a sentence, Sign in with Apple and Sign in with Google.
+- **Sign in** — the window's content alone, without the sidebar: the mark, the name, a sentence, and Sign in with Apple and Sign in with Google centred in a column 320 pt wide.
 
 ## Tests
 

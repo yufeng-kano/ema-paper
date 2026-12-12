@@ -49,13 +49,12 @@ struct FilesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PathTitle(library: library, folderID: folderID, count: rows.count)
             table
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
         .navigationTitle(title)
-        // The large title over the rows says where the window is; the toolbar does not repeat it.
+        // The title row's path says where the window is, with its links and its menu.
         .toolbar(removing: .title)
         .toolbar { toolbar }
         // Files alone, as iOS and a Finder drop take them: a package is a folder the upload
@@ -205,22 +204,27 @@ struct FilesView: View {
             }
             .controlGroupStyle(.navigation)
         }
-        // Without a title the actions would follow Back and Forward; they keep to the right.
+        .sharedBackgroundVisibility(.hidden)
+        // The title row (docs/mac.md § Design): the path, its ⋯ menu and the count.
+        ToolbarItem(placement: .navigation) {
+            PathTitle(library: library, folderID: folderID, count: rows.count) {
+                Button("files.new_document") { newDocument() }
+                Button("files.new_folder") { newFolder() }
+                Button("menu.upload") { importing = true }
+                Divider()
+                Button("menu.refresh") { Task { await library.load() } }
+            }
+        }
+        .sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible)
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button("files.new_document", systemImage: "doc.badge.plus") { newDocument() }
-            Button("files.new_folder", systemImage: "folder.badge.plus") { newFolder() }
-            Button("menu.refresh", systemImage: "arrow.clockwise") { Task { await library.load() } }
-            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
-        }
-        // The web's one filled button (docs/web.md § Files): Upload, apart from the rest.
-        ToolbarItem(placement: .primaryAction) {
-            Button("menu.upload", systemImage: "square.and.arrow.up") { importing = true }
-                .buttonStyle(.glassProminent)
-        }
         ToolbarItem(placement: .primaryAction) {
             ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"))
         }
+        ToolbarItem(placement: .primaryAction) {
+            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+                .help(Text("agent.title"))
+        }
+        .sharedBackgroundVisibility(.hidden)
     }
 
     // MARK: Menus
@@ -481,26 +485,27 @@ struct FilesView: View {
     }
 }
 
-/// The large title: the folder's path, each ancestor a link, then the count (web.md § Files
-/// — the library).
-private struct PathTitle: View {
+/// The title row's title: the folder's path, each ancestor a link, the ⋯ menu of the
+/// folder's actions, then the count (docs/mac.md § Design, *The title row*).
+struct PathTitle<Actions: View>: View {
     @Environment(WindowState.self) private var state
     let library: LibraryModel
     let folderID: Int?
     let count: Int
+    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         let chain = FilesNavigation.chain(to: folderID, in: library)
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(spacing: 6) {
             if chain.isEmpty {
-                Text("files.all_files").foregroundStyle(.primary)
+                Text("files.all_files")
             } else {
                 Button { state.go(.folder(nil)) } label: { Text("files.all_files") }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
                 ForEach(Array(chain.enumerated()), id: \.element) { index, id in
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
                     if index == chain.count - 1 {
                         Text(verbatim: library.folder(id)?.name ?? "")
@@ -511,18 +516,25 @@ private struct PathTitle: View {
                     }
                 }
             }
+            Menu(content: actions) {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel(Text("files.actions"))
             Text("files.items \(count)")
-                .font(.system(size: 13))
+                .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(.secondary)
-                .padding(.leading, 4)
-            Spacer()
         }
-        .font(.system(size: 26, weight: .bold))
-        .tracking(-0.5)
+        .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-        .padding(.bottom, 10)
+        .padding(.leading, 4)
     }
 }
 

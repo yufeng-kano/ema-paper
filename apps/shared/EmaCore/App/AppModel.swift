@@ -26,6 +26,9 @@ final class AppModel {
     /// The reader agreed, on this device and for this account, to their content going to
     /// the model providers (docs/ios.md § Screens, *The AI notice*).
     private(set) var hasAIConsent = false
+    /// The documents last opened on this device, newest first, at most eight (docs/mac.md
+    /// § Windows and menus, *Recent*). Kept per account in the defaults, forgotten at sign-out.
+    private(set) var recentDocuments: [Int] = []
 
     init(config: AppConfig, session: URLSession, secrets: SecretStore, defaults: UserDefaults = .standard, caches: AccountCaches = AccountCaches(), googleTokenURL: URL = GoogleSignIn.tokenURL) {
         self.config = config
@@ -39,6 +42,7 @@ final class AppModel {
         // signed-out launch sends no request.
         isSignedIn = secrets.read(TokenStore.tokensKey) != nil
         hasAIConsent = cachedUserID.map { defaults.bool(forKey: "ai.consent.\($0)") } ?? false
+        recentDocuments = cachedUserID.flatMap { defaults.array(forKey: "recent.documents.\($0)") as? [Int] } ?? []
         if isSignedIn {
             library = LibraryModel(api: api, caches: caches, cachedUserID: cachedUserID)
         }
@@ -151,6 +155,7 @@ final class AppModel {
             }
             me = answer
             hasAIConsent = defaults.bool(forKey: "ai.consent.\(answer.user.id)")
+            recentDocuments = defaults.array(forKey: "recent.documents.\(answer.user.id)") as? [Int] ?? []
             library?.userID = answer.user.id
             error = nil
         } catch is SignedOutError {
@@ -191,6 +196,15 @@ final class AppModel {
         hasAIConsent = true
     }
 
+    /// Puts `documentID` first in `recentDocuments`.
+    func noteOpened(_ documentID: Int) {
+        guard let id = me?.user.id ?? cachedUserID else {
+            return
+        }
+        recentDocuments = Array(([documentID] + recentDocuments.filter { $0 != documentID }).prefix(8))
+        defaults.set(recentDocuments, forKey: "recent.documents.\(id)")
+    }
+
     /// `DELETE /api/account`. A 204 leaves as Sign Out leaves; a refusal is thrown to the
     /// sheet that asked, and nothing here changes.
     func deleteAccount() async throws {
@@ -206,6 +220,10 @@ final class AppModel {
 
     private func leave() {
         caches.deleteAll()
+        if let id = cachedUserID {
+            defaults.removeObject(forKey: "recent.documents.\(id)")
+        }
+        recentDocuments = []
         defaults.removeObject(forKey: Self.userIDKey)
         me = nil
         hasAIConsent = false

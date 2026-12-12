@@ -27,8 +27,18 @@ struct MainWindow: View {
                         .inspectorColumnWidth(min: 320, ideal: 380, max: 560)
                 }
         }
+        .overlay {
+            if state.showsSearch {
+                SearchPalette(library: library, state: state)
+            }
+        }
         .environment(state)
         .focusedSceneValue(\.windowState, state)
+        .onChange(of: state.place, initial: true) {
+            if case .document(let id) = state.place {
+                app.noteOpened(id)
+            }
+        }
         .sheet(isPresented: $state.showsAIConsent, onDismiss: { state.heldAction = nil }) {
             AIConsentSheet {
                 state.heldAction?()

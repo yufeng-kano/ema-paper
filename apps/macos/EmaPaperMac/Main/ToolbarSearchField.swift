@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// A screen's search field in a toolbar item of its own: AppKit's search field.
+/// A screen's search field in a toolbar item of its own, and the search palette's field:
+/// AppKit's search field.
 ///
 /// Not `.searchable`: SwiftUI gives every search field of a window the one toolbar identifier
 /// `com.apple.SwiftUI.search`, and stops the app when the next screen's field goes in before
@@ -15,6 +16,12 @@ struct ToolbarSearchField: NSViewRepresentable {
     var focusRequests = 0
     /// Return in the field.
     var onSubmit: () -> Void = {}
+    /// Nil leaves the field its natural width.
+    var width: CGFloat? = 220
+    /// The up arrow (-1) and the down arrow (1), when set; else they move the caret.
+    var onMove: ((Int) -> Void)?
+    /// Escape, when set; else it clears the field.
+    var onCancel: (() -> Void)?
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
@@ -24,7 +31,9 @@ struct ToolbarSearchField: NSViewRepresentable {
         field.target = context.coordinator
         field.action = #selector(Coordinator.changed(_:))
         field.sendsSearchStringImmediately = true
-        field.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        if let width {
+            field.widthAnchor.constraint(equalToConstant: width).isActive = true
+        }
         return field
     }
 
@@ -66,8 +75,18 @@ struct ToolbarSearchField: NSViewRepresentable {
         }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
-            parent.onSubmit()
+            switch selector {
+            case #selector(NSResponder.insertNewline(_:)):
+                parent.onSubmit()
+            case #selector(NSResponder.moveUp(_:)) where parent.onMove != nil:
+                parent.onMove?(-1)
+            case #selector(NSResponder.moveDown(_:)) where parent.onMove != nil:
+                parent.onMove?(1)
+            case #selector(NSResponder.cancelOperation(_:)) where parent.onCancel != nil:
+                parent.onCancel?()
+            default:
+                return false
+            }
             return true
         }
     }

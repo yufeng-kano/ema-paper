@@ -7,8 +7,10 @@ import Testing
 /// (docs/mac.md § Tests). Each must lay out and load without a network. With
 /// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG.
 /// The view hierarchy cannot draw the sidebar and the toolbar's glass, which the window
-/// server composes: with `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays key and
-/// in front that long after its PNG, for a screenshot of the screen.
+/// server composes: with `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front
+/// that long after its PNG, and `<name>.window` beside it holds its window number for
+/// `screencapture -l`. It is made key, taking the keyboard from the app in front, only with
+/// `TEST_RUNNER_EMA_SNAPSHOT_ACTIVATE=1`.
 @Suite(.serialized) struct ScreenTests {
     static let me = """
         {"user": {"id": 7, "email": "reader@example.invalid", "name": "Local Developer", "picture": null},
@@ -90,7 +92,7 @@ import Testing
         window.center()
         let environment = ProcessInfo.processInfo.environment
         let hold = environment["EMA_SNAPSHOT_HOLD"].flatMap(Double.init) ?? 0
-        if hold > 0 {
+        if hold > 0, environment["EMA_SNAPSHOT_ACTIVATE"] == "1" {
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
         } else {
@@ -111,6 +113,7 @@ import Testing
         frame.cacheDisplay(in: bounds, to: bitmap)
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: png)
         if hold > 0 {
+            try String(window.windowNumber).write(to: URL(filePath: folder).appending(path: "\(name).window"), atomically: true, encoding: .utf8)
             try await Task.sleep(for: .seconds(hold))
         }
     }

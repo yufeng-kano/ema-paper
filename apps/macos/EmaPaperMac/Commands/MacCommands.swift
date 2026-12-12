@@ -127,6 +127,9 @@ struct MacCommands: Commands {
             Button("trash.title") { state?.go(.trash) }
                 .keyboardShortcut("l", modifiers: [.command, .option])
                 .disabled(state == nil)
+            Button("menu.search_library") { state?.showsSearch = true }
+                .keyboardShortcut("k")
+                .disabled(state == nil)
         }
     }
 }

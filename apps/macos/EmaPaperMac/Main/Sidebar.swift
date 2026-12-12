@@ -1,12 +1,20 @@
 import SwiftUI
 
-/// The source list (docs/mac.md § Windows and menus): Files with the folder tree under it,
-/// Recently Deleted, and the account row at its foot. Its folders and the Trash take rows
-/// dropped on them, and files from Finder; a drag held over a folder opens it.
+/// The source list (docs/mac.md § Windows and menus): the action rows, the library with the
+/// folder tree, Recently Deleted, the recent documents, and the account row at its foot. Its
+/// folders and the Trash take rows dropped on them, and files from Finder; a drag held over
+/// a folder opens it.
 struct Sidebar: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
     let state: WindowState
+    @State private var importing = false
+
+    /// Where a new document or an upload from the action rows goes: the open folder, else
+    /// All Files.
+    private var folderHere: Int? {
+        if case .folder(let id) = state.place { id } else { nil }
+    }
 
     var body: some View {
         List(selection: Binding(
@@ -15,12 +23,22 @@ struct Sidebar: View {
                 switch item {
                 case .folder(let id): state.go(.folder(id))
                 case .trash: state.go(.trash)
+                case .document(let id): state.go(.document(id))
                 case nil: break
                 }
             }
         )) {
             Section {
-                Label("files.title", systemImage: "folder")
+                SidebarAction(title: "files.new_document", symbol: "square.and.pencil") {
+                    let folder = folderHere
+                    state.go(.folder(folder))
+                    Task { _ = await library.newDocument(in: folder) }
+                }
+                SidebarAction(title: "menu.upload", symbol: "square.and.arrow.up") { importing = true }
+                SidebarAction(title: "sidebar.search", symbol: "magnifyingglass") { state.showsSearch = true }
+            }
+            Section("sidebar.library") {
+                Label("files.all_files", systemImage: "folder")
                     .tag(SidebarItem.folder(nil))
                     .dropDestination(for: LibraryDrop.self) { drops, _ in drop(drops, into: nil) } isTargeted: {
                         state.springLoad(nil, targeted: $0)
@@ -32,31 +50,40 @@ struct Sidebar: View {
                             state.springLoad(node.id, targeted: $0)
                         }
                 }
+                Label("trash.title", systemImage: "trash")
+                    .badge(library.trash.count)
+                    .tag(SidebarItem.trash)
+                    .dropDestination(for: LibraryDrop.self) { drops, _ in
+                        let items = drops.flatMap { drop -> [LibraryItem] in
+                            if case .items(let items) = drop { items } else { [] }
+                        }
+                        guard !items.isEmpty else { return false }
+                        Task {
+                            await library.trash(items)
+                            await library.loadTrash()
+                        }
+                        return true
+                    }
             }
-            Section {
-                Label {
-                    Text("trash.title")
-                } icon: {
-                    Image(systemName: "trash")
-                }
-                .badge(library.trash.count)
-                .tag(SidebarItem.trash)
-                .dropDestination(for: LibraryDrop.self) { drops, _ in
-                    let items = drops.flatMap { drop -> [LibraryItem] in
-                        if case .items(let items) = drop { items } else { [] }
+            let recent = app.recentDocuments.compactMap { library.document($0) }
+            if !recent.isEmpty {
+                Section("sidebar.recent") {
+                    ForEach(recent) { document in
+                        Label(document.name, systemImage: FileRow.symbol(of: document))
+                            .lineLimit(1)
+                            .help(document.path)
+                            .tag(SidebarItem.document(document.id))
                     }
-                    guard !items.isEmpty else { return false }
-                    Task {
-                        await library.trash(items)
-                        await library.loadTrash()
-                    }
-                    return true
                 }
             }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             AccountRow()
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            state.upload(PickedFile.copies(of: urls), into: folderHere, app: app, library: library)
         }
     }
 
@@ -80,9 +107,25 @@ struct Sidebar: View {
     }
 }
 
-/// The account row at the sidebar's foot: the avatar and the name, whose menu holds the
-/// address, Usage, Settings… and Sign Out (docs/mac.md § Windows and menus). No *Upgrade*:
-/// the app offers no purchase.
+/// An action row at the sidebar's top: it acts, and selects nothing.
+private struct SidebarAction: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The account row at the sidebar's foot: the avatar, the name and the plan, whose menu
+/// holds the address, Usage, Settings… and Sign Out (docs/mac.md § Windows and menus). No
+/// *Upgrade*: the app offers no purchase.
 private struct AccountRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
@@ -110,27 +153,43 @@ private struct AccountRow: View {
                 Task { await app.signOut() }
             }
         } label: {
-            HStack(spacing: 8) {
-                Text(verbatim: String(name.prefix(1)).uppercased())
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-                    .background(Color.secondary, in: Circle())
-                Text(verbatim: name)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
+            HStack(spacing: 9) {
+                avatar
+                HStack(spacing: 0) {
+                    Text(verbatim: name)
+                        .font(.system(size: 13, weight: .medium))
+                        .truncationMode(.tail)
+                    if let plan = app.me?.plan {
+                        Text(verbatim: " · " + (plan == "free" ? String(localized: "settings.usage.free") : plan.localizedCapitalized))
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                }
+                .lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
             }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
+            .rowHover()
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .accessibilityLabel(Text("account.title"))
+    }
+
+    /// The account's initial on a chip.
+    private var avatar: some View {
+        Text(verbatim: String(name.prefix(1)).uppercased())
+            .font(.system(size: 12, weight: .semibold))
+            .frame(width: 26, height: 26)
+            .background(Color.chip, in: Circle())
     }
 }

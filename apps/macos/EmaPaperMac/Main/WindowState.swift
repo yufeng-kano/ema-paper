@@ -25,6 +25,8 @@ final class WindowState {
     /// What the document open in this window lends the Agent column; nil without one.
     @ObservationIgnored var documentLink: DocumentLink?
     var search = ""
+    /// The library's search palette, ⌘K (docs/mac.md § Windows and menus, *Search*).
+    var showsSearch = false
     /// A row the open folder selects once it shows: the folder just left, a revealed
     /// document, a row just made.
     var pendingSelection: LibraryItem?
@@ -78,12 +80,12 @@ final class WindowState {
         place = next
     }
 
-    /// The folder a sidebar row stands for, or the Trash.
+    /// The folder a sidebar row stands for, the Trash, or a recent document.
     var sidebarSelection: SidebarItem? {
         switch place {
         case .folder(let id): .folder(id)
         case .trash: .trash
-        case .document: nil
+        case .document(let id): .document(id)
         }
     }
 
@@ -149,6 +151,7 @@ extension WindowState {
 enum SidebarItem: Hashable {
     case folder(Int?)
     case trash
+    case document(Int)
 }
 
 extension FocusedValues {
