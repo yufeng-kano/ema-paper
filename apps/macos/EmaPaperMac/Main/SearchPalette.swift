@@ -76,18 +76,23 @@ struct SearchPalette: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             LazyVStack(spacing: 1) {
+                                // Each row keeps its hit's identity: an `.id` by position made a
+                                // row moved by a new query draw the hit it showed before.
                                 ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
                                     Button { open(hit) } label: { row(hit) }
                                         .buttonStyle(.plain)
                                         .rowHover(selected: index == selected)
-                                        .id(index)
                                 }
                             }
                             .padding(6)
                         }
                         .frame(maxHeight: 340)
                         .fixedSize(horizontal: false, vertical: true)
-                        .onChange(of: selected) { proxy.scrollTo(selected) }
+                        .onChange(of: selected) {
+                            if hits.indices.contains(selected) {
+                                proxy.scrollTo(hits[selected].id)
+                            }
+                        }
                     }
                 }
             }
