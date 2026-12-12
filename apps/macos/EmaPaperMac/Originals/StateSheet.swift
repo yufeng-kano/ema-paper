@@ -2,8 +2,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// The state sheet every original's view uses for a failure, a password or a file with no
-/// preview: a glyph, a title, the cause and the actions under it
-/// (docs/ios-originals.md § Loading and failure).
+/// preview, and the document's own empty states: a glyph, a title, the cause and the actions
+/// under it (docs/ios-originals.md § Loading and failure), at docs/mac.md § Design's sizes —
+/// the title 17 pt semibold, the cause 13 pt in the secondary colour, in the system's empty
+/// view.
 struct StateSheet<Actions: View>: View {
     let systemImage: String
     let title: Text
@@ -19,10 +21,20 @@ struct StateSheet<Actions: View>: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label { title } icon: { Image(systemName: systemImage) }
+            Label {
+                title
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.primary)
+            } icon: {
+                Image(systemName: systemImage)
+                    .font(.system(size: 34, weight: .light))
+                    .foregroundStyle(.tertiary)
+            }
         } description: {
             if let message {
                 message
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
             }
         } actions: {
             actions()
@@ -40,7 +52,6 @@ struct FailureSheet: View {
         StateSheet(systemImage: glyph, title: title, message: cause) {
             if failure != .gone, failure != .signedOut {
                 Button("action.retry", action: retry)
-                    .buttonStyle(.borderedProminent)
             }
         }
     }
@@ -89,23 +100,29 @@ struct DownloadProgress: View {
 
 /// A download the reader asked for while the view shows something else — a streamed video,
 /// a text file's first bytes, the document while its original downloads for export — over
-/// that view: the bar, and Cancel.
+/// that view: the bar, and Cancel, in a slim row on the content's white with a hairline
+/// under it.
 struct DownloadBanner: View {
     let loader: OriginalLoader
 
     var body: some View {
         if case .loading(let fraction) = loader.state {
-            HStack(spacing: 12) {
-                if let fraction {
-                    ProgressView(value: fraction)
-                } else {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    if let fraction {
+                        ProgressView(value: fraction)
+                            .controlSize(.small)
+                    } else {
+                        ProgressView().controlSize(.small).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Button("action.cancel") { loader.cancel() }
+                        .controlSize(.small)
                 }
-                Button("action.cancel") { loader.cancel() }
+                .padding(.horizontal, 16)
+                .frame(height: 34)
+                Divider()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(Color(nsColor: .textBackgroundColor))
         }
     }
 }
@@ -146,15 +163,18 @@ struct OriginalFileDocument: FileDocument {
     }
 }
 
-/// A pill at the pane's foot: the page indicator and the way back sit on it.
+/// A pill at the pane's foot: the page indicator, the way back and the editor's notes sit on
+/// it. A slim capsule of material with a hairline, 12 pt (docs/mac.md § Design): it reads
+/// over a page, the pages' grey and the text alike.
 struct PanePill: ViewModifier {
     func body(content: Content) -> some View {
         content
             .font(.system(size: 12))
             .padding(.horizontal, 12)
-            .frame(height: 28)
-            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
+            .padding(.vertical, 4)
+            .frame(minHeight: 26)
+            .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+            .shadow(color: .black.opacity(0.08), radius: 4, y: 1)
     }
 }

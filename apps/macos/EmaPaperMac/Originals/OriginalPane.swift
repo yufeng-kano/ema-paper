@@ -24,26 +24,30 @@ struct OriginalPane: View {
                         }
                     }
             } else {
-                ContentUnavailableView("original.unavailable", systemImage: "doc.questionmark")
+                StateSheet(systemImage: "doc.questionmark", title: Text("original.unavailable")) {}
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .underPageBackgroundColor))
+        // The pages' grey stops at the title row, which keeps the content's white
+        // (docs/mac.md § Design, *Layout*): the two tones part them, with no line of ours.
+        // Between the row and the note below, the window draws a hairline of its own.
+        .background(Color(nsColor: .underPageBackgroundColor), ignoresSafeAreaEdges: [])
         .safeAreaInset(edge: .top, spacing: 0) {
-            // A failed parse opens on its original (docs/ios-originals.md § Loading and failure).
-            if model.document.status == "failed" {
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                // A failed parse opens on its original (docs/ios-originals.md § Loading and
+                // failure): a quiet line under the title row, a hairline under it.
+                if model.document.status == "failed" {
                     Label("originals.parse_failed", systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .frame(height: 30)
                     Divider()
                 }
-                .background(Color(nsColor: .windowBackgroundColor))
             }
         }
+        .background(Color(nsColor: .textBackgroundColor))
         // A jump goes when the Original closes, landed or not: one made while the file
         // downloaded must not land the next time the pane opens (docs/ios-originals.md § The
         // jump from the document).
@@ -90,7 +94,6 @@ struct OriginalPane: View {
         case .idle:
             StateSheet(systemImage: glyph, title: Text("originals.no_preview.title"), message: Text("originals.no_preview.body")) {
                 Button { Task { await loader.load() } } label: { downloadLabel }
-                    .buttonStyle(.borderedProminent)
             }
         case .loading(let fraction):
             DownloadProgress(fraction: fraction) { loader.cancel() }

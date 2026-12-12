@@ -26,7 +26,7 @@ struct PDFOriginalView: View {
                     }
                 } else {
                     StateSheet(systemImage: "doc.badge.exclamationmark", title: Text("originals.pdf.corrupt"), message: Text("originals.pdf.corrupt.body")) {
-                        Button("originals.export", action: export).buttonStyle(.borderedProminent)
+                        Button("originals.export", action: export)
                         Button("action.quick_look", action: quickLook)
                     }
                 }
@@ -43,18 +43,20 @@ struct PDFOriginalView: View {
 
     /// The password goes to PDFKit alone: never sent, kept or logged.
     private func passwordPrompt(_ document: PDFDocument) -> some View {
-        VStack(spacing: 14) {
+        // At the state sheet's sizes (`StateSheet`).
+        VStack(spacing: 12) {
             Image(systemName: "lock")
-                .font(.system(size: 40, weight: .light))
+                .font(.system(size: 34, weight: .light))
                 .foregroundStyle(.tertiary)
+                .frame(height: 44)
                 .accessibilityHidden(true)
             Text("originals.pdf.password.title")
-                .font(.headline)
+                .font(.system(size: 17, weight: .semibold))
             Text("originals.pdf.password.body")
-                .font(.system(size: 12))
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 340)
+                .frame(maxWidth: 380)
             SecureField("originals.pdf.password.field", text: $password)
                 .textContentType(.password)
                 .textFieldStyle(.roundedBorder)

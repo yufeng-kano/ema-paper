@@ -76,7 +76,10 @@ final class PDFContainerView: NSView {
         thumbnails.pdfView = pdfView
         thumbnails.maximumNumberOfColumns = 1
         thumbnails.thumbnailSize = CGSize(width: 84, height: 108)
-        thumbnails.backgroundColor = .windowBackgroundColor
+        // On the pages' own grey, apart by the hairline, with the page numbers at the
+        // secondary size (docs/mac.md § Design).
+        thumbnails.backgroundColor = .underPageBackgroundColor
+        thumbnails.labelFont = .systemFont(ofSize: 11)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
