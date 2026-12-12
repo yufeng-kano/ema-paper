@@ -447,11 +447,43 @@ enum FilesFixture {
         #expect(model.history.redoSteps.count == 1)
 
         first.redo()
-        for _ in 0..<200 where model.history.canRedo {
+        for _ in 0..<200 where model.history.undoSteps.count < 2 || sent.withLock({ $0 }).filter({ $0.path == "/v1/library/undo" }).count < 2 {
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(model.history.undoSteps.count == 2)
         #expect(sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.count == 2)
+    }
+
+    /// The same item trashed twice records two equal steps. Once the note took back the
+    /// second, its menu entry does nothing: it never takes back the first in its place.
+    @Test @MainActor func aMenuEntryForAStepTakenBackDoesNotTakeAnEqualOne() async throws {
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let model = Self.twoWindowModel(sent)
+        let first = UndoManager(), second = UndoManager()
+        first.groupsByEvent = false
+        second.groupsByEvent = false
+        await model.load()
+        model.undoManager = first
+        for _ in 0..<2 {
+            first.beginUndoGrouping()
+            await model.trash([.document(34)])
+            first.endUndoGrouping()
+        }
+        #expect(model.history.undoSteps.count == 2)
+        #expect(model.history.undoSteps[0] == model.history.undoSteps[1])
+
+        // The note's Undo from the second window takes back the second trash directly.
+        model.undoManager = second
+        model.undoFromNote()
+        for _ in 0..<200 where !model.history.canRedo {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        // The first window's ⌘Z fires that step's entry, which finds it gone.
+        model.undoManager = first
+        first.undo()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.count == 1)
+        #expect(model.history.undoSteps.count == 1)
     }
 
     /// The note's *Undo* takes back the step it reports, through another window's stack too,

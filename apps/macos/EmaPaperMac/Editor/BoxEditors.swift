@@ -289,11 +289,12 @@ extension EditorController {
                 dropSlashLine()
                 model.liveEdit("")
                 let at = editing.ref.at
+                let since = model.replacements(file)
                 Task {
                     await model.close()
                     applyPlan()
                     let place = model.placed(file).last { $0.at < at }?.at
-                    pickImage(near: place, after: true)
+                    pickImage(near: place, after: true, since: since)
                 }
                 return
             }

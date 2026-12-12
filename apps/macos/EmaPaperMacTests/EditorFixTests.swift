@@ -30,8 +30,8 @@ import Testing
     /// The app on stub answers for document 77, whose picture paths no other test asks for:
     /// its text and its figure answer with a 500 while `down` holds. `caches` may hold the
     /// copy read before.
-    /// `serving`, when given, is the document's text as the server has it now.
-    @MainActor static func app(document: String, notes: String = EditorScreenTests.notes, down: Locked<Bool> = Locked(false), caches: AccountCaches? = nil, serving: Locked<String>? = nil) -> AppModel {
+    /// `serving` and `servingNotes`, when given, are the texts as the server has them now.
+    @MainActor static func app(document: String, notes: String = EditorScreenTests.notes, down: Locked<Bool> = Locked(false), caches: AccountCaches? = nil, serving: Locked<String>? = nil, servingNotes: Locked<String>? = nil) -> AppModel {
         let figure = EditorScreenTests.figurePNG
         let (session, config) = StubURLProtocol.session { request, _ in
             let path = request.url!.path()
@@ -45,7 +45,7 @@ import Testing
             case "/v1/library/documents/77/doc.md" where !isDown:
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data((serving?.withLock { $0 } ?? document).utf8))
             case "/v1/library/documents/77/notes.md" where !isDown:
-                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data(notes.utf8))
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data((servingNotes?.withLock { $0 } ?? notes).utf8))
             case "/v1/library/documents/77/figures/1/40,60,480,940" where !isDown:
                 return StubURLProtocol.Answer(headers: ["Content-Type": "image/png"], body: figure)
             default:
@@ -450,6 +450,27 @@ import Testing
         #expect(model.text(.document) == "# Title\n\nZero.\n\nOne.\n\nTwo.")
         #expect(model.status?.text == String(localized: "editor.status.changed_underneath", table: "Core"))
         #expect(!model.canUndo)
+    }
+
+    /// The notes replaced while a document block's menu is open leave its action be.
+    @Test @MainActor func aBlockMenuActionAfterTheOtherFileWasReplacedGoes() async throws {
+        let serving = Locked("# Title\n\nOne.\n\nTwo.")
+        let servingNotes = Locked("Mine.")
+        let app = Self.app(document: "", notes: "", serving: serving, servingNotes: servingNotes)
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let two = try #require(model.placed(.document).first { $0.block.src == "Two." })
+        let menu = controller.blockMenu(two.at)
+        let delete = try #require(menu.items.firstIndex { $0.title == String(localized: "editor.menu.delete", bundle: .main) })
+
+        servingNotes.withLock { $0 = "The agent's." }
+        await model.reload()
+        try #require(model.text(.notes) == "The agent's.")
+        menu.performActionForItem(at: delete)
+        try await Self.wait { model.text(.document) != "# Title\n\nOne.\n\nTwo." }
+
+        #expect(model.text(.document) == "# Title\n\nOne.")
+        #expect(model.canUndo)
     }
 
     /// An action from the menu of a block below the open one acts on that block, though the

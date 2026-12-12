@@ -53,6 +53,8 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     let file: UndoFile
     var hooks: EditorHooks
     private(set) var inputs = EditorInputs()
+    /// The model's count of this file's replaced copies when a drag of its blocks began.
+    var dragSince: Int?
 
     /// The drawn segments in order, and where each starts in the text.
     var segments: [EditorSegment] = []

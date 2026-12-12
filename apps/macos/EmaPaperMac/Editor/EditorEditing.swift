@@ -518,14 +518,15 @@ extension EditorController {
     /// Runs a block action and, when it changed a file, puts its undo on the window's undo
     /// manager (docs/ios-editor.md § Editing, *Undo*). An open editor is written back and
     /// closed first: it writes into the file as it was when it opened, which would put back
-    /// what the action changed. `since` is the model's count of replaced copies when the
-    /// action's places were read (a menu's, when it was built): a copy the server sent since
-    /// moved them, and the action is dropped (docs/mac.md § Screens, *Document*).
+    /// what the action changed. `since` is the model's count of this file's replaced copies
+    /// when the action's places were read (a menu's when it was built, a drag's when it
+    /// began): a copy the server sent since moved them, and the action is dropped
+    /// (docs/mac.md § Screens, *Document*).
     func act(since: Int? = nil, _ action: @escaping @MainActor () async -> Void) {
-        let since = since ?? model.replacements
+        let since = since ?? model.replacements(file)
         Task {
             await closeEditor()
-            guard model.replacements == since else {
+            guard model.replacements(file) == since else {
                 model.show(String(localized: "editor.status.changed_underneath", table: "Core"))
                 return
             }

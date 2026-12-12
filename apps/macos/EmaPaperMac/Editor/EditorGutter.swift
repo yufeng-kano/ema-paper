@@ -224,6 +224,7 @@ extension EditorController {
         }
         let markdown = model.markdown(file, first: run.first, last: run.last)
         model.dragging = (file, run.first, run.last, markdown)
+        dragSince = model.replacements(file)
         let item = NSDraggingItem(pasteboardWriter: markdown as NSString)
         let image = NSImage(systemSymbolName: "text.alignleft", accessibilityDescription: nil) ?? NSImage()
         item.setDraggingFrame(control.bounds, contents: image)

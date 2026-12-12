@@ -13,6 +13,13 @@ struct FileHistory: Sendable {
         let tool: String
         /// The record `POST /v1/library/undo` takes.
         let record: JSONValue
+        /// This step, apart from an equal one: trashing an item again records the same record.
+        var id = UUID()
+
+        /// Equal when they do the same.
+        static func == (lhs: Step, rhs: Step) -> Bool {
+            lhs.tool == rhs.tool && lhs.record == rhs.record
+        }
     }
 
     private(set) var undoSteps: [Step] = []
@@ -29,13 +36,13 @@ struct FileHistory: Sendable {
         redoSteps = []
     }
 
-    /// The step an undo replays, taken off the stack: the top one, or the one a window's menu
-    /// named wherever it sits, nil once it is gone (the server replays any record and refuses
+    /// The step an undo replays, taken off the stack: the top one, or the very step a window's
+    /// menu named wherever it sits, nil once it is gone (the server replays any record and refuses
     /// only what changed since). It goes on the redo stack only once the server did it
     /// (`undone`); a step that failed is dropped, never retried.
     mutating func takeUndo(_ named: Step? = nil) -> Step? {
         guard let named else { return undoSteps.popLast() }
-        return undoSteps.lastIndex(of: named).map { undoSteps.remove(at: $0) }
+        return undoSteps.lastIndex { $0.id == named.id }.map { undoSteps.remove(at: $0) }
     }
 
     mutating func undone(_ step: Step) {
@@ -44,7 +51,7 @@ struct FileHistory: Sendable {
 
     mutating func takeRedo(_ named: Step? = nil) -> Step? {
         guard let named else { return redoSteps.popLast() }
-        return redoSteps.lastIndex(of: named).map { redoSteps.remove(at: $0) }
+        return redoSteps.lastIndex { $0.id == named.id }.map { redoSteps.remove(at: $0) }
     }
 
     /// A redone step can be undone again; the redo stack below it stays.

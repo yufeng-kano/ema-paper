@@ -95,8 +95,9 @@ extension EditorController {
             onAsk(AgentAsk(selection: markdown, section: nil, command: nil, send: false))
         })
         if file == .document, inputs.isEditable, let at {
+            let since = model.replacements(file)
             items.append(ActionItem(String(localized: "editor.menu.quote"), symbol: "text.quote") { [weak self] in
-                self?.quote(markdown, at: at)
+                self?.quote(at: at, since: since) { markdown }
             })
         }
         items.append(ActionItem(String(localized: "editor.menu.copy_markdown"), symbol: "doc.on.doc") { [weak self] in
@@ -117,10 +118,11 @@ extension EditorController {
         return items
     }
 
-    private func quote(_ markdown: String, at: BlockAt) {
+    /// The excerpt is read once the action goes, from the places the menu read.
+    private func quote(at: BlockAt, since: Int, _ markdown: @escaping @MainActor () -> String) {
         let showNotes = hooks.showNotes
-        act {
-            if await self.model.quoteInNotes(markdown, at: at) != nil { showNotes() }
+        act(since: since) {
+            if await self.model.quoteInNotes(markdown(), at: at) != nil { showNotes() }
         }
     }
 
@@ -143,7 +145,7 @@ extension EditorController {
             at.index += (model.editing?.span ?? editing.span) - editing.span
         }
         guard let block = model.block(BlockRef(file: file, at: at)) else { return menu }
-        let since = model.replacements
+        let since = model.replacements(file)
         let run = self.run(at)
         let isRun = run.first != run.last
         let file = self.file
@@ -182,7 +184,7 @@ extension EditorController {
         menu.addItem(.separator())
         if file == .document, inputs.isEditable {
             menu.addItem(ActionItem(String(localized: "editor.menu.quote"), symbol: "text.quote") { [weak self] in
-                self?.quote(model.markdown(file, first: run.first, last: run.last), at: run.first)
+                self?.quote(at: run.first, since: since) { model.markdown(file, first: run.first, last: run.last) }
             })
             if model.markers[at] != nil {
                 menu.addItem(ActionItem(String(localized: "editor.menu.see_excerpt"), symbol: "quote.bubble") {
@@ -240,7 +242,7 @@ extension EditorController {
                 self?.act(since: since) { await model.move(file, first: run.first, last: run.last, down: true) }
             })
             menu.addItem(ActionItem(String(localized: "editor.menu.insert_image"), symbol: "photo") { [weak self] in
-                self?.pickImage(near: run.last, after: true)
+                self?.pickImage(near: run.last, after: true, since: since)
             })
         }
         if file == .document, block.isHeading, model.slug(at: at) != nil {
@@ -318,14 +320,14 @@ extension EditorController {
 
     /// *Insert Image…*: a file within the account's cap, uploaded and written where it was
     /// put (docs/ios-editor.md § Editing, *Images*).
-    func pickImage(near at: BlockAt?, after: Bool) {
+    func pickImage(near at: BlockAt?, after: Bool, since: Int? = nil) {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg]
         panel.allowsMultipleSelection = false
         let model = self.model
         let file = self.file
         let maxBytes = hooks.imageMaxBytes
-        let since = model.replacements
+        let since = since ?? model.replacements(file)
         let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             let mediaType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "image/png"

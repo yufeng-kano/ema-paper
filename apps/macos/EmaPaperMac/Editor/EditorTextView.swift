@@ -130,7 +130,9 @@ final class EditorTextView: NSTextView, BlockBoxRouter {
         guard let target = controller.dropTarget(at: convert(sender.draggingLocation, from: nil)), let text = sender.draggingPasteboard.string(forType: .string) else { return false }
         let ref = target.at.map { BlockRef(file: controller.file, at: $0) }
         let model = controller.model
-        controller.act { _ = await model.drop(text, on: ref, after: target.after) }
+        // A move within the file acts on the blocks as they were when the drag began.
+        let since = model.dragging?.file == controller.file ? controller.dragSince : nil
+        controller.act(since: since) { _ = await model.drop(text, on: ref, after: target.after) }
         return true
     }
 

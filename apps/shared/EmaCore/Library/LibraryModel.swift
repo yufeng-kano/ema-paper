@@ -482,9 +482,9 @@ final class LibraryModel {
     func undoFromNote() {
         let step = note?.step
         note = nil
-        guard let step, history.undoSteps.contains(step) else { return }
+        guard let step, history.undoSteps.contains(where: { $0.id == step.id }) else { return }
         if let undoManager, undoManager.canUndo, undoManager.undoActionName == Self.actionName(step.tool),
-           let lastUndoAction, lastUndoAction.manager == ObjectIdentifier(undoManager), lastUndoAction.step == step {
+           let lastUndoAction, lastUndoAction.manager == ObjectIdentifier(undoManager), lastUndoAction.step.id == step.id {
             undoManager.undo()
         } else {
             replay(step, redo: false)
