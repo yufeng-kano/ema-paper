@@ -446,9 +446,12 @@ import Testing
         state.showsAgent = true
         let main = Self.host(DocumentScreen(documentID: 999, library: library, models: try Self.models(21, app: app, library: library)).environment(state), app: app, pane: "document")
         defer { main.close() }
-        try await Self.wait { main.toolbar?.items.contains { $0.label == agent } == true }
-        // The toggle is SwiftUI's own drawing in the item, clicked at its centre.
-        let item = try #require(main.toolbar?.items.first { $0.label == agent }?.view)
+        // The toggle is SwiftUI's own drawing in the item, clicked at its centre once laid out.
+        func toggleView() -> NSView? {
+            main.toolbar?.items.first { $0.label == agent }?.view.flatMap { $0.window == nil || $0.bounds.isEmpty ? nil : $0 }
+        }
+        try await Self.wait { toggleView() != nil }
+        let item = try #require(toggleView())
         let centre = item.convert(CGPoint(x: item.bounds.midX, y: item.bounds.midY), to: nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let click = try #require(NSEvent.mouseEvent(
