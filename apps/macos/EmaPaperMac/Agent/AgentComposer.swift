@@ -179,14 +179,19 @@ struct AgentComposer: View {
     }
 
     /// The place the message goes with, in the foot: the document, or the open folder with
-    /// *All Files* at the top; none until the library is read.
+    /// *All Files* at the top; none until the library is read. Its name whole, or its glyph
+    /// alone when the foot has no room for the name: a name cut to a character or two says
+    /// nothing, and the window shows the place anyway.
     @ViewBuilder private var scopeChip: some View {
-        switch model.scope {
-        case .document:
-            AgentChip(symbol: "doc.text", text: String(localized: "agent.context.document"))
+        let place: (symbol: String, name: String)? = switch model.scope {
+        case .document: ("doc.text", String(localized: "agent.context.document"))
         case .library(let folderID):
-            if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name {
-                AgentChip(symbol: "folder", text: name)
+            if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name { ("folder", name) } else { nil }
+        }
+        if let place {
+            ViewThatFits(in: .horizontal) {
+                AgentChip(symbol: place.symbol, text: place.name)
+                AgentChip(symbol: place.symbol, text: place.name, showsText: false)
             }
         }
     }
@@ -259,9 +264,10 @@ struct AgentComposer: View {
     // MARK: The foot
 
     /// Attach and Commands at the left, then the scope chip; the model menu, the ring and
-    /// Send or Stop at the right. In a narrow column the chip and the model's name share what
-    /// is left and are cut short with an ellipsis, so the field never grows past the column;
-    /// the icons, the ring and Send keep their size.
+    /// Send or Stop at the right. In a narrow column the chip gives way first, to its glyph,
+    /// then the model's name is cut short with an ellipsis, so the field never grows past the
+    /// column; the icons, the ring and Send keep their size. The chip names the place the
+    /// window shows; the menu names the model, which nothing else does.
     private var foot: some View {
         HStack(spacing: 0) {
             // The style on these two alone: the ring's card, a popover, would take it too.
@@ -292,8 +298,13 @@ struct AgentComposer: View {
                 .layoutPriority(-1)
             if !model.models.isEmpty || model.turnEffort != nil {
                 AgentModelPill(model: model)
+                    .layoutPriority(1)
             }
-            AgentContextRing(model: model, onCompact: onCompact)
+            // Only once the conversation holds some context: an empty ring beside a gray
+            // Send read as a control turned off, or as work under way.
+            if let fill = AgentContextRing.fill(model.conversation), fill > 0 {
+                AgentContextRing(model: model, onCompact: onCompact)
+            }
             if model.liveTurnID != nil {
                 Button {
                     Task { await model.stop() }
@@ -529,8 +540,9 @@ private struct AgentModelPill: View {
                 Text(verbatim: modelName)
                     .foregroundStyle(.secondary)
                     .truncationMode(.tail)
+                // The level named as an effort, so *中* alone is not read as *Chinese*.
                 if let effort = model.turnEffort {
-                    Text(verbatim: effortName(effort))
+                    Text("agent.model.effort \(effortName(effort))")
                         .foregroundStyle(.tertiary)
                         .fixedSize()
                 }
@@ -566,9 +578,10 @@ private struct AgentModelPill: View {
     }
 }
 
-/// The context ring: filled to `context_tokens / context_window`, the accent to 70 %, orange
-/// to 90 %, red past it; a click opens its card (docs/ios-agent.md § The model pill and the
-/// context ring).
+/// The context ring: a pie filled to `context_tokens / context_window` on a visible track,
+/// so it never reads as a spinner; the accent to 70 %, orange to 90 %, red past it, and past
+/// 70 % the percentage beside it, the hue's word (docs/mac.md § Design, *Colour*). A click
+/// opens its card (docs/ios-agent.md § The model pill and the context ring).
 private struct AgentContextRing: View {
     let model: AgentModel
     let onCompact: () -> Void
@@ -592,17 +605,30 @@ private struct AgentContextRing: View {
         Button {
             showsCard.toggle()
         } label: {
-            ZStack {
-                Circle().stroke(.quaternary, lineWidth: 2)
-                if let fill {
-                    Circle()
-                        .trim(from: 0, to: fill)
-                        .stroke(fill > 0.9 ? Color.red : fill > 0.7 ? Color.orange : Color.accentColor, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
+            HStack(spacing: 4) {
+                if let fill, fill > 0.7 {
+                    Text(fill, format: .percent.precision(.fractionLength(0)))
+                        .font(.system(size: 11))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
                 }
+                ZStack {
+                    Circle().strokeBorder(.secondary, lineWidth: 1)
+                    if let fill {
+                        // A wedge from twelve o'clock, inside the track.
+                        Path { path in
+                            let centre = CGPoint(x: 6.5, y: 6.5)
+                            path.move(to: centre)
+                            path.addArc(center: centre, radius: 4.5, startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * fill), clockwise: false)
+                            path.closeSubpath()
+                        }
+                        .fill(fill > 0.9 ? Color.red : fill > 0.7 ? Color.orange : Color.accentColor)
+                    }
+                }
+                .frame(width: 13, height: 13)
             }
-            .frame(width: 13, height: 13)
-            .frame(width: 24, height: 24)
+            .padding(.horizontal, 5.5)
+            .frame(minWidth: 24, minHeight: 24)
             .contentShape(Rectangle())
             .rowHover(selected: showsCard)
         }

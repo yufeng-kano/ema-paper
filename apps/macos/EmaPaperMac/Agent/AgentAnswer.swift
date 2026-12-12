@@ -11,9 +11,9 @@ import SwiftUI
 /// - `[text](https://…)` and a bare `http(s)://` address open in the browser;
 ///   `[name](/files?folder=…)` and `[name](/files?document=…)` move the window there,
 ///   through the panel's `openURL`.
-/// - A section or block link (`#anchor`, `doc.md#anchor`) is a chip in a document
-///   conversation, which scrolls the document beside to it, and its plain text in a library
-///   one.
+/// - A section or block link (`#anchor`, `doc.md#anchor`) is, in a document conversation,
+///   the scope glyph and the title in the accent as one unbroken link, which scrolls the
+///   document beside to it; in a library one, its plain text.
 /// - A figure or picture shows its caption: the column has no picture of it.
 struct AgentAnswerView: View {
     let markdown: String
@@ -278,12 +278,15 @@ struct AgentInline {
             guard !library else {
                 return segments(inner, size: size, link: link)
             }
-            var run = AttributedString(" " + Inline.plainText(inner) + " ")
-            run.font = .system(size: size * 0.92)
-            run.backgroundColor = Color.secondary.opacity(0.12)
+            // One unbroken link, styled as a folder link is: a word joiner (U+2060) between
+            // every character and no-break spaces keep a line from breaking inside it, the
+            // glyph included.
+            let title = Inline.plainText(inner).map { $0 == " " ? "\u{00A0}" : String($0) }.joined(separator: "\u{2060}")
+            var run = AttributedString("\u{2060}\u{00A0}\u{2060}" + title)
+            run.font = .system(size: size)
             // The column's `openURL` scrolls the document beside to the section.
             run.link = Self.sectionURL(anchor)
-            return Self.joined([Text(Image(systemName: "scope")).font(.system(size: size * 0.8)).foregroundStyle(.secondary), Text(run)])
+            return Self.joined([Text(Image(systemName: "scope")).font(.system(size: size * 0.85)).foregroundStyle(.tint), Text(run)])
         }
     }
 }

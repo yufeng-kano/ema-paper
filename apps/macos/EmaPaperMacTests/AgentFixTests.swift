@@ -20,7 +20,12 @@ import Testing
 
     /// The column for `state` in a window of its own, which the test closes.
     @MainActor static func host(_ library: LibraryModel, _ state: WindowState, app: AppModel) -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: AgentScreenTests.column(library, state).environment(app)))
+        let controller = NSHostingController(rootView: AgentScreenTests.column(library, state).environment(app))
+        // The column's toolbar items stay out of this bare window: a window of this kind that
+        // takes any toolbar item from SwiftUI, a lone Text too, outlives its closing, and
+        // with it the state the items read, which would hide what the store keeps alive.
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.setContentSize(CGSize(width: 380, height: 760))

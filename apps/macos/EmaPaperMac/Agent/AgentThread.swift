@@ -41,8 +41,6 @@ struct AgentThreadView: View {
     let model: AgentModel
     /// Bumped by a send and by opening a conversation: go to the end and follow again.
     let followRequest: Int
-    /// Set while the thread is scrolled away from its top.
-    @Binding var scrolled: Bool
     let locale: String
     let afterConsent: (@escaping () -> Void) -> Void
     @State private var following = true
@@ -52,17 +50,31 @@ struct AgentThreadView: View {
         let thread = model.thread
         let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale, afterConsent: afterConsent)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in
+                    // A turn starts at the reader's message: the room is before it, and its
+                    // answer follows close under it, past the row its hover controls keep.
+                    let previous = index > 0 ? thread.items[index - 1] : nil
+                    let gap: CGFloat = if previous == nil {
+                        0
+                    } else if case .user = item.kind {
+                        32
+                    } else if case .user = previous?.kind {
+                        0
+                    } else {
+                        16
+                    }
                     AgentThreadRow(item: item, context: context)
                         // What the agent no longer sees, above the latest compaction.
                         .opacity(index < thread.dimBefore ? 0.5 : 1)
+                        .padding(.top, gap)
                 }
                 if !thread.items.isEmpty {
                     Text("agent.disclaimer")
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity)
+                        .padding(.top, 16)
                 }
             }
             .padding(.horizontal, 16)
@@ -79,9 +91,6 @@ struct AgentThreadView: View {
                 let geometry = context.geometry
                 following = geometry.visibleRect.maxY >= geometry.contentSize.height - 32
             }
-        }
-        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, away in
-            scrolled = away
         }
         // What arrives keeps the last line in view while following.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
@@ -227,10 +236,15 @@ private struct AgentUserMessage: View {
                     }
                 }
             }
-            if !isEditing && !context.isLive {
+            // Shown on hover, right under the bubble: its row is the room between the message
+            // and its answer. The row stays while a turn runs, with nothing in it, so the answer
+            // starts as far under the message as it will once the turn ends.
+            if !isEditing {
                 controls
-                    .opacity(hovering ? 1 : 0)
-                    .padding(.top, -3)
+                    .opacity(hovering && !context.isLive ? 1 : 0)
+                    .disabled(context.isLive)
+                    .accessibilityHidden(context.isLive)
+                    .padding(.top, -5)
             }
         }
         .padding(.leading, 48)
@@ -304,7 +318,7 @@ private struct AgentUserMessage: View {
             Button("agent.message.edit", systemImage: "pencil") { model.beginEdit(message) }
                 .help(Text("agent.message.edit"))
         }
-        .buttonStyle(AgentIconButtonStyle(size: 20, symbolSize: 11))
+        .buttonStyle(AgentIconButtonStyle(size: 18, symbolSize: 11))
         .font(.system(size: 11))
         .foregroundStyle(.secondary)
     }
@@ -390,20 +404,26 @@ private struct AgentAttachedImage: View {
 }
 
 /// A chip of what a message carries, on the `Chip` fill: a glyph and one line of text, with
-/// a remove control in the composer.
+/// a remove control in the composer. Without its text, the glyph alone, the text in its help.
 struct AgentChip: View {
     let symbol: String
     let text: String
     var tint: Color = .secondary
+    var showsText = true
     var onRemove: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol)
                 .font(.system(size: 10))
-            Text(verbatim: text)
-                .lineLimit(1)
-                .truncationMode(.tail)
+                // Alone, the glyph reads as its text would.
+                .accessibilityLabel(Text(verbatim: text))
+                .accessibilityHidden(showsText)
+            if showsText {
+                Text(verbatim: text)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
             if let onRemove {
                 Button("agent.context.remove", systemImage: "xmark", action: onRemove)
                     .labelStyle(.iconOnly)
@@ -504,6 +524,7 @@ private struct AgentAnswerFoot: View {
                     Text("agent.used.label")
                     if used.instructions {
                         Button("agent.used.instructions") { showsInstructions = true }
+                            .foregroundStyle(.tint)
                             .popover(isPresented: $showsInstructions) {
                                 AgentInstructionsCard(instructions: context.model.chatSettings?.instructions)
                             }
@@ -515,6 +536,7 @@ private struct AgentAnswerFoot: View {
                         Button(used.memoryIDs.count == 1 ? String(localized: "agent.used.memories.one") : String(localized: "agent.used.memories \(used.memoryIDs.count)")) {
                             showsMemories = true
                         }
+                        .foregroundStyle(.tint)
                         .popover(isPresented: $showsMemories) {
                             AgentMemoriesCard(ids: used.memoryIDs, memories: context.model.memories)
                         }
@@ -625,10 +647,15 @@ private struct AgentMemoryLine: View {
         }
     }
 
+    /// The sentence in the secondary colour; View and the action are links in the accent,
+    /// as the diff card's Revert is.
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "brain")
-            Text(verbatim: sentence).lineLimit(2)
+            Group {
+                Image(systemName: "brain")
+                Text(verbatim: sentence).lineLimit(2)
+            }
+            .foregroundStyle(.secondary)
             if let row {
                 Button("agent.memory.view") { viewing = true }
                     .fixedSize()
@@ -652,7 +679,6 @@ private struct AgentMemoryLine: View {
             }
         }
         .font(.system(size: 11))
-        .foregroundStyle(.secondary)
         .buttonStyle(.link)
     }
 }
