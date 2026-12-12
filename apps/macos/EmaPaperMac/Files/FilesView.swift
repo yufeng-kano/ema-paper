@@ -300,7 +300,7 @@ struct FilesView: View {
             Button(document.failedPages ?? 0 > 0 ? "files.retry_failed" : "files.retry_whole") { startParse(.retry(document)) }
         }
         if document.reconvert?.status == "failed" {
-            Button("files.retry_failed") { startParse(.retry(document)) }
+            Button((document.reconvert?.failedPages ?? 0) > 0 ? "files.retry_failed" : "files.retry_whole") { startParse(.retry(document)) }
             Button("files.dismiss_reconvert") { Task { await library.dismissReconvert(document.id) } }
         } else if (document.kind == "pdf" || document.kind == "image"), document.status == "succeeded", document.original == true, document.reconvert == nil {
             Button("files.reconvert") { startParse(.reconvert(document)) }
