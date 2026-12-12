@@ -51,6 +51,7 @@ apps/
 - Each app keeps its own `Localizable.xcstrings`. Strings `EmaCore` produces (an error's sentence) live in `EmaCore/Core.xcstrings`, which both apps bundle and read with `table: "Core"`.
 - The Mac target's product is *Ema Paper* and its module `EmaPaper`, the iOS app's, so the shared tests' `@testable import EmaPaper` reaches either app.
 - Third-party code: SwiftMath (MIT), for math, as on iOS ([ios-editor.md](./ios-editor.md)). Nothing else.
+- A screen's search field is AppKit's search field in a toolbar item of the screen's own, not `.searchable`: SwiftUI gives every search field of a window the one toolbar identifier `com.apple.SwiftUI.search`, and its toolbar stops the app when the next screen's field goes in before the last one is out. Opening a document from the files list and turning a PDF's Original to its Document pane both did in the signed app.
 
 ## Platform and App Store
 

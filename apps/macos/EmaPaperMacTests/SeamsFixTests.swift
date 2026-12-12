@@ -204,7 +204,8 @@ import Testing
         state.pendingSelection = .document(11)
         let window = Self.host(MainWindow(library: library, state: state), app: app)
         defer { window.close() }
-        try await Self.wait { state.pendingSelection == nil }
+        // A full parallel run can be slow to lay the list out: wait for the table too.
+        try await Self.wait { state.pendingSelection == nil && Self.view(NSTableView.self, in: window.contentView) != nil }
         let table = try #require(Self.view(NSTableView.self, in: window.contentView))
         window.makeFirstResponder(table)
         try await Task.sleep(for: .milliseconds(200))

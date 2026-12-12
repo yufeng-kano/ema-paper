@@ -24,7 +24,8 @@ struct OpenDocumentView: View {
     /// must not move this one.
     @State private var openedPane: String?
     @State private var showsOutline = false
-    @FocusState private var findFocused: Bool
+    /// Raised to put the caret in the find field: ⌘F, or the Original's request.
+    @State private var findFocusRequests = 0
     @State private var parseSheet: ParseSheet?
     /// The AI notice was agreed to on the way to a conversion.
     @State private var convertsAfterConsent = false
@@ -130,7 +131,8 @@ struct OpenDocumentView: View {
 
     // MARK: The view
 
-    var body: some View {
+    /// The panes with their title, toolbar, sheets and commands.
+    private var screen: some View {
         paneContent
             .safeAreaInset(edge: .top, spacing: 0) { exportDownload }
             .navigationTitle(model.document.name)
@@ -162,6 +164,10 @@ struct OpenDocumentView: View {
                 Text(verbatim: model.error ?? "")
             }
             .focusedSceneValue(\.documentCommands, commands)
+    }
+
+    var body: some View {
+        screen
             .task { await model.load(withText: false) }
             // *Share…* hands over the file under the document's name, linked once it arrives.
             .task(id: [loader?.file?.path, model.document.name]) {
@@ -197,7 +203,7 @@ struct OpenDocumentView: View {
                     parseSheet = .convert(row)
                 }
             }
-            .onChange(of: controller.findFocusRequest) { findFocused = true }
+            .onChange(of: controller.findFocusRequest) { findFocusRequests += 1 }
             .onAppear {
                 if openedPane == nil {
                     openedPane = lastPane
@@ -239,9 +245,6 @@ struct OpenDocumentView: View {
         switch current {
         case .document:
             documentPane
-                .searchable(text: Bindable(editor).findQuery, placement: .toolbar, prompt: Text("editor.find.placeholder"))
-                .searchFocused($findFocused)
-                .onSubmit(of: .search) { editor.stepHit(forward: !Self.shiftHeld) }
         case .notes:
             EditorView(model: editor, file: .notes, hooks: hooks)
         case .original:
@@ -265,10 +268,9 @@ struct OpenDocumentView: View {
         }
     }
 
-    /// The original; on a PDF the toolbar's field is PDFKit's find over the whole file.
-    @ViewBuilder
+    /// The original; on a PDF the toolbar's find field is PDFKit's over the whole file.
     private var originalPane: some View {
-        let pane = OriginalPane(model: model, controller: controller, source: source, loader: loader, export: export, quickLook: quickLook)
+        OriginalPane(model: model, controller: controller, source: source, loader: loader, export: export, quickLook: quickLook)
             .background {
                 // ⌘= zooms in too, on a layout where + needs Shift: a key with no menu item.
                 if zooms {
@@ -279,20 +281,6 @@ struct OpenDocumentView: View {
                         .accessibilityHidden(true)
                 }
             }
-        if isPDF {
-            pane
-                .searchable(text: Bindable(controller.find).query, placement: .toolbar, prompt: Text("originals.find.field"))
-                .searchFocused($findFocused)
-                .onSubmit(of: .search) {
-                    if Self.shiftHeld {
-                        controller.find.previous()
-                    } else {
-                        controller.find.next()
-                    }
-                }
-        } else {
-            pane
-        }
     }
 
     /// A parse that has no text yet, or failed with no original to show.
@@ -380,6 +368,24 @@ struct OpenDocumentView: View {
                     .disabled(!canStepFind)
                 Button("editor.find.next", systemImage: "chevron.down") { findStep(forward: true) }
                     .disabled(!canStepFind)
+            }
+        }
+        // The find field at the trailing end: over the text, or PDFKit's over the whole file.
+        if current == .document {
+            ToolbarItem(placement: .primaryAction) {
+                ToolbarSearchField(text: Bindable(editor).findQuery, prompt: String(localized: "editor.find.placeholder"), focusRequests: findFocusRequests) {
+                    editor.stepHit(forward: !Self.shiftHeld)
+                }
+            }
+        } else if current == .original, isPDF {
+            ToolbarItem(placement: .primaryAction) {
+                ToolbarSearchField(text: Bindable(controller.find).query, prompt: String(localized: "originals.find.field"), focusRequests: findFocusRequests) {
+                    if Self.shiftHeld {
+                        controller.find.previous()
+                    } else {
+                        controller.find.next()
+                    }
+                }
             }
         }
     }
@@ -669,7 +675,7 @@ struct OpenDocumentView: View {
         }
         switch current {
         case .document:
-            commands.find = { findFocused = true }
+            commands.find = { findFocusRequests += 1 }
             if !editor.hits.isEmpty {
                 commands.findNext = { editor.stepHit(forward: true) }
                 commands.findPrevious = { editor.stepHit(forward: false) }

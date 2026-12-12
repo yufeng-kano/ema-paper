@@ -58,7 +58,6 @@ struct FilesView: View {
         // The large title over the rows says where the window is; the toolbar does not repeat it.
         .toolbar(removing: .title)
         .toolbar { toolbar }
-        .searchable(text: Bindable(state).search, placement: .toolbar, prompt: Text("files.search"))
         // Files alone, as iOS and a Finder drop take them: a package is a folder the upload
         // cannot send.
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
@@ -218,6 +217,9 @@ struct FilesView: View {
         ToolbarItem(placement: .primaryAction) {
             Button("menu.upload", systemImage: "square.and.arrow.up") { importing = true }
                 .buttonStyle(.glassProminent)
+        }
+        ToolbarItem(placement: .primaryAction) {
+            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"))
         }
     }
 

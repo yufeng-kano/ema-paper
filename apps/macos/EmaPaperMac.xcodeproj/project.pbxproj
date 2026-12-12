@@ -29,6 +29,7 @@
 		21374449F4333CFEB6E81A3E /* EditorSegments.swift in Sources */ = {isa = PBXBuildFile; fileRef = B871E96137949460B07AA6B9 /* EditorSegments.swift */; };
 		2644834D143D6D0B9A6956CA /* EditorGutter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1677A70060DF9F6E5B7F59B /* EditorGutter.swift */; };
 		269164746DB95967A5AFC764 /* ProseLines.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6795D1F4E9E71FCECA7CC9F0 /* ProseLines.swift */; };
+		272A04593201F3719BE88885 /* ToolbarSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C60FC75F3B04BE788919A3D /* ToolbarSearchField.swift */; };
 		28BD035D4ADFF086096B0E85 /* EditorAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 17924010BB2A76267B189C7C /* EditorAPI.swift */; };
 		2BA54285FE3FF75F2C530628 /* Zoom.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42EB40AD3D83120F5F79EAC /* Zoom.swift */; };
 		2DE2C53AFEDA48C0F6925F71 /* UsagePane.swift in Sources */ = {isa = PBXBuildFile; fileRef = A79E05DDAAAA98B160CE98CA /* UsagePane.swift */; };
@@ -128,6 +129,7 @@
 		D5809F93ADD24D6166D110A1 /* AgentModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF30C201A45F87DC9C4ED650 /* AgentModel.swift */; };
 		D5A9333D2217B9761FD63EB6 /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 407FA9BE630DAD058F2666D7 /* FilesView.swift */; };
 		D5F0A1CD75B23D9D4D201F90 /* Excerpts.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4BC5CFB276FBFE7B9BAF12A /* Excerpts.swift */; };
+		D762450C39BE1C098F5D8BFD /* ToolbarSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD8BBBF2E798438FF235F5B6 /* ToolbarSearchTests.swift */; };
 		D77706D7F3D092DFF27FBFCD /* AgentAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACE9D7D3A8EA8A388368E152 /* AgentAPI.swift */; };
 		DE18544E08FB58791E7A3D8D /* ReaderURL.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA364E1A9717FC4710A9C007 /* ReaderURL.swift */; };
 		DE5A290E54C8C191DD2768DC /* DocumentFixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57790C6B34C425ABA5A3E047 /* DocumentFixTests.swift */; };
@@ -231,6 +233,7 @@
 		6869B4034F00656211B8D996 /* Fixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Fixtures.swift; sourceTree = "<group>"; };
 		69AB5E12EDD1B04037B863CE /* TextOriginalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextOriginalView.swift; sourceTree = "<group>"; };
 		6A350E2E542C1841A24E0AB3 /* DocumentModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentModel.swift; sourceTree = "<group>"; };
+		6C60FC75F3B04BE788919A3D /* ToolbarSearchField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarSearchField.swift; sourceTree = "<group>"; };
 		6DAF19CE5D676B710A811601 /* AgentThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentThread.swift; sourceTree = "<group>"; };
 		6DC683ABFF6732C50612E51D /* EditorTextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorTextView.swift; sourceTree = "<group>"; };
 		6E4BF8B2A07203FCA349C105 /* EditorEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorEditing.swift; sourceTree = "<group>"; };
@@ -301,6 +304,7 @@
 		D969F2C8106D86D69DF418A4 /* EditorSaveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditorSaveTests.swift; sourceTree = "<group>"; };
 		D96EED2DD5B50939FCDE208E /* ComposerRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerRules.swift; sourceTree = "<group>"; };
 		DB7509CF57EEAC206A60BBC1 /* AgentConversationList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentConversationList.swift; sourceTree = "<group>"; };
+		DD8BBBF2E798438FF235F5B6 /* ToolbarSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolbarSearchTests.swift; sourceTree = "<group>"; };
 		E5A0DF75A8697EADBE28AFC9 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		E647F74AF010FA10DC4C68AC /* ScreenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenTests.swift; sourceTree = "<group>"; };
 		E9FD24EAC6184A73FC88EE18 /* ChatThread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatThread.swift; sourceTree = "<group>"; };
@@ -363,6 +367,7 @@
 			children = (
 				254FA90694E916BFD1B20344 /* MainWindow.swift */,
 				7C51E6C9D9C1B5A1F3CA3457 /* Sidebar.swift */,
+				6C60FC75F3B04BE788919A3D /* ToolbarSearchField.swift */,
 				39B5E2FEF3E50758D18F1668 /* WindowState.swift */,
 			);
 			path = Main;
@@ -467,6 +472,7 @@
 				50B853D02715651DD1142A62 /* SeamsFixTests.swift */,
 				1E4686DF80F135FCA3F0D1FD /* SettingsFixTests.swift */,
 				F681BC7FB5C1191501D60765 /* SettingsScreenTests.swift */,
+				DD8BBBF2E798438FF235F5B6 /* ToolbarSearchTests.swift */,
 				0FB8F2AE93091064597DD2E1 /* WindowStateTests.swift */,
 			);
 			path = EmaPaperMacTests;
@@ -939,6 +945,7 @@
 				52665627C8C5B7EADEA3783E /* Steps.swift in Sources */,
 				81C10B3A9FF1A8D333C637A1 /* TextOriginalView.swift in Sources */,
 				77CE0B5C5383674DDA4C943C /* TokenStore.swift in Sources */,
+				272A04593201F3719BE88885 /* ToolbarSearchField.swift in Sources */,
 				14001247BB3D07773C7CB335 /* TrashView.swift in Sources */,
 				C495957BE4FA8A0718EB99C7 /* UndoHistory.swift in Sources */,
 				D179843F7064C8FB253536F8 /* Uploads.swift in Sources */,
@@ -977,6 +984,7 @@
 				B48C7F7E27439C82ED5F0AF6 /* SettingsScreenTests.swift in Sources */,
 				EAAC3BD914B925B0A4311AA0 /* SettingsTests.swift in Sources */,
 				1A829774795BE45AD69D3A63 /* Stub.swift in Sources */,
+				D762450C39BE1C098F5D8BFD /* ToolbarSearchTests.swift in Sources */,
 				4FE587AFDF20CF648B5CC2D8 /* WindowStateTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
