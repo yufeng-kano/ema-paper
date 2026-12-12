@@ -325,14 +325,18 @@ struct OpenDocumentView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         DocumentHistory(state: state)
-        ToolbarItem(placement: .navigation) {
-            DocumentTitle(name: model.document.name, isNotSaved: isNotSaved) { moreItems }
+        // The name with its ⋯, find and the Agent are the last to leave a narrow row; the
+        // items that go before them stay at hand in the toolbar's overflow menu.
+        if #available(macOS 26.1, *) {
+            titleItem.visibilityPriority(.high)
+        } else {
+            titleItem
         }
-        .sharedBackgroundVisibility(.hidden)
-        // The switch stands centred, small, keeping its segments' track; without it the
-        // items at the right are pushed there.
+        // The switch follows the name, small, keeping its segments' track. It stays put
+        // there as the items at the right come and go with the pane and the find query:
+        // centred, the toolbar slid it aside whenever they crowded it.
         if panes.count > 1 {
-            ToolbarItem(placement: .principal) {
+            ToolbarItem(placement: .navigation) {
                 Picker("document.pane", selection: Binding(get: { current ?? .document }, set: { show($0) })) {
                     ForEach(panes) { Text($0.title).tag($0) }
                 }
@@ -341,16 +345,22 @@ struct OpenDocumentView: View {
                 .controlSize(.small)
                 .fixedSize()
             }
-        } else {
-            ToolbarSpacer(.flexible)
         }
+        ToolbarSpacer(.flexible)
+        // The zoom as one group, divided as Back and Forward are: a narrow row sends it to
+        // the overflow menu whole, as a Zoom submenu, not − alone left behind.
         if zooms {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("originals.zoom.out", systemImage: "minus") { controller.zoomOut() }
-                    .help(Text("originals.zoom.out"))
-                zoomMenu
-                Button("originals.zoom.in", systemImage: "plus") { controller.zoomIn() }
-                    .help(Text("originals.zoom.in"))
+            ToolbarItem(placement: .primaryAction) {
+                ControlGroup {
+                    Button("originals.zoom.out", systemImage: "minus") { controller.zoomOut() }
+                        .help(Text("originals.zoom.out"))
+                    zoomMenu
+                    Button("originals.zoom.in", systemImage: "plus") { controller.zoomIn() }
+                        .help(Text("originals.zoom.in"))
+                } label: {
+                    Label("originals.zoom", systemImage: "plus.magnifyingglass")
+                }
+                .controlGroupStyle(.navigation)
             }
             .sharedBackgroundVisibility(.hidden)
         }
@@ -382,7 +392,37 @@ struct OpenDocumentView: View {
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        // The counter and its steps before the field, which stays put as they come and go.
+        if #available(macOS 26.1, *) {
+            findItems.visibilityPriority(.high)
+            agentToggle.visibilityPriority(.high)
+        } else {
+            findItems
+            agentToggle
+        }
+    }
+
+    /// The name with More as its ⋯ menu (`DocumentTitle`).
+    private var titleItem: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            DocumentTitle(name: model.document.name, isNotSaved: isNotSaved) { moreItems }
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
+    /// The Agent's toggle, bare at the row's end as in the Files title row.
+    private var agentToggle: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+                .help(Text("agent.title"))
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
+    /// Find: while a query is in, the counter and its steps before the field, which stays put
+    /// as they come and go; the field keeps its shape, over the text or PDFKit's over the
+    /// whole file.
+    @ToolbarContentBuilder
+    private var findItems: some ToolbarContent {
         if let counter = findCounter {
             ToolbarItemGroup(placement: .primaryAction) {
                 counter
@@ -391,12 +431,13 @@ struct OpenDocumentView: View {
                     .fixedSize()
                 Button("editor.find.previous", systemImage: "chevron.up") { findStep(forward: false) }
                     .disabled(!canStepFind)
+                    .help(Text("editor.find.previous"))
                 Button("editor.find.next", systemImage: "chevron.down") { findStep(forward: true) }
                     .disabled(!canStepFind)
+                    .help(Text("editor.find.next"))
             }
             .sharedBackgroundVisibility(.hidden)
         }
-        // The find field keeps its shape: over the text, or PDFKit's over the whole file.
         if current == .document {
             ToolbarItem(placement: .primaryAction) {
                 ToolbarSearchField(
@@ -420,11 +461,6 @@ struct OpenDocumentView: View {
                 )
             }
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
-                .help(Text("agent.title"))
-        }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     /// The level, which opens fit and the presets with the current one ticked; a fit ticks
@@ -463,6 +499,7 @@ struct OpenDocumentView: View {
                 .frame(width: 46)
         }
         .menuIndicator(.hidden)
+        .help(Text("originals.zoom"))
         .accessibilityLabel(scale.map { level in
             controller.isFit
                 ? Text("originals.zoom.level.fit \(level.formatted(.percent.precision(.fractionLength(0))))")

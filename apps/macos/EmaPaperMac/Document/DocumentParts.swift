@@ -60,6 +60,8 @@ struct DocumentTitle<Actions: View>: View {
         .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)
         .padding(.leading, 4)
+        // Room before the pane switch, which follows it.
+        .padding(.trailing, 6)
         // At its own width wherever it stands: a short name keeps the ⋯ beside it.
         .fixedSize()
     }

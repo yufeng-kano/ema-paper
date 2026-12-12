@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 /// The state sheet every original's view uses for a failure, a password or a file with no
 /// preview, and the document's own empty states: a glyph, a title, the cause and the actions
 /// under it (docs/ios-originals.md § Loading and failure), at docs/mac.md § Design's sizes —
-/// the title 17 pt semibold, the cause 13 pt in the secondary colour. The system's empty
-/// view holds them: the title row over it stays without a hairline, as over the Files list.
+/// the title 17 pt semibold, the cause 13 pt in the secondary colour, in the system's empty
+/// view.
 struct StateSheet<Actions: View>: View {
     let systemImage: String
     let title: Text

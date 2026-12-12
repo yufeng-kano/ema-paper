@@ -28,13 +28,14 @@ struct OriginalPane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The pages' grey stops at the title row, which keeps the content's white with a
-        // hairline under it (docs/mac.md § Design, *Layout*).
+        // The pages' grey stops at the title row, which keeps the content's white
+        // (docs/mac.md § Design, *Layout*): the two tones part them, with no line of ours.
+        // Between the row and the note below, the window draws a hairline of its own.
         .background(Color(nsColor: .underPageBackgroundColor), ignoresSafeAreaEdges: [])
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 // A failed parse opens on its original (docs/ios-originals.md § Loading and
-                // failure): a quiet line under the title row.
+                // failure): a quiet line under the title row, a hairline under it.
                 if model.document.status == "failed" {
                     Label("originals.parse_failed", systemImage: "exclamationmark.triangle")
                         .font(.system(size: 12))
@@ -42,8 +43,8 @@ struct OriginalPane: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .frame(height: 30)
+                    Divider()
                 }
-                Divider()
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
