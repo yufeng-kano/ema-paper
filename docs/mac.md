@@ -149,5 +149,5 @@ Each screen has the web's behaviour. Its contract is the web's section, and the 
 - `EmaCore`'s tests run in both test targets.
 - Each screen is laid out on fixture answers, light and dark, and written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set (`EmaPaperMacTests/ScreenTests.swift`).
   - The PNG is the window's view hierarchy drawn offscreen. What the window server composes is missing from it: the sidebar's and the toolbar's glass, a selected row's highlight, and likewise a PDF view, a player or a web view. The sidebar is therefore also drawn on its own, and those views are checked by their models' state.
-  - With `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays key and in front that long after its PNG, for a screenshot of the real screen.
+  - With `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front that long after its PNG, and `<name>.window` beside the PNG holds its window number, for `screencapture -l` of the composed window. The window is made key, which takes the keyboard from the app in front, only with `TEST_RUNNER_EMA_SNAPSHOT_ACTIVATE=1`.
 - The test host is built unsigned. It has no application identifier, so the data protection keychain refuses it and the Keychain's test is skipped; a signed run takes it.
