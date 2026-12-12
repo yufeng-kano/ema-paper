@@ -167,6 +167,8 @@ private struct AccountRow: View {
                     }
                 }
                 .lineLimit(1)
+                // Ahead of the spacer, which would otherwise take half the row from a long name.
+                .layoutPriority(1)
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
