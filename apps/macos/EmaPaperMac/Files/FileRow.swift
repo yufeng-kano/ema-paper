@@ -177,10 +177,12 @@ private struct StateChip: View {
                 Image(systemName: "exclamationmark.circle.fill")
                     .accessibilityHidden(true)
             } else if working {
+                // The text says the state: the spinner is no element of its own.
                 ProgressView()
                     .controlSize(.mini)
                     .scaleEffect(0.8)
                     .frame(width: 10, height: 10)
+                    .accessibilityHidden(true)
             }
             text
         }

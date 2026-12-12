@@ -80,6 +80,10 @@ import Testing
     @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: () -> Bool) async throws {
         let controller = NSHostingController(rootView: AnyView(view.environment(app)))
         controller.sceneBridgingOptions = [.toolbars, .title]
+        // The first layout at the window's size: given the controller, a window first shrinks
+        // to the controller's view, 1 pt wide, and a table laid out that narrow keeps columns
+        // wider than the list it then shows in.
+        controller.view.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         // A Mac set to prefer tabs would join the test windows into one tabbed window.
@@ -161,7 +165,7 @@ import Testing
             search.search = "量子"
             library.show("已將 2 個項目移到垃圾桶", undoable: true)
             try await Self.show("folder-search\(suffix)", MainWindow(library: library, state: search), app: app, dark: dark) { library.note != nil }
-            try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 420, height: 240), dark: dark) { true }
+            try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 460, height: 260), dark: dark) { true }
             let emptied = SeamsFixTests.app { request in
                 request.url!.path() == "/v1/library/trash" ? .json(#"{"trash": []}"#) : nil
             }
@@ -202,6 +206,47 @@ import Testing
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(1000))
         #expect(toolbar.visibleItems?.count == wide)
+    }
+
+    /// The Files table in the default window: with the Agent open its four columns fit the
+    /// list, with no sideways scroll; without it Name takes the width the others leave
+    /// (docs/mac.md § Screens, *Files*).
+    @Test @MainActor func columnsFitTheList() async throws {
+        for showsAgent in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.showsAgent = showsAgent
+            let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
+            controller.sceneBridgingOptions = [.toolbars, .title]
+            controller.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 760)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            NSWindow.allowsAutomaticWindowTabbing = false
+            window.tabbingMode = .disallowed
+            window.contentViewController = controller
+            window.toolbarStyle = .unified
+            window.setContentSize(CGSize(width: 1180, height: 760))
+            window.orderFrontRegardless()
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(1500))
+            // The Files table is the window's one table of several columns; the sidebar is one.
+            func table(in view: NSView) -> NSTableView? {
+                if let table = view as? NSTableView, table.numberOfColumns > 1 { return table }
+                return view.subviews.lazy.compactMap(table(in:)).first
+            }
+            let content = try #require(window.contentView)
+            let files = try #require(table(in: content))
+            let scroll = try #require(files.enclosingScrollView)
+            let list = scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
+            #expect(files.frame.width <= list + 0.5)
+            if !showsAgent {
+                // Name past its ideal of 200 pt.
+                #expect(files.tableColumns[0].width > 200)
+            }
+        }
     }
 
     /// The sidebar on its own: inside the split view its glass is composed by the window

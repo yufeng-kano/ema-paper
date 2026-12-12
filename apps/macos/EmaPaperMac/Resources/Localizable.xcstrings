@@ -2323,18 +2323,18 @@
         }
       }
     },
-    "ai.consent.body": {
+    "ai.consent.intro": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To convert a file or answer a message, Ema Paper sends content to third-party AI model providers through its service.\n\nWhat is sent: the files you upload, your messages and their attachments, and the documents and library content the Agent reads.\n\nIt is sent to produce the result you asked for."
+            "value": "To convert a file or answer a message, Ema Paper sends content to third-party AI model providers through its service."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "為了轉換檔案或回答訊息，Ema Paper 會透過本服務把內容傳給第三方 AI 模型供應商。\n\n傳送的內容：你上傳的檔案、你的訊息與附件，以及 Agent 讀取的文件與檔案庫內容。\n\n傳送的目的是產生你要的結果。"
+            "value": "為了轉換檔案或回答訊息，Ema Paper 會透過本服務把內容傳給第三方 AI 模型供應商。"
           }
         }
       }
@@ -2351,6 +2351,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "稍後再說"
+          }
+        }
+      }
+    },
+    "ai.consent.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It is sent to produce the result you asked for."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送的目的是產生你要的結果。"
+          }
+        }
+      }
+    },
+    "ai.consent.sent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is sent: the files you upload, your messages and their attachments, and the documents and library content the Agent reads."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "傳送的內容：你上傳的檔案、你的訊息與附件，以及 Agent 讀取的文件與檔案庫內容。"
           }
         }
       }
@@ -3483,23 +3515,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "發生錯誤"
-          }
-        }
-      }
-    },
-    "files.actions": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Folder Actions"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "資料夾動作"
           }
         }
       }
