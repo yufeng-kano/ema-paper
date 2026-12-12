@@ -239,13 +239,10 @@ import Testing
         let widest = locales.flatMap { locale in
             dates.map { (FileRow.dateText($0, locale: locale) as NSString).size(withAttributes: [.font: font]).width }
         }.max()!
-        let cases: [(place: WindowState.Place, size: CGSize, showsAgent: Bool)] = [
-            (.folder(nil), CGSize(width: 1180, height: 760), false),
-            (.folder(nil), CGSize(width: 1180, height: 760), true),
-            (.trash, CGSize(width: 900, height: 600), false),
-            (.trash, CGSize(width: 1180, height: 760), true),
-        ]
-        for (place, size, showsAgent) in cases {
+        // A window opened on the Trash beside the Agent lays its table out narrower than one the
+        // Trash replaces the Files list in: it has a window of its own.
+        let windows: [(place: WindowState.Place, showsAgent: Bool)] = [(.folder(nil), false), (.folder(nil), true), (.trash, true)]
+        for (place, showsAgent) in windows {
             let app = Self.app()
             let library = try #require(app.library)
             await app.loadMe()
@@ -256,14 +253,14 @@ import Testing
             state.showsAgent = showsAgent
             let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
             controller.sceneBridgingOptions = [.toolbars, .title]
-            controller.view.frame = CGRect(origin: .zero, size: size)
-            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            controller.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 760)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             NSWindow.allowsAutomaticWindowTabbing = false
             window.tabbingMode = .disallowed
             window.contentViewController = controller
             window.toolbarStyle = .unified
-            window.setContentSize(size)
+            window.setContentSize(CGSize(width: 1180, height: 760))
             window.orderFrontRegardless()
             defer { window.close() }
             // The table is the window's one table of several columns; the sidebar is one.
@@ -272,38 +269,52 @@ import Testing
                 guard let scroll = table.enclosingScrollView else { return 0 }
                 return scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
             }
-            // Name past its ideal of 200 pt in the Files list without the Agent.
-            let namesTakeTheRest = place == .folder(nil) && !showsAgent
-            // The table fills with its rows and lays its columns out a little after the window shows.
-            try await SeamsFixTests.wait {
-                guard let table = Self.table(in: content), table.numberOfRows > 0 else { return false }
-                return table.frame.width <= list(of: table) + 0.5 && table.tableColumns[3].width >= widest
-                    && (!namesTakeTheRest || table.tableColumns[0].width > 200)
+            // Waits until the table showing `rows` rows has laid its columns out, a little after
+            // it shows, then checks them. Name passes its ideal of 200 pt in the Files list
+            // without the Agent.
+            func expectFits(_ place: String, rows: Int, namesTakeTheRest: Bool) async throws {
+                try await SeamsFixTests.wait {
+                    guard let table = Self.table(in: content), table.numberOfRows == rows else { return false }
+                    return table.frame.width <= list(of: table) + 0.5 && table.tableColumns[3].width >= widest
+                        && (!namesTakeTheRest || table.tableColumns[0].width > 200)
+                }
+                let table = try #require(Self.table(in: content))
+                #expect(table.numberOfRows == rows, "\(place)")
+                #expect(table.frame.width <= list(of: table) + 0.5, "\(place)")
+                #expect(table.tableColumns[3].width >= widest, "\(place)")
+                if namesTakeTheRest {
+                    #expect(table.tableColumns[0].width > 200, "\(place)")
+                }
             }
-            let table = try #require(Self.table(in: content))
-            #expect(table.numberOfRows > 0, "\(place)")
-            #expect(table.frame.width <= list(of: table) + 0.5, "\(place) \(size) \(showsAgent)")
-            #expect(table.tableColumns[3].width >= widest, "\(place) \(size) \(showsAgent)")
-            if namesTakeTheRest {
-                #expect(table.tableColumns[0].width > 200)
+            let files = library.folders(in: nil).count + library.documents(in: nil).count
+            try await expectFits("\(place)\(showsAgent ? " beside the Agent" : "")", rows: place == .trash ? library.trash.count : files, namesTakeTheRest: place != .trash && !showsAgent)
+            // Without the Agent the window shrinks to the minimum and shows the Trash, whose
+            // table is new, laid out at that size.
+            if !showsAgent {
+                window.setContentSize(CGSize(width: 900, height: 600))
+                state.go(.trash)
+                try await expectFits("trash at the minimum size", rows: library.trash.count, namesTakeTheRest: false)
             }
         }
     }
 
     /// More than one row selected, in a folder and in the Trash: the toolbar's count reads
     /// *2 of 3 selected* (docs/mac.md § Windows and menus, *The Files toolbar*), light and dark,
-    /// at the default size, at the minimum size where the selected number stands alone, and
-    /// beside the Agent, on a conversation, where the folder's ancestors give way and the
-    /// Trash's columns still fit. The rows are selected as a click selects them, through the
-    /// table. A toolbar item's SwiftUI text is not in the accessibility tree the test host can
-    /// read, so the count is checked by the title's width: at the default size the selection's
-    /// count is wider than the item count it replaces.
+    /// at the default size, at the minimum size where the selected number stands alone, and,
+    /// when the screens are captured, beside the Agent on a conversation, where the folder's
+    /// ancestors give way. The rows are selected as a click selects them, through the table.
+    /// A toolbar item's SwiftUI text is not in the accessibility tree the test host can read,
+    /// so the count is checked by the title's width: at the default size the selection's count
+    /// is wider than the item count it replaces.
     @Test @MainActor func selectionCounts() async throws {
         let app = Self.app()
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
         await library.loadTrash()
+        // Beside the Agent only for the captures: a test of another suite, run alongside,
+        // takes the composer of any window on screen for its own.
+        let capturing = ProcessInfo.processInfo.environment["EMA_SNAPSHOT_DIR"] != nil
         // The Agent's own stubs: a conversation in the column, credits to send.
         let agentApp = AgentScreenTests.app()
         let agentLibrary = try #require(agentApp.library)
@@ -320,22 +331,29 @@ import Testing
                 ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false, false),
                 ("trash-selection-agent", .trash, 2, CGSize(width: 1180, height: 760), true, false),
             ]
-            for (name, place, rows, size, showsAgent, measures) in cases {
+            for (name, place, rows, size, showsAgent, measures) in cases where !showsAgent || capturing {
                 let state = WindowState()
                 state.go(place)
                 state.showsAgent = showsAgent
-                let store = AgentStore.of(state)
+                let store = showsAgent ? AgentStore.of(state) : nil
                 // The title's width before the rows are selected, and after.
                 var plain: CGFloat = 0
                 var chosen: CGFloat = 0
+                // This case's own window: other suites show the same folder in parallel. `show`
+                // opens it and asks `ready` without suspending in between, so it is the one
+                // window the first ask finds that was not there before.
+                let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+                var window: NSWindow?
                 try await Self.show("\(name)\(suffix)", MainWindow(library: showsAgent ? agentLibrary : library, state: state), app: showsAgent ? agentApp : app, size: size, dark: dark) {
-                    if showsAgent, store.library?.conversation?.id != 8 || store.library?.isLoading != false {
+                    if window == nil {
+                        window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
+                    }
+                    if let store, store.library?.conversation?.id != 8 || store.library?.isLoading != false {
                         return false
                     }
-                    let tables = NSApp.windows.filter(\.isVisible).compactMap { $0.contentView.flatMap(Self.table(in:)) }
-                    guard let table = tables.first(where: { $0.numberOfRows == rows }) else { return false }
+                    guard let table = window?.contentView.flatMap(Self.table(in:)), table.numberOfRows == rows else { return false }
                     // The toolbar's title: the last navigation item, after Back and Forward.
-                    let title = table.window?.toolbar?.items.last { $0.isNavigational && $0.view != nil }
+                    let title = window?.toolbar?.items.last { $0.isNavigational && $0.view != nil }
                     let width = title?.view?.frame.width ?? 0
                     if table.selectedRowIndexes.count != 2 {
                         guard !measures || width > 0 else { return false }
