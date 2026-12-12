@@ -2,10 +2,13 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The composer (docs/ios-agent.md § The composer; docs/web.md § The agent panel): the
-/// notice of a send that would be refused and the error line, the command menu over the
-/// field, then one rounded field holding the context chips, the command chip and the draft,
-/// and a foot with Attach, Commands, the model pill, the context ring and Send or Stop.
+/// The composer (docs/mac.md § Windows and menus, *The Agent*; docs/ios-agent.md § The
+/// composer; docs/web.md § The agent panel): the notice of a send that would be refused and
+/// the error line, the command menu over the field, then one rounded field pinned at the
+/// column's foot. The field holds the selection, section and attachment chips, the command
+/// chip and the draft on top, and in its foot Attach and Commands at the left, the scope
+/// chip, the model and effort as a small text menu, the context ring and Send or Stop at the
+/// right.
 ///
 /// Return sends, ⌘Return too, ⇧Return starts a new line and ⌘. stops; a Return that
 /// confirms an input method's composition only confirms it, and Send waits for it.
@@ -49,35 +52,45 @@ struct AgentComposer: View {
         return String(localized: "agent.placeholder.commands")
     }
 
+    /// The selection, a section, an attachment or one on its way: the chips above the text.
+    private var hasChips: Bool {
+        model.selection != nil || !model.sections.isEmpty || !model.attachments.isEmpty || model.attaching > 0
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             notices
             if menuOpen {
                 AgentCommandMenu(options: matches, active: active, loading: !model.skillsLoaded) { option in
                     pick(option)
                 }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                chips
+            VStack(alignment: .leading, spacing: 8) {
+                // The chips and the text start where the foot's first glyph does.
+                if hasChips {
+                    chips
+                        .padding(.horizontal, 6)
+                }
                 HStack(alignment: .top, spacing: 6) {
                     if let command = model.command {
                         AgentCommandChip(command: command) { model.command = nil }
-                            .padding(.top, 1)
+                            .padding(.top, -2)
                     }
                     field
                 }
+                .padding(.horizontal, 4)
                 foot
             }
-            .padding(.horizontal, 10)
-            .padding(.top, 8)
+            .padding(.horizontal, 6)
+            .padding(.top, 10)
             .padding(.bottom, 6)
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.separator))
-            .shadow(color: .black.opacity(0.05), radius: 3, y: 1)
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.separator))
+            .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .padding(.top, 4)
-        .padding(.bottom, 12)
+        .padding(.bottom, 10)
         .fileImporter(
             isPresented: $importing,
             allowedContentTypes: (app.me?.limits.attachmentExtensions ?? []).compactMap { UTType(filenameExtension: String($0.dropFirst())) },
@@ -135,18 +148,9 @@ struct AgentComposer: View {
 
     // MARK: The chips
 
-    /// The place, then the selection, the sections and the attachments.
+    /// The selection, the sections and the attachments, above the text.
     private var chips: some View {
         AgentFlow(spacing: 5) {
-            switch model.scope {
-            case .document:
-                AgentChip(symbol: "doc.text", text: String(localized: "agent.context.document"), tint: .secondary.opacity(0.75))
-            case .library(let folderID):
-                // The open folder, *All Files* at the top; none until the library is read.
-                if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name {
-                    AgentChip(symbol: "folder", text: name)
-                }
-            }
             if let selection = model.selection {
                 if model.selectionTooLong {
                     AgentChip(symbol: "text.quote", text: String(localized: "agent.context.selection_too_long \(model.me?.limits.selectionMaxChars ?? 0)"), tint: .red) {
@@ -175,6 +179,19 @@ struct AgentComposer: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("agent.context.label"))
+    }
+
+    /// The place the message goes with, in the foot: the document, or the open folder with
+    /// *All Files* at the top; none until the library is read.
+    @ViewBuilder private var scopeChip: some View {
+        switch model.scope {
+        case .document:
+            AgentChip(symbol: "doc.text", text: String(localized: "agent.context.document"))
+        case .library(let folderID):
+            if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name {
+                AgentChip(symbol: "folder", text: name)
+            }
+        }
     }
 
     // MARK: The field
@@ -245,56 +262,79 @@ struct AgentComposer: View {
 
     // MARK: The foot
 
+    /// Attach and Commands at the left, then the scope chip, which gives way first in a
+    /// narrow column; the model menu, the ring and Send or Stop at the right, which never do.
     private var foot: some View {
-        HStack(spacing: 2) {
-            Button("agent.attach", systemImage: "paperclip") { importing = true }
+        HStack(spacing: 0) {
+            // The style on these two alone: the ring's card, a popover, would take it too.
+            Button("agent.attach", systemImage: "plus") { importing = true }
+                .buttonStyle(AgentIconButtonStyle(symbolSize: 14))
                 .help(Text("agent.attach"))
                 .disabled(app.me == nil)
-            Button("agent.commands", systemImage: "slash.circle") { openCommands() }
-                .help(Text("agent.commands"))
-                .disabled(model.liveTurnID != nil)
-            if !model.models.isEmpty || model.turnEffort != nil {
-                AgentModelPill(model: model)
-                    .padding(.leading, 6)
-            }
-            AgentContextRing(model: model, onCompact: onCompact)
-            Spacer(minLength: 4)
-            if model.liveTurnID != nil {
-                Button {
-                    Task { await model.stop() }
-                } label: {
-                    Image(systemName: "stop.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(nsColor: .textBackgroundColor))
-                        .frame(width: 26, height: 26)
-                        .background(Color.primary, in: Circle())
+            // The slash itself, which is what the field takes to open the same menu.
+            Button {
+                openCommands()
+            } label: {
+                Label {
+                    Text("agent.commands")
+                } icon: {
+                    Text(verbatim: "/").font(.system(size: 15))
                 }
-                .buttonStyle(.plain)
-                .help(Text("agent.stop"))
-                .accessibilityLabel(Text("agent.stop"))
-                .keyboardShortcut(".", modifiers: .command)
-            } else {
-                Button(action: onSend) {
-                    Group {
-                        if model.isSending {
-                            ProgressView().controlSize(.small).tint(.white)
-                        } else {
-                            Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
-                        }
+            }
+            .buttonStyle(AgentIconButtonStyle(symbolSize: 14))
+            .help(Text("agent.commands"))
+            .accessibilityLabel(Text("agent.commands"))
+            .disabled(model.liveTurnID != nil)
+            scopeChip
+                .padding(.leading, 4)
+            // The chip takes its width before the gap does, and gives it up first in a narrow
+            // column: the controls at the right keep theirs.
+            Spacer(minLength: 6)
+                .layoutPriority(-1)
+            Group {
+                if !model.models.isEmpty || model.turnEffort != nil {
+                    AgentModelPill(model: model)
+                }
+                AgentContextRing(model: model, onCompact: onCompact)
+                if model.liveTurnID != nil {
+                    Button {
+                        Task { await model.stop() }
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 9))
+                            .foregroundStyle(Color(nsColor: .textBackgroundColor))
+                            .frame(width: 24, height: 24)
+                            .background(Color.primary, in: Circle())
                     }
-                    .foregroundStyle(.white)
-                    .frame(width: 26, height: 26)
-                    .background(Color.accentColor.opacity(model.canSend && !composing ? 1 : 0.4), in: Circle())
+                    .buttonStyle(.plain)
+                    .padding(.leading, 2)
+                    .help(Text("agent.stop"))
+                    .accessibilityLabel(Text("agent.stop"))
+                    .keyboardShortcut(".", modifiers: .command)
+                } else {
+                    // The accent while it can send; a quiet gray while it cannot.
+                    let ready = model.canSend && !composing
+                    Button(action: onSend) {
+                        Group {
+                            if model.isSending {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Image(systemName: "arrow.up").font(.system(size: 11, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(ready ? Color.white : Color(nsColor: .tertiaryLabelColor))
+                        .frame(width: 24, height: 24)
+                        .background(ready ? Color.accentColor : Color.primary.opacity(0.07), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 2)
+                    .help(Text("agent.send"))
+                    .accessibilityLabel(Text("agent.send"))
+                    .disabled(!model.canSend || composing)
                 }
-                .buttonStyle(.plain)
-                .help(Text("agent.send"))
-                .accessibilityLabel(Text("agent.send"))
-                .disabled(!model.canSend || composing)
             }
+            .fixedSize()
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .foregroundStyle(.secondary)
     }
 
     private func openCommands() {
@@ -325,23 +365,23 @@ extension AgentModel {
     }
 }
 
-/// A red line under the head of the composer with a control that dismisses it.
+/// An error over the composer, clear but quiet as the thread's are: the glyph in red, the
+/// words in the text's colour, and a control that dismisses it.
 private struct AgentErrorLine: View {
     let text: String
     let onDismiss: () -> Void
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
             Text(verbatim: text)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             Button("action.dismiss", systemImage: "xmark", action: onDismiss)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .font(.system(size: 9, weight: .semibold))
+                .buttonStyle(AgentIconButtonStyle(size: 18, symbolSize: 9))
         }
-        .font(.system(size: 11))
-        .foregroundStyle(.red)
+        .font(.system(size: 12))
         .padding(.horizontal, 6)
     }
 }
@@ -353,7 +393,7 @@ private struct AgentCommandChip: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(verbatim: "/\(command.name)").font(.system(size: 12).monospaced()).foregroundStyle(.tint)
+            Text(verbatim: "/\(command.name)").font(.system(size: 12, weight: .medium).monospaced())
             if !command.description.isEmpty {
                 Text(verbatim: command.description).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                     .frame(maxWidth: 140, alignment: .leading)
@@ -364,9 +404,9 @@ private struct AgentCommandChip: View {
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 7)
         .frame(height: 22)
-        .background(.fill.tertiary, in: Capsule())
+        .background(Color.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         // Its own width: the name whole, the description cut short, the field the rest.
         .fixedSize()
         .help(command.description)
@@ -434,7 +474,7 @@ private struct AgentCommandMenu: View {
                     }
                     .padding(.horizontal, 8)
                     .frame(height: 26)
-                    .background(index == active ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+                    .background(index == active ? Color.rowSelected : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -444,7 +484,8 @@ private struct AgentCommandMenu: View {
     }
 }
 
-/// The model the next turn runs on and the effort it would ask for, as a menu: the offered
+/// The model the next turn runs on and the effort it would ask for, as a small plain text
+/// menu in the composer's foot (docs/mac.md § Windows and menus, *The Agent*): the offered
 /// models, the current one checked and unavailable while a turn runs, then *Effort* with
 /// the levels the model takes (docs/web.md § The agent panel, *The model pill*).
 private struct AgentModelPill: View {
@@ -485,11 +526,27 @@ private struct AgentModelPill: View {
                 }
             }
         } label: {
-            // A borderless menu draws one text of its label: the model and the effort as one.
-            Text(verbatim: model.turnEffort.map { "\(modelName)  \(effortName($0))" } ?? modelName)
-                .font(.system(size: 11))
+            HStack(spacing: 4) {
+                Text(verbatim: modelName)
+                    .foregroundStyle(.secondary)
+                if let effort = model.turnEffort {
+                    Text(verbatim: effortName(effort))
+                        .foregroundStyle(.tertiary)
+                }
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .rowHover()
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
         .fixedSize()
         .help(Text("agent.model"))
         .accessibilityLabel(Text("agent.model"))
@@ -544,9 +601,10 @@ private struct AgentContextRing: View {
                         .rotationEffect(.degrees(-90))
                 }
             }
-            .frame(width: 14, height: 14)
+            .frame(width: 13, height: 13)
             .frame(width: 24, height: 24)
             .contentShape(Rectangle())
+            .rowHover(selected: showsCard)
         }
         .buttonStyle(.plain)
         .help(label)

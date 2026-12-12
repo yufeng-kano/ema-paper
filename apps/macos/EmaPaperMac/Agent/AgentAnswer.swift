@@ -23,7 +23,7 @@ struct AgentAnswerView: View {
 
     var body: some View {
         let inline = AgentInline(library: library, dark: colorScheme == .dark)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(Markdown.parseBlocks(markdown).enumerated()), id: \.offset) { _, block in
                 AgentBlockView(block: block, inline: inline)
             }
@@ -33,7 +33,8 @@ struct AgentAnswerView: View {
     }
 }
 
-/// One block of an answer at the panel's size: 13 pt prose, headings a step up.
+/// One block of an answer at the panel's size: 13 pt prose with room between its lines,
+/// headings a step up (docs/mac.md § Design, *Reading and conversation columns*).
 private struct AgentBlockView: View {
     let block: ResultBlock
     let inline: AgentInline
@@ -43,13 +44,14 @@ private struct AgentBlockView: View {
         case .heading(let text, let level):
             inline.text(text, size: level <= 1 ? 16 : level == 2 ? 14.5 : 13)
                 .fontWeight(.semibold)
-                .padding(.top, 4)
+                .lineSpacing(2)
+                .padding(.top, 6)
         case .paragraph(let text):
             inline.text(text, size: 13)
-                .lineSpacing(2)
+                .lineSpacing(4)
                 .fixedSize(horizontal: false, vertical: true)
         case .list(let ordered, let items, let start):
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 5) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(verbatim: ordered ? "\((start ?? 1) + index)." : "•")
@@ -58,7 +60,7 @@ private struct AgentBlockView: View {
                             .foregroundStyle(.secondary)
                             .frame(minWidth: 12, alignment: .trailing)
                         inline.text(item, size: 13)
-                            .lineSpacing(2)
+                            .lineSpacing(4)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

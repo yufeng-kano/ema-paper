@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The run of steps between two texts: one line counted by kind with a chevron, or the step
-/// in flight after a spinner while live; open, its steps (docs/ios-agent.md § The thread,
-/// *Step groups*).
+/// The run of steps between two texts: one quiet 12 pt line counted by kind with a light
+/// chevron, or the step in flight after a spinner while live; open, its steps
+/// (docs/ios-agent.md § The thread, *Step groups*).
 struct AgentStepGroup: View {
     let key: String
     let steps: [StepItem]
@@ -24,9 +24,10 @@ struct AgentStepGroup: View {
                     Text(verbatim: context.labels.groupLabel(steps, live: live))
                         .lineLimit(1)
                         .foregroundStyle(hovering ? .primary : .secondary)
-                    Image(systemName: open ? "chevron.down" : "chevron.right")
-                        .font(.system(size: 8, weight: .bold))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(open ? 90 : 0))
                 }
                 .font(.system(size: 12))
                 .contentShape(Rectangle())
@@ -40,10 +41,11 @@ struct AgentStepGroup: View {
                         AgentStepItem(step: step, context: context)
                     }
                 }
-                .padding(.leading, 8)
+                .padding(.leading, 10)
                 .overlay(alignment: .leading) {
-                    Rectangle().fill(.separator).frame(width: 1)
+                    Rectangle().fill(.separator).frame(width: 1).padding(.leading, 3)
                 }
+                .padding(.top, 2)
             }
         }
     }
@@ -64,7 +66,7 @@ struct AgentStepItem: View {
                 Text(verbatim: agentString("agent.step.skill"))
                 Text(verbatim: name).font(.system(size: 11).monospaced()).foregroundStyle(.primary)
                 Spacer(minLength: 0)
-                Image(systemName: "checkmark").foregroundStyle(.tint)
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary)
             }
             .font(.system(size: 12))
             .foregroundStyle(.secondary)
@@ -187,8 +189,8 @@ private struct AgentToolStep: View {
             } else {
                 switch tool.status {
                 case .pending: ProgressView().controlSize(.mini)
-                case .ok: Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityLabel(Text("agent.step.ok"))
-                case .error: Image(systemName: "xmark").foregroundStyle(.red).accessibilityLabel(Text("agent.step.failed"))
+                case .ok: Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary).accessibilityLabel(Text("agent.step.ok"))
+                case .error: Image(systemName: "xmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.red).accessibilityLabel(Text("agent.step.failed"))
                 case .none: EmptyView()
                 }
             }

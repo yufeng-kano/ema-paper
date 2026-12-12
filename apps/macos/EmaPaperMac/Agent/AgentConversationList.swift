@@ -2,9 +2,10 @@ import SwiftUI
 
 /// The scope's conversations as a popover under the title (docs/web.md § The agent panel,
 /// *Conversations*; docs/ios-agent.md § Conversations): the one continued last first, a
-/// check on the open one, *New Conversation* fixed at the foot. A row's **⋯**, drawn under
-/// the pointer, and its context menu hold Rename, which edits the title in place, and
-/// Delete, which asks first.
+/// check on the open one, *New Conversation* fixed at the foot. The rows are the app's
+/// (docs/mac.md § Design, *Rows*): 13 pt, a rounded `RowHover` under the pointer. A row's
+/// **⋯**, drawn under the pointer, and its context menu hold Rename, which edits the title
+/// in place, and Delete, which asks first.
 struct AgentConversationList: View {
     let model: AgentModel
     let onPick: (Int) -> Void
@@ -31,7 +32,7 @@ struct AgentConversationList: View {
                             row(conversation)
                         }
                     }
-                    .padding(6)
+                    .padding(5)
                 }
                 .frame(maxHeight: 340)
                 .fixedSize(horizontal: false, vertical: model.conversations.count < 10)
@@ -57,15 +58,22 @@ struct AgentConversationList: View {
                 Divider()
             }
             Button(action: onNew) {
-                Label("agent.new", systemImage: "square.and.pencil")
-                    .font(.system(size: 13))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .contentShape(Rectangle())
+                HStack(spacing: 6) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 15)
+                    Text("agent.new")
+                        .font(.system(size: 13))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .contentShape(Rectangle())
+                .rowHover()
             }
             .buttonStyle(.plain)
-            .padding(6)
+            .padding(5)
         }
         .frame(width: 300)
         // The list is read again each time it opens.
@@ -93,9 +101,8 @@ struct AgentConversationList: View {
         return HStack(spacing: 6) {
             Image(systemName: "checkmark")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.tint)
                 .opacity(isOpen ? 1 : 0)
-                .frame(width: 14)
+                .frame(width: 15)
             if renaming == conversation.id {
                 TextField("agent.rename.label", text: $typedTitle)
                     .textFieldStyle(.plain)
@@ -136,8 +143,8 @@ struct AgentConversationList: View {
             }
         }
         .padding(.horizontal, 8)
-        .frame(height: 30)
-        .background(hovered == conversation.id ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+        .frame(height: 28)
+        .background(hovered == conversation.id ? Color.rowHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .contentShape(Rectangle())
         .onHover { inside in
             if inside {

@@ -34,11 +34,15 @@ struct AgentThreadContext {
 }
 
 /// The thread: the record and the stream as rows, following a live turn while it is at its
-/// end (docs/ios-agent.md § Following a live turn), or the empty state on the draft.
+/// end (docs/ios-agent.md § Following a live turn), or the empty state on the draft. The
+/// rows stand on the column's white with no boxes around the text (docs/mac.md § Design,
+/// *Reading and conversation columns*).
 struct AgentThreadView: View {
     let model: AgentModel
     /// Bumped by a send and by opening a conversation: go to the end and follow again.
     let followRequest: Int
+    /// Set while the thread is scrolled away from its top.
+    @Binding var scrolled: Bool
     let locale: String
     let afterConsent: (@escaping () -> Void) -> Void
     @State private var following = true
@@ -48,7 +52,7 @@ struct AgentThreadView: View {
         let thread = model.thread
         let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale, afterConsent: afterConsent)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in
                     AgentThreadRow(item: item, context: context)
                         // What the agent no longer sees, above the latest compaction.
@@ -59,12 +63,11 @@ struct AgentThreadView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 2)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -76,6 +79,9 @@ struct AgentThreadView: View {
                 let geometry = context.geometry
                 following = geometry.visibleRect.maxY >= geometry.contentSize.height - 32
             }
+        }
+        .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 1 } action: { _, away in
+            scrolled = away
         }
         // What arrives keeps the last line in view while following.
         .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
@@ -96,13 +102,15 @@ struct AgentThreadView: View {
                         Button("action.retry") { Task { await model.load() } }
                     }
                 } else {
+                    // An empty state's title at 17 pt semibold (docs/mac.md § Design, *Type*).
                     VStack(spacing: 6) {
                         Text("agent.empty")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 17, weight: .semibold))
                         Text(model.scope.isLibrary ? "agent.empty.library" : "agent.empty.document")
-                            .font(.system(size: 12))
+                            .font(.system(size: 13))
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
+                            .lineSpacing(2)
                     }
                     .padding(24)
                     .allowsHitTesting(false)
@@ -135,13 +143,15 @@ struct AgentThreadRow: View {
         case .subagent(let card):
             AgentSubagentCard(card: card, context: context)
         case .error(let error):
+            // Clear but quiet: the glyph alone in red, the words in the text's colour.
             Label {
                 Text(verbatim: agentString(ChatThread.turnErrorKey(error, library: context.scope.isLibrary)))
+                    .fixedSize(horizontal: false, vertical: true)
             } icon: {
-                Image(systemName: "exclamationmark.triangle")
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
             }
             .font(.system(size: 12))
-            .foregroundStyle(.red)
             // The worker's own words, for a bug report.
             .help(error)
             .accessibilityHint(Text(verbatim: error))
@@ -167,9 +177,9 @@ struct AgentThreadRow: View {
 
 // MARK: The reader's message
 
-/// The reader's message: what went with it above, the bubble in the accent, its chips under
-/// it, and on hover Copy, Edit and the versions pager (docs/ios-agent.md § Editing a sent
-/// message).
+/// The reader's message: what went with it above, the text in a soft `Bubble` at the right,
+/// its chips under it, and on hover Copy, Edit and the versions pager (docs/mac.md § Windows
+/// and menus, *The Agent*; docs/ios-agent.md § Editing a sent message).
 private struct AgentUserMessage: View {
     let message: UserMessage
     let context: AgentThreadContext
@@ -220,9 +230,10 @@ private struct AgentUserMessage: View {
             if !isEditing && !context.isLive {
                 controls
                     .opacity(hovering ? 1 : 0)
+                    .padding(.top, -3)
             }
         }
-        .padding(.leading, 36)
+        .padding(.leading, 48)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .onHover { hovering = $0 }
     }
@@ -244,13 +255,14 @@ private struct AgentUserMessage: View {
                 if !message.text.isEmpty {
                     Text(verbatim: message.text)
                         .font(.system(size: 13))
+                        .lineSpacing(3)
                 }
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .textSelection(.enabled)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(Color.bubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contextMenu {
                 Button("agent.message.copy") { context.copy(copyText) }
                 if !context.isLive {
@@ -260,9 +272,10 @@ private struct AgentUserMessage: View {
         }
     }
 
-    /// Copy and Edit at the right, the pager at the left when there are versions.
+    /// Copy and Edit at the right as small bare icons, the pager at the left when there are
+    /// versions.
     private var controls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 2) {
             if let versions = model.versions(ofTurn: message.turnID), versions.count > 1,
                let index = versions.firstIndex(of: message.turnID) {
                 HStack(spacing: 4) {
@@ -291,14 +304,13 @@ private struct AgentUserMessage: View {
             Button("agent.message.edit", systemImage: "pencil") { model.beginEdit(message) }
                 .help(Text("agent.message.edit"))
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
+        .buttonStyle(AgentIconButtonStyle(size: 20, symbolSize: 11))
         .font(.system(size: 11))
         .foregroundStyle(.secondary)
     }
 }
 
-/// The bubble as an editor in place: the text on a sunken surface, then Cancel and Save.
+/// The bubble as an editor in place: the text on the bubble's surface, then Cancel and Save.
 /// Return saves, ⇧Return breaks the line, Esc cancels.
 private struct AgentMessageEditor: View {
     let message: UserMessage
@@ -314,8 +326,9 @@ private struct AgentMessageEditor: View {
                 .font(.system(size: 13))
                 .lineLimit(1...10)
                 .focused($focused)
-                .padding(8)
-                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
+                .background(Color.bubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .onKeyPress(.return, phases: .down) { press in
                     if press.modifiers.contains(.shift) {
                         return .ignored
@@ -376,8 +389,8 @@ private struct AgentAttachedImage: View {
     }
 }
 
-/// A chip of what a message carries: a glyph and one line of text, with a remove control
-/// in the composer.
+/// A chip of what a message carries, on the `Chip` fill: a glyph and one line of text, with
+/// a remove control in the composer.
 struct AgentChip: View {
     let symbol: String
     let text: String
@@ -400,9 +413,9 @@ struct AgentChip: View {
         }
         .font(.system(size: 11))
         .foregroundStyle(tint)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 7)
         .frame(height: 22)
-        .background(.fill.tertiary, in: Capsule())
+        .background(Color.chip, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .help(text)
     }
 }
@@ -451,7 +464,8 @@ struct AgentFlow: Layout {
 
 // MARK: Under an answer
 
-/// Under a finished answer: Copy and Share, the turn's credits, then what it used.
+/// Under a finished answer, small and in the secondary colour: Copy and Share as bare icons,
+/// the turn's credits, then what it used.
 private struct AgentAnswerFoot: View {
     let foot: ThreadItem.Foot
     let context: AgentThreadContext
@@ -460,8 +474,8 @@ private struct AgentAnswerFoot: View {
     @State private var showsMemories = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 2) {
                 Button("agent.copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
                     context.copy(foot.text)
                     copied = true
@@ -477,11 +491,13 @@ private struct AgentAnswerFoot: View {
                 .help(Text("agent.share"))
                 if let credits = foot.credits {
                     Text("agent.credits \(credits.formatted(.number.precision(.fractionLength(0...2))))")
-                        .foregroundStyle(.tint)
+                        .monospacedDigit()
+                        .padding(.leading, 6)
                 }
             }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
+            // The icons' squares stand out past the text's edge, so their glyphs line up with it.
+            .padding(.leading, -5)
+            .buttonStyle(AgentIconButtonStyle(size: 22, symbolSize: 11))
             if let used = foot.used {
                 // The links keep their words whole; a narrow column wraps the line between them.
                 AgentFlow(spacing: 4) {
@@ -662,7 +678,7 @@ private struct AgentCompactDivider: View {
                 Button(context.isOpen(id) ? LocalizedStringKey("agent.summary.hide") : LocalizedStringKey("agent.summary.view")) { context.toggle(id) }
                     .buttonStyle(.link)
                 if let credits = compact.credits {
-                    Text("agent.credits \(credits.formatted(.number.precision(.fractionLength(0...2))))").foregroundStyle(.tint)
+                    Text("agent.credits \(credits.formatted(.number.precision(.fractionLength(0...2))))").monospacedDigit()
                 }
             }
             .font(.system(size: 11))
