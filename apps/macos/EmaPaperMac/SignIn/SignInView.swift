@@ -84,26 +84,23 @@ struct SignInView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
-    /// Google's own button (its sign-in branding guidelines): the G on white with a grey
-    /// border, or on near-black in the dark, as tall and as round as Apple's beside it (App
-    /// Review guideline 4.8), its label at the size of Apple's.
+    /// Google's own button in its branding guidelines' neutral theme, the G on a light grey
+    /// fill with no border, in light and dark alike, beside Apple's black or white one. It is
+    /// as tall and as round as Apple's (App Review guideline 4.8), its label at the size and
+    /// weight of Apple's. The guidelines keep the G's size fixed to the button's; it is drawn
+    /// smaller here, near Apple's logo, so the two read as one pair.
     private var googleLabel: some View {
-        let dark = colorScheme == .dark
-        return HStack(spacing: 8) {
+        HStack(spacing: 6) {
             Image("GoogleG")
                 .resizable()
-                .frame(width: 15, height: 15)
+                .frame(width: 11, height: 11)
                 .accessibilityHidden(true)
             Text("signin.google")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12, weight: .semibold))
         }
-        .foregroundStyle(dark ? Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE3 / 255) : Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255))
+        .foregroundStyle(Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255))
         .frame(maxWidth: .infinity, minHeight: Self.buttonHeight)
-        .background(dark ? Color(red: 0x13 / 255, green: 0x13 / 255, blue: 0x14 / 255) : .white, in: RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous)
-                .strokeBorder(dark ? Color(red: 0x8E / 255, green: 0x91 / 255, blue: 0x8F / 255) : Color(red: 0x74 / 255, green: 0x77 / 255, blue: 0x75 / 255), lineWidth: 1)
-        )
+        .background(Color(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xF2 / 255), in: RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous))
     }
 

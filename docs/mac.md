@@ -42,7 +42,7 @@ apps/
       Settings/          # the Settings scene
       Account/           # the AI data notice
       Commands/          # the menu bar
-      Resources/         # Localizable.xcstrings, the asset catalog, the privacy manifest
+      Resources/         # Localizable.xcstrings, the asset catalog, the privacy manifest, ThirdPartyNotices.txt
     EmaPaperMacTests/    # the screen tests, one file per part, the review fixes' tests, and the window state's
 ```
 
@@ -51,6 +51,7 @@ apps/
 - Each app keeps its own `Localizable.xcstrings`. Strings `EmaCore` produces (an error's sentence) live in `EmaCore/Core.xcstrings`, which both apps bundle and read with `table: "Core"`.
 - The Mac target's product is *Ema Paper* and its module `EmaPaper`, the iOS app's, so the shared tests' `@testable import EmaPaper` reaches either app.
 - Third-party code: SwiftMath (MIT), for math, as on iOS ([ios-editor.md](./ios-editor.md)). Nothing else.
+- `Resources/ThirdPartyNotices.txt` carries the notices of what the Mac app bundles from others, which Account › *Acknowledgements…* shows: SwiftMath's, iosMath's (SwiftMath is its port), and those of SwiftMath's math fonts, under the SIL Open Font License 1.1 and the GUST Font License. Its licence texts are SwiftMath's own files (`LICENSE`, and `LICENSE`, `OFL.txt` and `GUST-FONT-LICENSE.txt` of its `mathFonts.bundle`), copied unchanged, and each font's notice is the copyright its file's name table states. A `# ` line opens a section and names it by the package or the licence, in the system font. The file holds no words of the app's: what the sheet says of its own is in the string catalog. A new SwiftMath version, or another package, means the file is made again the same way from the new checkout. The repository's `THIRD_PARTY_NOTICES`, the web viewer's and the iOS app's, is not bundled.
 - A screen's search field is AppKit's search field in a toolbar item of the screen's own, not `.searchable`: SwiftUI gives every search field of a window the one toolbar identifier `com.apple.SwiftUI.search`, and its toolbar stops the app when the next screen's field goes in before the last one is out. Opening a document from the files list and turning a PDF's Original to its Document pane both did in the signed app.
 
 ## Platform and App Store
@@ -122,11 +123,15 @@ The Mac app is a library of papers that are read: a file converted to a document
   - Beside a document, an asked section goes with its text, an answer's section link, the scope glyph and the title in the accent as one link, scrolls the document to it, and an edit by the agent reads the document again, as on iOS.
   - The section link's glyph never ends a line alone, and a title of up to 16 characters never breaks across lines. A longer title wraps at its own breaks. A short title copies with the invisible joiners that hold it together, so a search for the copy finds no match.
   - Not yet: the document's live selection as the composer's chip (`reading`). A passage goes with *Ask the Agent*; the iOS app passes no live selection either.
-- **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
+- **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP. The seven tabs stand in its toolbar, each a glyph over its name, and the window takes the open tab's name as its title.
+  - Not yet seen in the signed app: the seven tabs all shown in its toolbar, and the title following the tab, in English and Chinese. A stand-in `Settings` scene with the same tabs at 680 pt showed both; the test window cannot (§ Tests).
   - Each tab is a grouped form 680 pt wide. The account menu's Usage and Settings… open Usage and General, in an open window too; ⌘, opens the tab last shown, which is not kept across launches.
-  - *Language* opens System Settings › Language & Region, which sets a Mac app's language.
+  - *Language* opens System Settings › Language & Region, which sets a Mac app's language. A row that leaves the app, *Language* and the legal pages, ends in one glyph, `arrow.up.forward.app`.
+  - The theme is the account's: signed out, or signed in before the account is read, *Theme* is the system's and disabled, and the group's foot says why: to sign in, or that it waits for the account.
+  - Account has three groups: *Account*, the avatar, the name and the address with Sign Out at the right, the plan and the credits left; *Legal*, the privacy policy, the terms and *Acknowledgements…*, which opens the notices in a sheet; and Delete Account… alone in the last group, with a line under it on what it removes. The Delete Account sheet names the address to type, which is also the field's placeholder.
+  - Usage's plan row says the subscription's state at its right, *Cancelled · ends {date}* or *Renews {date}*; what that means stays under the group. Every row title of the form is in the regular weight. A pack's state is a word with its dot at the row's right: what is left, the dot lit, or *Refunded* or *Expired*; what is left reads in the primary colour, granted and spent in the secondary. *See all* opens a sheet as tall as its packs, up to a height it then scrolls in.
   - The Agent tab switches *Parse · Chat*. Its prompts, the context, memories, skills and subagents are edited in sheets; the instructions and the memory file inline with Cancel and Save, as on the web.
-  - Usage has a Refresh button; the other tabs read again when opened. A key is revoked, and a memory acted on, by its button or its context menu.
+  - Usage has a Refresh button, small and bordered, at the right of the *Last updated* line; the other tabs read again when opened. A key is revoked, and a memory acted on, by its button or its context menu.
   - Signed out, the tabs that read the account say *Sign in to see these settings.* and send nothing.
 - **The menu bar** (`.commands`):
   - **File**: New Window (the main window), New Document ⌘N, New Folder ⇧⌘N, Upload… ⌘O, New Chat ⌥⌘N, Open in New Window, Open Recent (the documents last opened: in the main window in front, else in a window of its own), Close ⌘W, Export Original…
@@ -159,12 +164,14 @@ Each screen has the web's behaviour. Its contract is the web's section, and the 
 - **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
 - **Settings** — web.md § The settings dialog and [ios-settings.md](./ios-settings.md), without purchase.
 - **Sign in** — the window's content alone, without the sidebar: the mark, the name, a sentence, and Sign in with Apple and Sign in with Google centred in a column 320 pt wide.
+  - Apple's button is the system's, black, or white in the dark. Google's is its branding guidelines' neutral theme in both: the G on a light grey fill (`#F2F2F2`), no border, the label in `#1F1F1F`. It is as tall and as round as Apple's, and its label is at the size and weight of Apple's. The guidelines keep the G's size fixed to the button's; here it is drawn smaller, near Apple's logo, so the two buttons read as one pair.
 
 ## Tests
 
 - Swift Testing on stub `URLProtocol`s, as on iOS; no test reaches a network or a paid model.
 - `EmaCore`'s tests run in both test targets.
 - Each screen is laid out on fixture answers, light and dark, and written as a PNG under `TEST_RUNNER_EMA_SNAPSHOT_DIR` when it is set (`EmaPaperMacTests/ScreenTests.swift`).
+  - The Settings window is not drawn whole. A test window is not a Settings scene, and its tab view draws the seven tabs as a toolbar item cut short to `>>`, which the app never shows. Each pane is drawn on its own, and the window is mounted without a PNG for what it does: the tab it opens on, and no read while signed out.
   - The PNG is the window's view hierarchy drawn offscreen. What the window server composes is missing from it: the sidebar's and the toolbar's glass, a selected row's highlight, and likewise a PDF view, a player or a web view. The sidebar is therefore also drawn on its own, and those views are checked by their models' state.
   - With `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front that long after its PNG, and `<name>.window` beside the PNG holds its window number, for `screencapture -l` of the composed window; the window then stays until that file is taken away, the capture's sign that it is done, at most 30 s. The window is made key, which takes the keyboard from the app in front, only with `TEST_RUNNER_EMA_SNAPSHOT_ACTIVATE=1`.
 - A closed window's Agent store and models are checked to go with its toolbar items in the toolbar (`AgentFixTests.aClosedWindowsStoreGoes`). The test's window is made by hand, and such a window keeps its toolbar, and the toolbar its SwiftUI content, past its closing, so the test drops the toolbar itself. Whether a scene's window lets its toolbar go is not covered.

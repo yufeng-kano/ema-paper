@@ -17,6 +17,38 @@
         }
       }
     },
+    "account.acknowledgements.intro": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ema Paper includes the software and fonts below, each under its own licence."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ema Paper 內含以下軟體與字型，各自依其授權條款使用。"
+          }
+        }
+      }
+    },
+    "account.acknowledgements.open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acknowledgements…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第三方授權…"
+          }
+        }
+      }
+    },
     "account.credits": {
       "extractionState": "manual",
       "localizations": {
@@ -82,18 +114,50 @@
         }
       }
     },
-    "account.delete.field": {
+    "account.delete.confirm %@": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Type your email to confirm"
+            "value": "To confirm, type %@."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "輸入你的電子郵件以確認"
+            "value": "請輸入 %@ 以確認。"
+          }
+        }
+      }
+    },
+    "account.delete.footer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Removes your files, notes, conversations, API keys and credits for good."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "永久移除你的檔案、筆記、對話、API 金鑰與點數。"
+          }
+        }
+      }
+    },
+    "account.delete.open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Account…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刪除帳戶…"
           }
         }
       }
@@ -142,6 +206,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "要刪除帳戶嗎？"
+          }
+        }
+      }
+    },
+    "account.legal": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legal"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "法律資訊"
           }
         }
       }
@@ -9056,6 +9136,38 @@
         }
       }
     },
+    "settings.theme.loading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The theme can be changed once your account has loaded."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳戶資料載入後即可變更主題。"
+          }
+        }
+      }
+    },
+    "settings.theme.signed_out": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to change the theme."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入後即可變更主題。"
+          }
+        }
+      }
+    },
     "settings.theme.system": {
       "localizations": {
         "en": {
@@ -9088,18 +9200,18 @@
         }
       }
     },
-    "settings.usage.cancel_at_end %@": {
+    "settings.usage.cancel_then_free": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancelled: the plan runs to %@, then Free."
+            "value": "The plan runs to the end of the period, then goes back to Free."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "已取消：方案用到 %@，之後回到 Free。"
+            "value": "方案用到這期結束，之後回到 Free。"
           }
         }
       }
@@ -9440,6 +9552,22 @@
         }
       }
     },
+    "settings.usage.plan.cancelled %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelled · ends %@"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消 · %@ 到期"
+          }
+        }
+      }
+    },
     "settings.usage.plan.credits %@": {
       "localizations": {
         "en": {
@@ -9488,6 +9616,22 @@
         }
       }
     },
+    "settings.usage.plan.renews %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renews %@"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 續約"
+          }
+        }
+      }
+    },
     "settings.usage.plan.sandbox": {
       "localizations": {
         "en": {
@@ -9516,22 +9660,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "儲存 %@"
-          }
-        }
-      }
-    },
-    "settings.usage.renews %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renews %@."
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ 續約。"
           }
         }
       }

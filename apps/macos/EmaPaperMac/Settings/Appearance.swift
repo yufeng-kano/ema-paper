@@ -50,7 +50,8 @@ private struct SettingsAppearance: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        let theme = AppearanceSettings.shared.theme(for: model.me?.user.id ?? model.cachedUserID)
+        // Signed out the theme is the system's, as General shows it.
+        let theme = AppearanceSettings.shared.theme(for: model.isSignedIn ? model.me?.user.id ?? model.cachedUserID : nil)
         // The app's appearance, not each window's `preferredColorScheme`: a window kept the last
         // scheme set once *System* asked for nil again, and stayed dark on a light Mac.
         content.onChange(of: theme, initial: true) {

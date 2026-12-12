@@ -43,6 +43,8 @@ struct SettingsWindow: View {
                     .tag(tab)
             }
         }
+        // The open tab's name, as the Settings scene titles its window.
+        .navigationTitle(tab.title)
         // The window follows the reader's theme, as the main window does.
         .settingsAppearance()
         .task(id: "\(app.isSignedIn) \(userID.map(String.init) ?? "-")") {
