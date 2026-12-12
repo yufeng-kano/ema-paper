@@ -82,7 +82,7 @@ import Testing
         """
 
     /// Inline code where its room is tight: opening a paragraph, starting a line it wraps
-    /// onto, wrapping itself, and between CJK characters.
+    /// onto, wrapping itself, between CJK characters, and one letter long.
     static let code = """
         `torch.compile` speeds up training when the graph is static, as in `DINO`.
 
@@ -91,6 +91,8 @@ import Testing
         A long span wraps: `torch.compile(model, mode="max-autotune", fullgraph=True, dynamic=False, backend="inductor", options={"epilogue_fusion": True})` and the text goes on.
 
         我們沿用`DINO`的教師網路。
+
+        `x` opens this line, 沿用`y`的 sits in CJK and `z` in Latin.
         """
 
     /// A picture the figure route answers with: a framed diagram in two inks.
@@ -556,22 +558,43 @@ import Testing
         let (model, controller, window) = try await Self.laidOut(.document, document: Self.code)
         defer { window.close() }
         let storage = try #require(controller.textView.textStorage)
-        var measured = 0
-        for query in ["DINO", "沿用", "static, as in"] {
+        let text = storage.string as NSString
+        func boxes(_ query: String) throws -> [(range: NSRange, box: CGRect)] {
             model.findQuery = query
             Self.update(controller, model)
-            for hit in model.hits {
-                guard let found = hit.range, let block = controller.range(of: hit.at) else { continue }
+            return try model.hits.compactMap { hit in
+                guard let found = hit.range, let block = controller.range(of: hit.at) else { return nil }
                 let range = NSRange(location: block.location + found.location, length: found.length)
                 let font = try #require(storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
                 let box = try #require(controller.glyphRects(range, font: font, pad: 2).first)
+                let frame = try #require(controller.rects(range, type: .standard).first)
+                #expect(box.minX >= frame.minX - 0.01 && box.maxX <= frame.maxX + 0.01)
+                return (range, box)
+            }
+        }
+        // Within a word or a code span: its glyphs' width, the room beside it left out.
+        var measured = 0
+        for query in ["DINO", "沿用", "static, as in"] {
+            for (range, box) in try boxes(query) {
                 let plain = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
                 plain.removeAttribute(.kern, range: NSRange(location: 0, length: plain.length))
                 #expect(abs(box.width - plain.size().width) < 0.5, "\(query): \(box.width) against \(plain.size().width)")
                 measured += 1
             }
         }
-        #expect(measured == 4)
+        #expect(measured == 5)
+        // Into or out of a code span: the room between its words kept, its ends at the
+        // outer glyphs, where an unkerned neighbour's edge is exact.
+        let dino = try boxes("DINO")
+        try #require(dino.count == 2)
+        let cjk = try #require(try boxes("用DINO").first)
+        let before = try #require(controller.rects(text.range(of: "沿"), type: .standard).first)
+        #expect(abs(cjk.box.minX - before.maxX) < 0.5)
+        #expect(abs(cjk.box.maxX - dino[1].box.maxX) < 0.5)
+        let latin = try #require(try boxes("DINO.").first)
+        let stop = try #require(controller.rects(NSRange(location: NSMaxRange(latin.range) - 1, length: 1), type: .standard).first)
+        #expect(abs(latin.box.minX - dino[0].box.minX) < 0.5)
+        #expect(abs(latin.box.maxX - stop.maxX) < 0.5)
     }
 
     /// Inline code's chip takes the room restyle keeps beside its glyphs, the same on either
@@ -588,7 +611,7 @@ import Testing
         storage.enumerateAttribute(.emaMarks, in: NSRange(location: 0, length: storage.length)) { value, run, _ in
             if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { runs.append(run) }
         }
-        try #require(runs.count == 5)
+        try #require(runs.count == 8)
         var chips: [[CGRect]] = []
         var glyphs: [[CGRect]] = []
         for run in runs {
@@ -628,6 +651,20 @@ import Testing
         })
         let lastGlyph = try #require(controller.rects(NSRange(location: breakAfter - 1, length: 1), type: .standard).first)
         #expect(chips[3][0].maxX <= lastGlyph.maxX + 0.5)
+        // One letter: opening its paragraph as a longer span does; in Latin with the room on
+        // either side; in CJK between its neighbours' glyphs, overlapping neither.
+        let letter = { (run: Int) in (text.substring(with: runs[run]) as NSString).size(withAttributes: [.font: storage.attribute(.font, at: runs[run].location, effectiveRange: nil) as Any]).width }
+        #expect(abs(glyphs[5][0].minX - (left + room)) < 0.5)
+        #expect(abs(glyphs[5][0].width - letter(5)) < 0.5)
+        #expect(abs(chips[5][0].minX - left) < 0.5)
+        #expect(abs(glyphs[7][0].width - letter(7)) < 0.5)
+        #expect(abs(glyphs[7][0].minX - chips[7][0].minX - room) < 0.5)
+        // Each neighbour's glyph from its frame's edge that no kern moves.
+        let cjkFont = try #require(storage.attribute(.font, at: runs[6].location - 1, effectiveRange: nil) as? NSFont)
+        let yong = try #require(controller.rects(NSRange(location: runs[6].location - 1, length: 1), type: .standard).first)
+        let de = try #require(controller.rects(NSRange(location: NSMaxRange(runs[6]), length: 1), type: .standard).first)
+        #expect(chips[6][0].minX >= yong.minX + ("用" as NSString).size(withAttributes: [.font: cjkFont]).width - 0.5)
+        #expect(chips[6][0].maxX <= de.maxX - ("的" as NSString).size(withAttributes: [.font: cjkFont]).width + 0.5)
     }
 
     /// The backlink marker follows its block when the text above it is laid out anew (the

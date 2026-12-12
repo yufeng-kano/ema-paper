@@ -429,11 +429,11 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     /// The boxes a range's glyphs take on each of its lines: round the line's baseline, from
     /// the font's ascender to its descender with `pad` over and under, not the line's whole
     /// height, which the leading and a formula make taller. Across, from the first glyph to
-    /// the last: TextKit puts the edge between two characters inside the gap a kern (inline
-    /// code's room) or the space between CJK and Latin text leaves, so a line's piece ends
-    /// where the edge inside it, after its first character or before its last, is less or
-    /// plus that character's own advance. A piece of one character is centred in its frame;
-    /// the space a line breaks after is left out, as it draws nothing.
+    /// the last: TextKit puts the edge between two characters inside the gap a kern leaves
+    /// (inline code's room), so each end is measured from the edge of its character that no
+    /// kern moves, by that character's own advance, or centred in its frame when both are
+    /// moved; never outside TextKit's frame. The space a line breaks after is left out, as
+    /// it draws nothing.
     func glyphRects(_ range: NSRange, font: NSFont, pad: CGFloat) -> [CGRect] {
         guard range.length > 0, let textRange = textRange(range), let storage = textView.textStorage else { return [] }
         let origin = textView.textContainerOrigin
@@ -446,6 +446,13 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             return true
         }
         let string = storage.string as NSString
+        let kerned = { (location: Int) -> Bool in
+            location >= 0 && (storage.attribute(.kern, at: location, effectiveRange: nil) as? CGFloat ?? 0) != 0
+        }
+        let advance = { (character: NSRange) -> CGFloat in
+            let face = storage.attribute(.font, at: character.location, effectiveRange: nil) as? NSFont ?? font
+            return string.substring(with: character).size(withAttributes: [.font: face]).width
+        }
         return pieces.enumerated().map { index, piece in
             var end = NSMaxRange(piece.range)
             if index < pieces.count - 1, end - 1 > piece.range.location, string.character(at: end - 1) == 0x20 {
@@ -453,18 +460,28 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             }
             let first = string.rangeOfComposedCharacterSequence(at: piece.range.location)
             let last = string.rangeOfComposedCharacterSequence(at: max(piece.range.location, end - 1))
-            let advance = { (character: NSRange) -> CGFloat in
-                let face = storage.attribute(.font, at: character.location, effectiveRange: nil) as? NSFont ?? font
-                return string.substring(with: character).size(withAttributes: [.font: face]).width
+            var minX = piece.frame.minX
+            var maxX = piece.frame.maxX
+            if let firstFrame = rects(first, type: .standard).first, let lastFrame = rects(last, type: .standard).first {
+                if !kerned(first.location) {
+                    minX = firstFrame.maxX - advance(first)
+                } else if !kerned(first.location - 1) {
+                    minX = firstFrame.minX
+                } else {
+                    minX = firstFrame.midX - advance(first) / 2
+                }
+                if !kerned(last.location - 1) {
+                    maxX = lastFrame.minX + advance(last)
+                } else if !kerned(last.location) {
+                    maxX = lastFrame.maxX
+                } else {
+                    maxX = lastFrame.midX + advance(last) / 2
+                }
             }
-            var minX = piece.frame.midX - advance(first) / 2
-            var maxX = piece.frame.midX + advance(first) / 2
-            if first != last, let afterFirst = rects(first, type: .standard).first, let beforeLast = rects(last, type: .standard).first {
-                minX = afterFirst.maxX - advance(first)
-                maxX = beforeLast.minX + advance(last)
-            }
+            minX = max(minX, piece.frame.minX)
+            maxX = min(maxX, piece.frame.maxX)
             let top = piece.frame.minY + piece.baseline - font.ascender - pad
-            return CGRect(x: minX, y: top, width: maxX - minX, height: font.ascender - font.descender + 2 * pad)
+            return CGRect(x: minX, y: top, width: max(0, maxX - minX), height: font.ascender - font.descender + 2 * pad)
         }
     }
 
