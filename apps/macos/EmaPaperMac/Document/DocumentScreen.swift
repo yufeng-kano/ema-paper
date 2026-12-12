@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// A document in the main window's content (docs/mac.md § Windows and menus, *A document*):
-/// Back and Forward walk the window's history around it.
+/// A document in the main window's content (docs/mac.md § Windows and menus, *A document*).
+/// Its title row's Back and Forward, which walk the window's history around it, are drawn by
+/// the document's view, with the rest of the row.
 struct DocumentScreen: View {
     @Environment(WindowState.self) private var state
     let documentID: Int
@@ -11,17 +12,6 @@ struct DocumentScreen: View {
 
     var body: some View {
         DocumentView(documentID: documentID, library: library, state: state, models: models)
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    ControlGroup {
-                        Button("menu.back", systemImage: "chevron.left") { state.back() }
-                            .disabled(!state.canGoBack)
-                        Button("menu.forward", systemImage: "chevron.right") { state.forward() }
-                            .disabled(!state.canGoForward)
-                    }
-                    .controlGroupStyle(.navigation)
-                }
-            }
     }
 }
 
@@ -87,7 +77,8 @@ enum DocumentPane: String, CaseIterable, Identifiable {
 }
 
 /// The document itself, once its row is known; its empty state once the library no longer
-/// holds it.
+/// holds it. The title row is drawn here, not by the window: the open document's name with
+/// its ⋯ menu, else Back and Forward alone (docs/mac.md § Design, *The title row*).
 struct DocumentView: View {
     let documentID: Int
     let library: LibraryModel
@@ -105,17 +96,19 @@ struct DocumentView: View {
     var body: some View {
         Group {
             if library.library != nil, library.document(documentID) == nil {
-                ContentUnavailableView("document.gone", systemImage: "doc.questionmark")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                StateSheet(systemImage: "doc.questionmark", title: Text("document.gone")) {}
                     .background(Color(nsColor: .textBackgroundColor))
+                    .toolbar { DocumentHistory(state: state) }
             } else if let models {
                 OpenDocumentView(model: models.document, editor: models.editor, library: library, state: state)
             } else {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(nsColor: .textBackgroundColor))
+                    .toolbar { DocumentHistory(state: state) }
             }
         }
+        .toolbar(removing: .title)
         // Made once, when the row is known: the library's poll re-evaluates this view.
         .task(id: library.library == nil) {
             if models == nil, let document = library.document(documentID) {

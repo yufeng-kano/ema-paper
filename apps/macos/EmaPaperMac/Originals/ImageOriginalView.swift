@@ -46,7 +46,7 @@ struct ImageOriginalView: View {
                 .onDisappear { controller.dismissReveal() }
             } else if failed {
                 StateSheet(systemImage: "photo.badge.exclamationmark", title: Text("originals.image.failed"), message: Text("originals.image.failed.body")) {
-                    Button("action.quick_look", action: quickLook).buttonStyle(.borderedProminent)
+                    Button("action.quick_look", action: quickLook)
                     Button("originals.export", action: export)
                 }
             } else {

@@ -55,7 +55,7 @@ struct MediaOriginalView: View {
                     }
             case .unplayable:
                 StateSheet(systemImage: "play.slash", title: title, message: Text("originals.media.failed.body")) {
-                    Button("action.quick_look", action: quickLook).buttonStyle(.borderedProminent)
+                    Button("action.quick_look", action: quickLook)
                     Button("originals.export", action: export)
                 }
             }

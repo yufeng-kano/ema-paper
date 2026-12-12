@@ -48,11 +48,9 @@ struct EditorView: View {
                         Text(file == .document ? "editor.load_failed" : "notes.load_failed").bold()
                         Text(verbatim: failure).foregroundStyle(.secondary).lineLimit(1)
                         Button("action.retry") { Task { await model.reload() } }
+                            .controlSize(.small)
                     }
-                    .font(.callout)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.regularMaterial, in: .capsule)
+                    .modifier(PanePill())
                     .padding(.top, 8)
                 }
             }
@@ -93,6 +91,7 @@ struct EditorView: View {
 
     // MARK: The way back and the status note
 
+    /// Each on the pane's pill (`PanePill`), as the original's page indicator and way back.
     @ViewBuilder
     private var bottomNotes: some View {
         VStack(spacing: 8) {
@@ -103,9 +102,7 @@ struct EditorView: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
-                .font(.callout)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(.regularMaterial, in: .capsule)
+                .modifier(PanePill())
             }
             if ownsStatus, let note = model.status {
                 HStack(spacing: 12) {
@@ -123,10 +120,7 @@ struct EditorView: View {
                             .fontWeight(.semibold)
                     }
                 }
-                .font(.callout)
-                .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(.regularMaterial, in: .capsule)
-                .overlay { Capsule().stroke(.separator) }
+                .modifier(PanePill())
                 .transition(.opacity)
                 .onTapGesture { model.dismissStatus() }
             }
@@ -135,10 +129,7 @@ struct EditorView: View {
                     model.back()
                 } label: {
                     Label(way.heading.map { String(localized: "editor.back.heading \($0)") } ?? String(localized: "editor.back.top"), systemImage: "arrow.uturn.left")
-                        .font(.callout.weight(.medium))
-                        .padding(.horizontal, 14).padding(.vertical, 7)
-                        .background(.regularMaterial, in: .capsule)
-                        .overlay { Capsule().stroke(.separator) }
+                        .modifier(PanePill())
                 }
                 .buttonStyle(.plain)
             }

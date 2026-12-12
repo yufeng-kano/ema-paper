@@ -196,6 +196,39 @@ import Testing
         }
     }
 
+    /// The parts a screen's PNG leaves out or shows only on the way, each on its own: the
+    /// title with *Not saved*, the outline's popover with the current section's row, the page
+    /// indicator and the way back's pill on the pages' grey, and a failed download's state
+    /// sheet.
+    @Test @MainActor func parts() async throws {
+        for dark in [false, true] {
+            let (app, library, _) = try await Self.signedIn()
+            let models = try Self.models(21, app: app, library: library)
+            await models.editor.load()
+            let outline = models.editor.outline
+            #expect(outline.map(\.plain) == ["雲端系統與雲服務架構", "摘要", "1. 簡介", "2. 服務模型"])
+            models.editor.topBlock = outline.last?.at
+            let parts = HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: 16) {
+                    DocumentTitle(name: models.document.document.name, isNotSaved: true) {}
+                    OutlineList(editor: models.editor, hooks: EditorHooks()) {}
+                        .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                }
+                VStack(spacing: 10) {
+                    PageIndicator(current: 3, total: 14, isEditing: .constant(false)) { _ in }
+                    BackPill(label: String(localized: "editor.back")) {}
+                }
+                .frame(width: 220, height: 180)
+                .background(Color(nsColor: .underPageBackgroundColor))
+                FailureSheet(failure: .network, title: Text("original.unavailable")) {}
+                    .frame(width: 380, height: 320)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            try await Self.show("document-parts\(dark ? "-dark" : "")", parts, app: app, size: CGSize(width: 1020, height: 420), dark: dark) { true }
+        }
+    }
+
     /// The Original of a PDF: downloaded once and opened by PDFKit at 100% or fit width.
     @Test @MainActor func originalPDF() async throws {
         for dark in [false, true] {

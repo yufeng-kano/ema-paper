@@ -4,10 +4,10 @@ import SwiftUI
 
 /// An open document (docs/mac.md § Windows and menus, *A document*; § Screens, *Document*
 /// and *Original*): the pane switch between *Document*, *Notes* and *Original*, the notes
-/// beside the document, and the toolbar — the name, the switch, Outline, Find, Notes
-/// Beside, the original's zoom and thumbnails, More and the Agent. The editor's view is the
-/// editor's own (`EditorView`); this screen hands it its hooks and owns the toolbar's find
-/// field, the outline and the panes.
+/// beside the document, and the title row — Back and Forward, the name with More as its ⋯
+/// menu, the switch, the original's zoom, Outline, Notes Beside or the thumbnails, Find and
+/// the Agent. The editor's view is the editor's own (`EditorView`); this screen hands it its
+/// hooks and owns the toolbar's find field, the outline and the panes.
 struct OpenDocumentView: View {
     let model: DocumentModel
     let editor: EditorModel
@@ -88,7 +88,7 @@ struct OpenDocumentView: View {
         current == .original && ((isPDF && controller.pdfReady) || (source?.viewer == .image && loader?.file != nil))
     }
 
-    /// Only *Not saved* is drawn by the title, while a save fails or the copy is not yet
+    /// Only *Not saved* is drawn beside the name, while a save fails or the copy is not yet
     /// editable (docs/web.md § Result viewer, *The header*).
     private var isNotSaved: Bool {
         [editor.document, editor.notes].contains { $0.isDirty && ($0.failure != nil || !editor.isEditable) }
@@ -135,8 +135,8 @@ struct OpenDocumentView: View {
     private var screen: some View {
         paneContent
             .safeAreaInset(edge: .top, spacing: 0) { exportDownload }
+            // The window's title names it in the Window menu; the title row draws its own.
             .navigationTitle(model.document.name)
-            .navigationSubtitle(isNotSaved ? Text("editor.not_saved") : Text(verbatim: ""))
             .toolbar { toolbar }
             .fileExporter(
                 isPresented: $exporting,
@@ -288,22 +288,23 @@ struct OpenDocumentView: View {
     private var unopened: some View {
         Group {
             if !row.isParsing, model.document.status == "failed" {
-                ContentUnavailableView("document.failed", systemImage: "exclamationmark.triangle", description: Text("document.failed.hint"))
+                StateSheet(systemImage: "exclamationmark.triangle", title: Text("document.failed"), message: Text("document.failed.hint")) {}
             } else {
-                ContentUnavailableView {
-                    Label("document.converting", systemImage: "hourglass")
-                } description: {
-                    Text("document.converting.hint")
-                } actions: {
+                StateSheet(systemImage: "hourglass", title: Text("document.converting"), message: Text("document.converting.hint")) {
                     if let progress = row.progress {
                         ProgressView(value: Double(progress.done), total: Double(progress.total)) {
-                            if progress.done < progress.total {
-                                Text("document.progress \(progress.done) \(progress.total)")
-                            } else {
-                                Text("files.state.checking")
+                            Group {
+                                if progress.done < progress.total {
+                                    Text("document.progress \(progress.done) \(progress.total)")
+                                } else {
+                                    Text("files.state.checking")
+                                }
                             }
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: 280)
+                        .controlSize(.small)
+                        .frame(width: 240)
                     }
                 }
             }
@@ -319,8 +320,17 @@ struct OpenDocumentView: View {
 
     // MARK: The toolbar
 
+    /// The title row (docs/mac.md § Design, *The title row*; § Windows and menus, *A
+    /// document*): every item bare but the pane switch's segments and the find field.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        DocumentHistory(state: state)
+        ToolbarItem(placement: .navigation) {
+            DocumentTitle(name: model.document.name, isNotSaved: isNotSaved) { moreItems }
+        }
+        .sharedBackgroundVisibility(.hidden)
+        // The switch stands centred, small, keeping its segments' track; without it the
+        // items at the right are pushed there.
         if panes.count > 1 {
             ToolbarItem(placement: .principal) {
                 Picker("document.pane", selection: Binding(get: { current ?? .document }, set: { show($0) })) {
@@ -328,36 +338,51 @@ struct OpenDocumentView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .controlSize(.small)
                 .fixedSize()
             }
+        } else {
+            ToolbarSpacer(.flexible)
         }
         if zooms {
             ToolbarItemGroup(placement: .primaryAction) {
-                Button("originals.zoom.out", systemImage: "minus.magnifyingglass") { controller.zoomOut() }
+                Button("originals.zoom.out", systemImage: "minus") { controller.zoomOut() }
+                    .help(Text("originals.zoom.out"))
                 zoomMenu
-                Button("originals.zoom.in", systemImage: "plus.magnifyingglass") { controller.zoomIn() }
+                Button("originals.zoom.in", systemImage: "plus") { controller.zoomIn() }
+                    .help(Text("originals.zoom.in"))
             }
+            .sharedBackgroundVisibility(.hidden)
         }
-        ToolbarItemGroup(placement: .primaryAction) {
-            if current == .document, editor.outline.count >= 2 {
+        if current == .document, editor.outline.count >= 2 {
+            ToolbarItem(placement: .primaryAction) {
                 Button("editor.outline", systemImage: "list.bullet.indent") { showsOutline = true }
+                    .help(Text("editor.outline"))
                     .popover(isPresented: $showsOutline, arrowEdge: .bottom) {
                         OutlineList(editor: editor, hooks: hooks) { showsOutline = false }
                     }
             }
-            if current == .document, panes.contains(.notes) {
+            .sharedBackgroundVisibility(.hidden)
+        }
+        if current == .document, panes.contains(.notes) {
+            ToolbarItem(placement: .primaryAction) {
                 Toggle(isOn: $notesBeside) {
                     Label("editor.notes.beside", systemImage: "sidebar.leading")
                 }
+                .help(Text("editor.notes.beside"))
             }
-            if current == .original, isPDF, controller.pdfReady {
+            .sharedBackgroundVisibility(.hidden)
+        }
+        if current == .original, isPDF, controller.pdfReady {
+            ToolbarItem(placement: .primaryAction) {
                 Toggle(isOn: Binding(get: { controller.showsThumbnails ?? true }, set: { controller.showsThumbnails = $0 })) {
                     Label("originals.thumbnails", systemImage: "sidebar.squares.leading")
                 }
+                .help(Text("originals.thumbnails"))
             }
-            moreMenu
-            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+            .sharedBackgroundVisibility(.hidden)
         }
+        // The counter and its steps before the field, which stays put as they come and go.
         if let counter = findCounter {
             ToolbarItemGroup(placement: .primaryAction) {
                 counter
@@ -369,25 +394,37 @@ struct OpenDocumentView: View {
                 Button("editor.find.next", systemImage: "chevron.down") { findStep(forward: true) }
                     .disabled(!canStepFind)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
-        // The find field at the trailing end: over the text, or PDFKit's over the whole file.
+        // The find field keeps its shape: over the text, or PDFKit's over the whole file.
         if current == .document {
             ToolbarItem(placement: .primaryAction) {
-                ToolbarSearchField(text: Bindable(editor).findQuery, prompt: String(localized: "editor.find.placeholder"), focusRequests: findFocusRequests) {
-                    editor.stepHit(forward: !Self.shiftHeld)
-                }
+                ToolbarSearchField(
+                    text: Bindable(editor).findQuery, prompt: String(localized: "editor.find.placeholder"), focusRequests: findFocusRequests,
+                    onSubmit: { editor.stepHit(forward: !Self.shiftHeld) },
+                    width: 200
+                )
             }
         } else if current == .original, isPDF {
             ToolbarItem(placement: .primaryAction) {
-                ToolbarSearchField(text: Bindable(controller.find).query, prompt: String(localized: "originals.find.field"), focusRequests: findFocusRequests) {
-                    if Self.shiftHeld {
-                        controller.find.previous()
-                    } else {
-                        controller.find.next()
-                    }
-                }
+                ToolbarSearchField(
+                    text: Bindable(controller.find).query, prompt: String(localized: "originals.find.field"), focusRequests: findFocusRequests,
+                    onSubmit: {
+                        if Self.shiftHeld {
+                            controller.find.previous()
+                        } else {
+                            controller.find.next()
+                        }
+                    },
+                    width: 200
+                )
             }
         }
+        ToolbarItem(placement: .primaryAction) {
+            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
+                .help(Text("agent.title"))
+        }
+        .sharedBackgroundVisibility(.hidden)
     }
 
     /// The level, which opens fit and the presets with the current one ticked; a fit ticks
@@ -469,30 +506,27 @@ struct OpenDocumentView: View {
 
     // MARK: More
 
-    /// Built when it opens (docs/ios-originals.md § The More menu): the facts, the parse's
-    /// own actions as the Files list has them, the view's own items, then the file.
-    private var moreMenu: some View {
-        Menu {
-            Section {
-                facts
-            } header: {
-                Text(model.document.kind == "file" ? LocalizedStringKey("originals.facts.file") : LocalizedStringKey("originals.facts.parse"))
-            }
-            Section {
-                parseItems
-            }
-            if current == .original, isPDF, controller.pdfReady {
-                Section {
-                    Toggle("originals.thumbnails", isOn: Binding(get: { controller.showsThumbnails ?? true }, set: { controller.showsThumbnails = $0 }))
-                }
-            }
-            Section {
-                fileItems
-            }
-        } label: {
-            Label("originals.more", systemImage: "ellipsis.circle")
+    /// The title's ⋯ menu, built when it opens (docs/ios-originals.md § The More menu): the
+    /// facts, the parse's own actions as the Files list has them, the view's own items, then
+    /// the file.
+    @ViewBuilder
+    private var moreItems: some View {
+        Section {
+            facts
+        } header: {
+            Text(model.document.kind == "file" ? LocalizedStringKey("originals.facts.file") : LocalizedStringKey("originals.facts.parse"))
         }
-        .menuIndicator(.hidden)
+        Section {
+            parseItems
+        }
+        if current == .original, isPDF, controller.pdfReady {
+            Section {
+                Toggle("originals.thumbnails", isOn: Binding(get: { controller.showsThumbnails ?? true }, set: { controller.showsThumbnails = $0 }))
+            }
+        }
+        Section {
+            fileItems
+        }
     }
 
     @ViewBuilder
