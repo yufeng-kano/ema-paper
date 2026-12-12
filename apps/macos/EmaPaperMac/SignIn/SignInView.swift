@@ -74,7 +74,8 @@ struct SignInView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // Under the title bar too: the window is one surface, with no band at its top.
+        // The background reaches under the title bar, whose own background is asked hidden,
+        // so the window can read as one surface.
         .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
         // The window's content alone (docs/mac.md § Screens, *Sign in*): the name is the
         // window's for the Window menu, not drawn again in an empty title bar.

@@ -367,7 +367,7 @@ private struct SettingsPackRow: View {
 }
 
 /// *See all N*: every pack, so the group never grows with them.
-private struct SettingsPacksSheet: View {
+struct SettingsPacksSheet: View {
     @Environment(\.dismiss) private var dismiss
     let packs: BillingAnswer.Packs
 

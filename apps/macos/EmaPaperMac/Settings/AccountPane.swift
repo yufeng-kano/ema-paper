@@ -106,7 +106,7 @@ struct SettingsAccountPane: View {
 
 /// The repository's `THIRD_PARTY_NOTICES`, which the app bundles, since the licences of
 /// what the document view bundles ask that their text go with every copy.
-private struct SettingsNoticesSheet: View {
+struct SettingsNoticesSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

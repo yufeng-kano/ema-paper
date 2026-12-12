@@ -176,7 +176,9 @@ import Testing
         await store.agents.load()
         await store.memories.load()
         await store.extensions.load()
+        await store.usage.load()
         let limits = app.me?.limits
+        let packs = try #require(store.usage.billing?.packs)
         let term = try #require(store.memories.memories.first { $0.id == 2 })
         let skill = try #require(store.extensions.skills.first)
         let subagent = try #require(store.extensions.subagents.first)
@@ -191,6 +193,8 @@ import Testing
             try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
             try await ScreenTests.show("settings-delete-account\(suffix)", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: dark) { true }
             try await ScreenTests.show("ai-consent\(suffix)", AIConsentSheet {}, app: app, size: CGSize(width: 460, height: 380), dark: dark) { true }
+            try await ScreenTests.show("settings-notices\(suffix)", SettingsNoticesSheet(), app: app, size: CGSize(width: 620, height: 520), dark: dark) { true }
+            try await ScreenTests.show("settings-packs\(suffix)", SettingsPacksSheet(packs: packs), app: app, size: CGSize(width: 620, height: 480), dark: dark) { true }
         }
         // Read only: the editor's *view only* note and bash greyed out with its own note.
         var readOnly = subagent
