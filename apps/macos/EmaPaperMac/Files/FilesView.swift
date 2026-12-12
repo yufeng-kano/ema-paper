@@ -2,9 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// One folder of the library (docs/mac.md § Screens, *Files*; web.md § Files — the library):
-/// the path as a large title with the count, then the rows in a `Table` with Name, Kind,
-/// Size and Date Added. Rows sort by any column, select as Finder's do, rename in place,
-/// and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
+/// the path with the count in the title row, then the rows in a quiet `Table` with Name,
+/// Kind, Size and Date Added. Rows sort by any column, select as Finder's do, rename in
+/// place, and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
 struct FilesView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -26,6 +26,8 @@ struct FilesView: View {
     /// A sheet the reader asked for before agreeing to the AI notice, opened once the notice
     /// has closed.
     @State private var parseAfterConsent: ParseSheet?
+    /// The list's width, which bounds the title row's path below.
+    @State private var width: CGFloat = 0
 
     private var rows: [FileRow] {
         let folders = library.folders(in: folderID).map(FileRow.init(folder:))
@@ -53,6 +55,7 @@ struct FilesView: View {
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle(title)
         // The title row's path says where the window is, with its links and its menu.
         .toolbar(removing: .title)
@@ -89,20 +92,22 @@ struct FilesView: View {
 
     private var table: some View {
         Table(of: FileRow.self, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("files.name", value: \.name, comparator: .localizedStandard) { row in
+            // The headers in the secondary colour, as the rows' other columns (docs/mac.md
+            // § Design, *Type*).
+            TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 nameCell(row)
             }
             .width(min: 220, ideal: 420)
-            TableColumn("files.kind", value: \.kind, comparator: .localizedStandard) { row in
+            TableColumn(Text("files.kind").foregroundStyle(.secondary), value: \.kind, comparator: .localizedStandard) { row in
                 Text(verbatim: row.kind).foregroundStyle(.secondary)
             }
             .width(min: 90, ideal: 140)
-            TableColumn("files.size", value: \.sizeKey) { row in
+            TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
                 Text(verbatim: row.sizeText).foregroundStyle(.secondary)
             }
             .width(min: 64, ideal: 90)
             .alignment(.numeric)
-            TableColumn("files.date_added", value: \.dateKey) { row in
+            TableColumn(Text("files.date_added").foregroundStyle(.secondary), value: \.dateKey) { row in
                 Text(verbatim: row.dateText).foregroundStyle(.secondary)
             }
             .width(min: 120, ideal: 150)
@@ -142,13 +147,9 @@ struct FilesView: View {
         .overlay {
             if rows.isEmpty, library.library != nil {
                 if state.search.isEmpty {
-                    ContentUnavailableView {
-                        Label(folderID == nil ? "files.empty" : "files.empty_folder", systemImage: "folder")
-                    } description: {
-                        Text("files.empty.hint")
-                    }
+                    EmptyState(symbol: "folder", title: Text(folderID == nil ? "files.empty" : "files.empty_folder"), message: Text("files.empty.hint"))
                 } else {
-                    ContentUnavailableView.search(text: state.search)
+                    EmptyState(symbol: "magnifyingglass", title: Text("search.no_results"), message: Text("files.search_empty \(state.search)"))
                 }
             } else if library.library == nil, library.error == nil {
                 ProgressView()
@@ -158,7 +159,7 @@ struct FilesView: View {
 
     @ViewBuilder
     private func nameCell(_ row: FileRow) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             FileIcon(row: row)
             if renaming == row.id {
                 TextField("", text: $renameText, selection: $renameSelection)
@@ -173,6 +174,9 @@ struct FilesView: View {
                 }
             }
         }
+        // A 22 pt cell, which the table's own padding makes a 30 pt row, whatever its symbol
+        // or chip.
+        .frame(height: 22)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .dropDestination(for: LibraryDrop.self) { drops, _ in
@@ -205,7 +209,12 @@ struct FilesView: View {
             .controlGroupStyle(.navigation)
         }
         .sharedBackgroundVisibility(.hidden)
-        // The title row (docs/mac.md § Design): the path, its ⋯ menu and the count.
+        // The title row (docs/mac.md § Design): the path, its ⋯ menu and the count. The
+        // toolbar gives an item its ideal width and moves what does not fit into its
+        // overflow, so the path is held to what the list's width leaves: 370 pt go to Back and
+        // Forward, the 220 pt search field, the Agent toggle and the gaps, only 110 pt when
+        // the Agent column holds the last two. A long folder name truncates instead of
+        // pushing them out, down to 160 pt.
         ToolbarItem(placement: .navigation) {
             PathTitle(library: library, folderID: folderID, count: rows.count) {
                 Button("files.new_document") { newDocument() }
@@ -214,6 +223,7 @@ struct FilesView: View {
                 Divider()
                 Button("menu.refresh") { Task { await library.load() } }
             }
+            .frame(maxWidth: max(160, width - (state.showsAgent ? 110 : 370)), alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible)
@@ -507,12 +517,15 @@ struct PathTitle<Actions: View>: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
+                    // A name the title row truncates shows whole in its help tag.
+                    let name = library.folder(id)?.name ?? ""
                     if index == chain.count - 1 {
-                        Text(verbatim: library.folder(id)?.name ?? "")
+                        Text(verbatim: name).help(name)
                     } else {
-                        Button { state.go(.folder(id)) } label: { Text(verbatim: library.folder(id)?.name ?? "") }
+                        Button { state.go(.folder(id)) } label: { Text(verbatim: name) }
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
+                            .help(name)
                     }
                 }
             }
@@ -535,6 +548,32 @@ struct PathTitle<Actions: View>: View {
         .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)
         .padding(.leading, 4)
+    }
+}
+
+/// An empty list, centred: a quiet symbol, the title at 17 pt semibold and a secondary line
+/// (docs/mac.md § Design, *Type*). The empty folder's, the search's and the Trash's.
+struct EmptyState: View {
+    let symbol: String
+    let title: Text
+    let message: Text
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.tertiary)
+                .padding(.bottom, 6)
+                .accessibilityHidden(true)
+            title
+                .font(.system(size: 17, weight: .semibold))
+            message
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 320)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -561,11 +600,13 @@ struct FilesFooter: View {
                         .lineLimit(2)
                         Button("action.dismiss") { library.error = nil }
                             .buttonStyle(.link)
+                            .foregroundStyle(.tint)
                     } else if let note = library.note {
                         Text(verbatim: note.text)
                         if note.undoable {
                             Button("action.undo") { library.undoFromNote() }
                                 .buttonStyle(.link)
+                                .foregroundStyle(.tint)
                         }
                     }
                     Spacer()

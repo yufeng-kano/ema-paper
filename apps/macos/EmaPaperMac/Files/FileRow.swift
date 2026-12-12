@@ -99,63 +99,84 @@ struct FileRow: Identifiable {
     }
 }
 
-/// A row's icon: the blue folder, a document's type, or a spinner while it converts.
+/// A row's icon: a folder's or a document's type at 15 pt in the secondary colour, or a
+/// spinner while it converts (docs/mac.md § Design, *Rows*).
 struct FileIcon: View {
     let row: FileRow
 
     var body: some View {
         Group {
-            if let document = row.document {
-                if document.isParsing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: FileRow.symbol(of: document))
-                        .foregroundStyle(.secondary)
-                }
+            if let document = row.document, document.isParsing {
+                ProgressView().controlSize(.small)
             } else {
-                Image(systemName: "folder")
-                    .foregroundStyle(.tint)
+                Image(systemName: row.document.map(FileRow.symbol(of:)) ?? "folder")
             }
         }
-        .font(.system(size: 14))
-        .frame(width: 18)
+        .font(.system(size: 15))
+        .foregroundStyle(.secondary)
+        .frame(width: 20)
     }
 }
 
-/// A parse's state after its name: queued, converting with its pages, checking, failed.
+/// A parse's state after its name, as a small chip: queued, converting with its pages,
+/// checking; a failure in red with its mark, so it still stands out in a calm list.
 struct ParseState: View {
     let document: Library.Document
 
     var body: some View {
-        Group {
-            switch document.status {
-            case "queued": Text("files.state.queued")
-            case "running":
-                if let progress = document.progress, progress.done < progress.total {
-                    Text("files.state.progress \(progress.done) \(progress.total)")
-                } else if document.checking == true || document.progress != nil {
-                    Text("files.state.checking")
+        switch document.status {
+        case "queued": StateChip(text: Text("files.state.queued"))
+        case "running":
+            if let progress = document.progress, progress.done < progress.total {
+                StateChip(text: Text("files.state.progress \(progress.done) \(progress.total)"))
+            } else if document.checking == true || document.progress != nil {
+                StateChip(text: Text("files.state.checking"))
+            } else {
+                StateChip(text: Text("files.state.running"))
+            }
+        case "failed":
+            if let pages = document.failedPages, pages > 0 {
+                StateChip(text: Text("files.state.failed_pages \(pages)"), failed: true)
+            } else {
+                StateChip(text: Text("files.state.failed"), failed: true)
+            }
+        default:
+            if let reconvert = document.reconvert {
+                if reconvert.status == "failed" {
+                    StateChip(text: Text("files.state.reconvert_failed"), failed: true)
                 } else {
-                    Text("files.state.running")
-                }
-            case "failed":
-                if let pages = document.failedPages, pages > 0 {
-                    Text("files.state.failed_pages \(pages)").foregroundStyle(.red)
-                } else {
-                    Text("files.state.failed").foregroundStyle(.red)
-                }
-            default:
-                if let reconvert = document.reconvert {
-                    if reconvert.status == "failed" {
-                        Text("files.state.reconvert_failed").foregroundStyle(.red)
-                    } else {
-                        Text("files.state.reconverting")
-                    }
+                    StateChip(text: Text("files.state.reconverting"))
                 }
             }
         }
-        .font(.system(size: 11))
-        .foregroundStyle(.secondary)
+    }
+}
+
+/// A parse state's chip: 11 pt secondary text on `Chip`; a failure's red, on a red tint. On
+/// a focused selection's accent both turn white, the failure keeping its mark.
+private struct StateChip: View {
+    @Environment(\.backgroundProminence) private var prominence
+    let text: Text
+    var failed = false
+
+    var body: some View {
+        let onAccent = prominence == .increased
+        HStack(spacing: 3) {
+            if failed {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .accessibilityHidden(true)
+            }
+            text
+        }
+        .font(.system(size: 11, weight: failed ? .medium : .regular))
+        .foregroundStyle(onAccent ? AnyShapeStyle(.white) : failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .padding(.horizontal, 6)
+        .padding(.vertical, 1)
+        .background(
+            onAccent ? AnyShapeStyle(.white.opacity(0.22)) : failed ? AnyShapeStyle(Color.red.opacity(0.12)) : AnyShapeStyle(Color.chip),
+            in: Capsule()
+        )
+        .fixedSize()
     }
 }
 

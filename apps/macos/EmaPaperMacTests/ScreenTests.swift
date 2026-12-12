@@ -142,6 +142,66 @@ import Testing
         await library.loadTrash()
         try await Self.show("trash", MainWindow(library: library, state: trash), app: app) { !library.trash.isEmpty }
         try await Self.show("trash-dark", MainWindow(library: library, state: trash), app: app, dark: true) { !library.trash.isEmpty }
+        // The empty folder, a search that finds nothing, the foot's note, the parse sheet,
+        // the empty Trash, and a selected row with its parse chip, light and dark. The window
+        // is not key: the selection shows as it does unfocused.
+        let failed = try #require(library.document(15))
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            for id in [14, 15] {
+                let selected = WindowState()
+                selected.pendingSelection = .document(id)
+                try await Self.show("files-selected-\(id)\(suffix)", MainWindow(library: library, state: selected), app: app, dark: dark) { selected.pendingSelection == nil }
+            }
+            let empty = WindowState()
+            empty.go(.folder(4))
+            try await Self.show("folder-empty\(suffix)", MainWindow(library: library, state: empty), app: app, dark: dark) { library.library != nil }
+            let search = WindowState()
+            search.go(.folder(3))
+            search.search = "量子"
+            library.show("已將 2 個項目移到垃圾桶", undoable: true)
+            try await Self.show("folder-search\(suffix)", MainWindow(library: library, state: search), app: app, dark: dark) { library.note != nil }
+            try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 420, height: 240), dark: dark) { true }
+            let emptied = SeamsFixTests.app { request in
+                request.url!.path() == "/v1/library/trash" ? .json(#"{"trash": []}"#) : nil
+            }
+            let emptiedLibrary = try #require(emptied.library)
+            await emptied.loadMe()
+            await emptiedLibrary.load()
+            try await Self.show("trash-empty\(suffix)", MainWindow(library: emptiedLibrary, state: trash), app: emptied, dark: dark) { emptiedLibrary.library != nil }
+        }
+    }
+
+    /// A folder with a long name, its window shrunk to the minimum size: the name truncates in
+    /// the title row and no toolbar item moves into the overflow, the search field and the
+    /// Agent toggle included (docs/mac.md § Design, *The title row*).
+    @Test @MainActor func longFolderAtMinimumSize() async throws {
+        let long = Self.library.replacing(#""name": "課程講義""#, with: #""name": "一個名稱很長很長的資料夾，長得放不進最小視窗的標題列""#)
+        let app = SeamsFixTests.app(library: Locked(long))
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.folder(4))
+        let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1400, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        NSWindow.allowsAutomaticWindowTabbing = false
+        window.tabbingMode = .disallowed
+        window.contentViewController = controller
+        window.toolbarStyle = .unified
+        window.setContentSize(CGSize(width: 1400, height: 760))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(1500))
+        let toolbar = try #require(window.toolbar)
+        let wide = toolbar.visibleItems?.count ?? 0
+        #expect(wide > 3)
+        window.setContentSize(CGSize(width: 900, height: 600))
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(1000))
+        #expect(toolbar.visibleItems?.count == wide)
     }
 
     /// The sidebar on its own: inside the split view its glass is composed by the window

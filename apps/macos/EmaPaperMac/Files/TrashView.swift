@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// Recently Deleted (docs/mac.md § Screens; web.md § Files — the library, the Trash): the
-/// title with the count and how long an item is kept, then Name, Original Location, Size and
-/// Date Trashed. Put Back and Delete Immediately on the rows, Empty Trash in the toolbar.
+/// title row with the count and how long an item is kept, then Name, Original Location, Size
+/// and Date Trashed in a table styled as the Files list. Put Back and Delete Immediately on
+/// the rows, Empty Trash at the title row's right.
 struct TrashView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -34,44 +35,31 @@ struct TrashView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text("trash.title")
-                    .font(.system(size: 26, weight: .bold))
-                    .tracking(-0.5)
-                Text("files.items \(rows.count)")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                if let days = retentionDays {
-                    Text("trash.retention_short \(days)")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+            // As the Files list: secondary headers, rows 30 pt tall, 15 pt secondary symbols.
             Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
-                TableColumn("files.name", value: \.name, comparator: .localizedStandard) { row in
-                    HStack(spacing: 7) {
+                TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
+                    HStack(spacing: 8) {
                         Image(systemName: row.item.kind == "folder" ? "folder" : "doc.text")
-                            .font(.system(size: 14))
-                            .foregroundStyle(row.item.kind == "folder" ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                            .frame(width: 18)
+                            .font(.system(size: 15))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
                         Text(verbatim: row.name).lineLimit(1).help(row.name)
                     }
+                    .frame(height: 22)
                 }
                 .width(min: 200, ideal: 380)
-                TableColumn("trash.original_location", value: \.location, comparator: .localizedStandard) { row in
-                    Label {
-                        Text(verbatim: row.location)
-                    } icon: {
+                TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
+                    HStack(spacing: 5) {
                         Image(systemName: "folder")
+                            .font(.system(size: 12))
+                            .accessibilityHidden(true)
+                        Text(verbatim: row.location)
                     }
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
                 .width(min: 120, ideal: 200)
-                TableColumn("files.size", value: \.sizeKey) { row in
+                TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
                     Group {
                         if let items = row.item.items {
                             Text("files.items \(items)")
@@ -83,7 +71,7 @@ struct TrashView: View {
                 }
                 .width(min: 64, ideal: 90)
                 .alignment(.numeric)
-                TableColumn("trash.date_trashed", value: \.trashedAt) { row in
+                TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
                     Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
                 }
                 .width(min: 120, ideal: 150)
@@ -106,11 +94,7 @@ struct TrashView: View {
             }
             .overlay {
                 if rows.isEmpty {
-                    ContentUnavailableView {
-                        Label("trash.empty", systemImage: "trash")
-                    } description: {
-                        Text("trash.empty.hint")
-                    }
+                    EmptyState(symbol: "trash", title: Text("trash.empty"), message: Text("trash.empty.hint"))
                 }
             }
             // The note says what Put Back, the deletes and a double click did, as the
@@ -130,11 +114,34 @@ struct TrashView: View {
                 }
                 .controlGroupStyle(.navigation)
             }
+            .sharedBackgroundVisibility(.hidden)
+            // The title row (docs/mac.md § Design): the title, then the count and how long an
+            // item is kept, as a folder's path and count stand.
+            ToolbarItem(placement: .navigation) {
+                HStack(spacing: 8) {
+                    Text("trash.title")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text("files.items \(rows.count)")
+                    if let days = retentionDays {
+                        Text(verbatim: "·")
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                        Text("trash.retention_short \(days)")
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .padding(.leading, 4)
+            }
+            .sharedBackgroundVisibility(.hidden)
             ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 Button("trash.empty_trash", role: .destructive) { confirming = .empty }
                     .disabled(library.trash.isEmpty)
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { confirm in
             Button("trash.delete_for_good", role: .destructive) {
