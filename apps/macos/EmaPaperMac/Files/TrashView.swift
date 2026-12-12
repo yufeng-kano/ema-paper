@@ -52,6 +52,7 @@ struct TrashView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "folder")
                             .font(.system(size: 12))
+                            .accessibilityHidden(true)
                         Text(verbatim: row.location)
                     }
                     .foregroundStyle(.secondary)

@@ -72,6 +72,7 @@ struct ParseSheetView: View {
                     .font(.system(size: 15))
                     .foregroundStyle(.secondary)
                     .frame(width: 20)
+                    .accessibilityHidden(true)
                 Text(verbatim: document.name)
                     .font(.system(size: 13))
                     .lineLimit(1)

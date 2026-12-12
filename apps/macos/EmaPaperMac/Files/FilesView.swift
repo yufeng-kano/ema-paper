@@ -551,6 +551,7 @@ struct EmptyState: View {
                 .font(.system(size: 30, weight: .light))
                 .foregroundStyle(.tertiary)
                 .padding(.bottom, 6)
+                .accessibilityHidden(true)
             title
                 .font(.system(size: 17, weight: .semibold))
             message

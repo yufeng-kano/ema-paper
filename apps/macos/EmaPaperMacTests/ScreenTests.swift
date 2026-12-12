@@ -142,11 +142,17 @@ import Testing
         await library.loadTrash()
         try await Self.show("trash", MainWindow(library: library, state: trash), app: app) { !library.trash.isEmpty }
         try await Self.show("trash-dark", MainWindow(library: library, state: trash), app: app, dark: true) { !library.trash.isEmpty }
-        // The empty folder, a search that finds nothing, the foot's note, the parse sheet and
-        // the empty Trash, light and dark.
+        // The empty folder, a search that finds nothing, the foot's note, the parse sheet,
+        // the empty Trash, and a selected row with its parse chip, light and dark. The window
+        // is not key: the selection shows as it does unfocused.
         let failed = try #require(library.document(15))
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
+            for id in [14, 15] {
+                let selected = WindowState()
+                selected.pendingSelection = .document(id)
+                try await Self.show("files-selected-\(id)\(suffix)", MainWindow(library: library, state: selected), app: app, dark: dark) { selected.pendingSelection == nil }
+            }
             let empty = WindowState()
             empty.go(.folder(4))
             try await Self.show("folder-empty\(suffix)", MainWindow(library: library, state: empty), app: app, dark: dark) { library.library != nil }

@@ -152,23 +152,30 @@ struct ParseState: View {
     }
 }
 
-/// A parse state's chip: 11 pt secondary text on `Chip`; a failure's red, on a red tint.
+/// A parse state's chip: 11 pt secondary text on `Chip`; a failure's red, on a red tint. On
+/// a focused selection's accent both turn white, the failure keeping its mark.
 private struct StateChip: View {
+    @Environment(\.backgroundProminence) private var prominence
     let text: Text
     var failed = false
 
     var body: some View {
+        let onAccent = prominence == .increased
         HStack(spacing: 3) {
             if failed {
                 Image(systemName: "exclamationmark.circle.fill")
+                    .accessibilityHidden(true)
             }
             text
         }
         .font(.system(size: 11, weight: failed ? .medium : .regular))
-        .foregroundStyle(failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .foregroundStyle(onAccent ? AnyShapeStyle(.white) : failed ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         .padding(.horizontal, 6)
         .padding(.vertical, 1)
-        .background(failed ? AnyShapeStyle(Color.red.opacity(0.12)) : AnyShapeStyle(Color.chip), in: Capsule())
+        .background(
+            onAccent ? AnyShapeStyle(.white.opacity(0.22)) : failed ? AnyShapeStyle(Color.red.opacity(0.12)) : AnyShapeStyle(Color.chip),
+            in: Capsule()
+        )
         .fixedSize()
     }
 }
