@@ -185,14 +185,20 @@ import Testing
             let screen = DocumentScreen(documentID: 21, library: library, models: models)
                 .environment(state)
                 .defaultAppStorage(Self.settings(pane: "document", notesBeside: true))
-            try await Self.show("document-notes\(dark ? "-dark" : "")", screen, app: app, dark: dark) { models.editor.isLoaded }
+            // Find over the text, typed once the window shows, as the toolbar's field sets it:
+            // the counter and its steps join a toolbar already drawn, every group keeping its
+            // glyphs.
+            let find = Task { @MainActor in
+                try await Self.wait { models.editor.isLoaded }
+                try await Task.sleep(for: .milliseconds(300))
+                models.editor.findQuery = "雲端"
+            }
+            try await Self.show("document-notes\(dark ? "-dark" : "")", screen, app: app, dark: dark) { models.editor.hits.count >= 3 }
+            try await find.value
             #expect(models.editor.text(.notes) == Self.notes)
             #expect(models.editor.outline.map(\.plain) == ["雲端系統與雲服務架構", "摘要", "1. 簡介", "2. 服務模型"])
             // A markdown document has no original: no Original pane, no download.
             #expect(OriginalSource.of(models.document.document) == nil)
-            // Find over the text, as the toolbar's field sets it.
-            models.editor.findQuery = "雲端"
-            #expect(models.editor.hits.count >= 3)
         }
     }
 
@@ -220,7 +226,8 @@ import Testing
                 }
                 .frame(width: 220, height: 180)
                 .background(Color(nsColor: .underPageBackgroundColor))
-                FailureSheet(failure: .network, title: Text("original.unavailable")) {}
+                // The title the Original pane gives a download that failed, not a file gone.
+                FailureSheet(failure: .network, title: Text("originals.failure.title")) {}
                     .frame(width: 380, height: 320)
             }
             .padding(24)
@@ -333,27 +340,38 @@ import Testing
         let models = try Self.models(21, app: app, library: library)
         let window = DocumentWindow(documentID: 21, library: library, models: models)
             .defaultAppStorage(Self.settings(pane: "notes"))
-        try await Self.show("document-window", window, app: app, size: CGSize(width: 980, height: 700)) { models.editor.isLoaded }
+        // Not "document-window": the main window's "document" shot writes its composed window
+        // under that name.
+        try await Self.show("document-own", window, app: app, size: CGSize(width: 980, height: 700)) { models.editor.isLoaded }
         #expect(library.error == nil)
     }
 
     /// A parse still running shows its progress, and its original is never asked for; a
-    /// document no longer in the library shows its empty state.
+    /// document no longer in the library shows its empty state, under the name last known,
+    /// with the way to Recently Deleted in the main window and Close in its own.
     @Test @MainActor func convertingAndGone() async throws {
-        let (app, library, asked) = try await Self.signedIn()
-        let models = try Self.models(14, app: app, library: library)
-        let state = WindowState()
-        state.go(.document(14))
-        let converting = DocumentScreen(documentID: 14, library: library, models: models)
-            .environment(state)
-            .defaultAppStorage(Self.settings(pane: "original"))
-        try await Self.show("document-converting", converting, app: app) { models.document.document.status == "running" }
-        #expect(!asked.withLock { $0.contains("/v1/library/documents/14/original") })
-        let gone = DocumentScreen(documentID: 999, library: library)
-            .environment(state)
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let (app, library, asked) = try await Self.signedIn()
+            let models = try Self.models(14, app: app, library: library)
+            let state = WindowState()
+            state.go(.document(14))
+            let converting = DocumentScreen(documentID: 14, library: library, models: models)
+                .environment(state)
+                .defaultAppStorage(Self.settings(pane: "original"))
+            try await Self.show("document-converting\(suffix)", converting, app: app, dark: dark) { models.document.document.status == "running" }
+            #expect(!asked.withLock { $0.contains("/v1/library/documents/14/original") })
+            // The models of a document open before it left: their row holds its name.
+            let gone = DocumentScreen(documentID: 999, library: library, models: try Self.models(21, app: app, library: library))
+                .environment(state)
+                .defaultAppStorage(Self.settings(pane: "document"))
+            try await Self.show("document-gone\(suffix)", gone, app: app, size: CGSize(width: 900, height: 600), dark: dark) { true }
+            #expect(library.document(999) == nil)
+        }
+        let (app, library, _) = try await Self.signedIn()
+        let goneWindow = DocumentWindow(documentID: 999, library: library)
             .defaultAppStorage(Self.settings(pane: "document"))
-        try await Self.show("document-gone", gone, app: app, size: CGSize(width: 900, height: 600)) { true }
-        #expect(library.document(999) == nil)
+        try await Self.show("document-gone-own", goneWindow, app: app, size: CGSize(width: 900, height: 600)) { true }
     }
 
     /// The menu bar's document items (docs/mac.md § Windows and menus): File's Export

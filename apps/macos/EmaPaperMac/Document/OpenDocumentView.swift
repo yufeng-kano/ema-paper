@@ -258,7 +258,7 @@ struct OpenDocumentView: View {
         GeometryReader { geometry in
             HStack(spacing: 0) {
                 if notesBeside, panes.contains(.notes) {
-                    NotesColumn(editor: editor, hooks: hooks) { notesBeside = false }
+                    NotesColumn(editor: editor, hooks: hooks)
                         .frame(width: min(max(240, notesWidth), max(240, geometry.size.width - 360)))
                     NotesGrip(width: $notesWidth, total: geometry.size.width) { notesBeside = false }
                 }
@@ -290,8 +290,12 @@ struct OpenDocumentView: View {
                 StateSheet(systemImage: "exclamationmark.triangle", title: Text("document.failed"), message: Text("document.failed.hint")) {}
             } else {
                 StateSheet(systemImage: "hourglass", title: Text("document.converting"), message: Text("document.converting.hint")) {
+                    // The bar, and its count centred under it as the sheet's lines above are.
                     if let progress = row.progress {
-                        ProgressView(value: Double(progress.done), total: Double(progress.total)) {
+                        VStack(spacing: 6) {
+                            ProgressView(value: Double(progress.done), total: Double(progress.total))
+                                .controlSize(.small)
+                                .frame(width: 240)
                             Group {
                                 if progress.done < progress.total {
                                     Text("document.progress \(progress.done) \(progress.total)")
@@ -299,11 +303,10 @@ struct OpenDocumentView: View {
                                     Text("files.state.checking")
                                 }
                             }
-                            .font(.system(size: 12))
+                            .font(.system(size: 12).monospacedDigit())
                             .foregroundStyle(.secondary)
                         }
-                        .controlSize(.small)
-                        .frame(width: 240)
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
@@ -325,8 +328,9 @@ struct OpenDocumentView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         DocumentHistory(state: state)
-        // The name, More, find and the Agent are the last to leave a narrow toolbar; the
-        // items that go before them stay at hand in its overflow menu.
+        // The name, the side toggles (Outline, Notes Beside or Thumbnails, the Agent), More
+        // and find are the last to leave a narrow toolbar; the items that go before them, the
+        // pane switch and the zoom, stay at hand in its overflow menu.
         if #available(macOS 26.1, *) {
             titleItem.visibilityPriority(.high)
         } else {
@@ -400,8 +404,9 @@ struct OpenDocumentView: View {
                     }
             }
             if current == .document, panes.contains(.notes) {
+                // The notes' own glyph: the sidebar's is the library's, and the thumbnails'.
                 Toggle(isOn: $notesBeside) {
-                    Label("editor.notes.beside", systemImage: "sidebar.leading")
+                    Label("editor.notes.beside", systemImage: "note.text")
                 }
                 .help(Text("editor.notes.beside"))
             }
@@ -438,10 +443,12 @@ struct OpenDocumentView: View {
     private var findItems: some ToolbarContent {
         if let counter = findCounter {
             ToolbarItemGroup(placement: .primaryAction) {
+                // Clear of the glass's rounded edge, which the field shares.
                 counter
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize()
+                    .padding(.leading, 8)
                 Button("editor.find.previous", systemImage: "chevron.up") { findStep(forward: false) }
                     .disabled(!canStepFind)
                     .help(Text("editor.find.previous"))

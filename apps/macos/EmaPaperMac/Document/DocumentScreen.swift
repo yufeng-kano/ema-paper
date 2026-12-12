@@ -84,6 +84,7 @@ struct DocumentView: View {
     let library: LibraryModel
     let state: WindowState
     @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
     @State private var models: DocumentModels?
 
     init(documentID: Int, library: LibraryModel, state: WindowState, models: DocumentModels?) {
@@ -96,9 +97,7 @@ struct DocumentView: View {
     var body: some View {
         Group {
             if library.library != nil, library.document(documentID) == nil {
-                StateSheet(systemImage: "doc.questionmark", title: Text("document.gone")) {}
-                    .background(Color(nsColor: .textBackgroundColor))
-                    .toolbar { DocumentHistory(state: state) }
+                gone
             } else if let models {
                 OpenDocumentView(model: models.document, editor: models.editor, library: library, state: state)
             } else {
@@ -116,6 +115,33 @@ struct DocumentView: View {
                     document: DocumentModel(document: document, api: app.api, caches: app.caches, userID: library.userID),
                     editor: EditorModel(documentID: document.id, api: app.api, caches: app.caches, userID: library.userID)
                 )
+            }
+        }
+    }
+
+    /// The document left the library: trashed, or deleted for good. Where to look in the
+    /// main window; Close in a document's own window, which has nowhere else to go. The name
+    /// last known stays the title (docs/mac.md § Windows and menus, *A document*).
+    private var gone: some View {
+        let name = models?.document.document.name
+        return StateSheet(systemImage: "doc.questionmark", title: Text("document.gone"), message: Text("document.gone.hint")) {
+            if state.isDocumentWindow {
+                Button("action.close") { dismiss() }
+            } else {
+                Button("document.gone.show_trash") { state.go(.trash) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor))
+        // The Window menu's name for it: the name last known, else what happened.
+        .navigationTitle(name.map { Text(verbatim: $0) } ?? Text("document.gone"))
+        .toolbar {
+            DocumentHistory(state: state)
+            if let name {
+                ToolbarItem(placement: .navigation) {
+                    DocumentTitle(name: name, isNotSaved: false)
+                }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
     }

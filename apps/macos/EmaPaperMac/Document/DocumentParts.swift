@@ -12,8 +12,10 @@ struct DocumentHistory: ToolbarContent {
                 ControlGroup {
                     Button("menu.back", systemImage: "chevron.left") { state.back() }
                         .disabled(!state.canGoBack)
+                        .help(Text("menu.back"))
                     Button("menu.forward", systemImage: "chevron.right") { state.forward() }
                         .disabled(!state.canGoForward)
+                        .help(Text("menu.forward"))
                 }
                 .controlGroupStyle(.navigation)
             }
@@ -52,39 +54,25 @@ struct DocumentTitle: View {
 }
 
 /// The notes beside the document, at its leading edge as the web's card stands
-/// (docs/web.md § Notes; docs/ios-editor.md § Layout): a slim head with their name and a
-/// button that hides them, over the notes' editor, on the document's white.
+/// (docs/web.md § Notes; docs/ios-editor.md § Layout): a slim head with their name over the
+/// notes' editor, on the document's white. The toolbar's Notes Beside and ⌃⌘N hide them.
+/// The white stops at the toolbar, which stays one surface over the notes and the document.
 struct NotesColumn: View {
     let editor: EditorModel
     let hooks: EditorHooks
-    let hide: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 6) {
-                Text("document.pane.notes")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(action: hide) {
-                    Image(systemName: "sidebar.leading")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 26, height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .rowHover()
-                .accessibilityLabel(Text("action.close"))
-                .help(Text("action.close"))
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 8)
-            .frame(height: 34)
+            Text("document.pane.notes")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .frame(height: 34)
             Divider()
             EditorView(model: editor, file: .notes, hooks: hooks)
         }
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(Color(nsColor: .textBackgroundColor), ignoresSafeAreaEdges: [])
     }
 }
 
