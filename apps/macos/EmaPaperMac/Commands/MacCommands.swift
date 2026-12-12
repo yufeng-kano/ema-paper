@@ -32,17 +32,11 @@ struct MacCommands: Commands {
                 .disabled(state == nil)
             Button("menu.open_new_window") { files?.openInNewWindow?() }
                 .disabled(files?.openInNewWindow == nil)
-            // The documents last opened (docs/mac.md § Windows and menus): in the main window
-            // in front, else each in a window of its own.
-            let recent = app?.recentDocuments.compactMap { app?.library?.document($0) } ?? []
+            let recent = app?.recentInLibrary ?? []
             Menu("menu.open_recent") {
                 ForEach(recent) { document in
                     Button(document.name) {
-                        if let state {
-                            state.go(.document(document.id))
-                        } else {
-                            openWindow(id: "document", value: document.id)
-                        }
+                        Self.openRecent(document.id, in: state) { openWindow(id: "document", value: $0) }
                     }
                 }
             }
@@ -148,6 +142,28 @@ struct MacCommands: Commands {
                 .keyboardShortcut("k")
                 .disabled(state == nil)
         }
+    }
+}
+
+extension MacCommands {
+    /// File › Open Recent (docs/mac.md § Windows and menus, *The menu bar*): the document in the
+    /// main window in front, else, with a document's own window in front or none, in a window
+    /// of its own.
+    static func openRecent(_ documentID: Int, in state: WindowState?, openDocument: (Int) -> Void) {
+        if let state {
+            state.go(.document(documentID))
+        } else {
+            openDocument(documentID)
+        }
+    }
+}
+
+extension AppModel {
+    /// The documents last opened that the library still holds, the last opened first: File ›
+    /// Open Recent and the search palette's empty state (docs/mac.md § Windows and menus,
+    /// *The main window*).
+    var recentInLibrary: [Library.Document] {
+        recentDocuments.compactMap { library?.document($0) }
     }
 }
 

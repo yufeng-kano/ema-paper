@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// One main window's place and history (docs/mac.md § Windows and menus): the open folder,
-/// the Trash or a document, Back and Forward, and whether the Agent column shows.
+/// the Trash or a document, Back and Forward, and whether the sidebar and the Agent column
+/// show.
 @MainActor
 @Observable
 final class WindowState {
@@ -15,6 +16,19 @@ final class WindowState {
     private(set) var backStack: [Place] = []
     private(set) var forwardStack: [Place] = []
     var showsAgent = false
+    /// The sidebar's visibility, the split view's (docs/mac.md § Design, *Reading first*): a
+    /// document opened from a folder or the Trash puts the sidebar away, and leaving documents
+    /// brings it back. The reader's own show or hide while reading is theirs to keep.
+    var columns = NavigationSplitViewVisibility.all {
+        didSet {
+            // Shown while put away for reading: the reader's, kept when they leave documents.
+            if columns != .detailOnly {
+                hidForReading = false
+            }
+        }
+    }
+    /// The sidebar was put away for a document, and comes back when the window leaves documents.
+    @ObservationIgnored private var hidForReading = false
     /// A document's own window (*Open in New Window*): its place stays on its document.
     @ObservationIgnored var isDocumentWindow = false
     /// What a document asked the Agent for (*Ask the Agent*, a skill on a block), until the
@@ -38,10 +52,13 @@ final class WindowState {
     var canGoBack: Bool { !backStack.isEmpty }
     var canGoForward: Bool { !forwardStack.isEmpty }
 
+    /// Every move closes the search palette, the same place picked again too.
     func go(_ place: Place) {
+        showsSearch = false
         guard place != self.place else { return }
         backStack.append(self.place)
         forwardStack.removeAll()
+        moveSidebar(from: self.place, to: place)
         self.place = place
         search = ""
     }
@@ -69,18 +86,37 @@ final class WindowState {
     @ObservationIgnored var springDelay: Duration = .milliseconds(800)
 
     func back() {
+        showsSearch = false
         guard let last = backStack.popLast() else { return }
         forwardStack.append(place)
+        moveSidebar(from: place, to: last)
         place = last
         // A query belongs to the folder it was typed in, as `go` has it.
         search = ""
     }
 
     func forward() {
+        showsSearch = false
         guard let next = forwardStack.popLast() else { return }
         backStack.append(place)
+        moveSidebar(from: place, to: next)
         place = next
         search = ""
+    }
+
+    /// Reading first: a document opened from a folder or the Trash puts the sidebar away; one
+    /// opened from another keeps it as the reader left it. Leaving documents brings back a
+    /// sidebar put away for reading, not one the reader hid.
+    private func moveSidebar(from old: Place, to new: Place) {
+        let reading = if case .document = new { true } else { false }
+        let wasReading = if case .document = old { true } else { false }
+        if reading, !wasReading, columns != .detailOnly {
+            columns = .detailOnly
+            hidForReading = true
+        } else if !reading, hidForReading {
+            columns = .all
+            hidForReading = false
+        }
     }
 
     /// The folder a sidebar row stands for, the Trash, or a recent document.

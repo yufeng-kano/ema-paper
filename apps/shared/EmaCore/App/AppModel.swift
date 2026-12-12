@@ -26,8 +26,9 @@ final class AppModel {
     /// The reader agreed, on this device and for this account, to their content going to
     /// the model providers (docs/ios.md § Screens, *The AI notice*).
     private(set) var hasAIConsent = false
-    /// The documents last opened on this device, newest first, at most eight (docs/mac.md
-    /// § Windows and menus, *Recent*). Kept per account in the defaults, forgotten at sign-out.
+    /// The documents last opened on this device, newest first, at most eight: the Mac's File ›
+    /// Open Recent and its search palette's empty state (docs/mac.md § Windows and menus,
+    /// *The main window*). Kept per account in the defaults, forgotten at sign-out.
     private(set) var recentDocuments: [Int] = []
 
     init(config: AppConfig, session: URLSession, secrets: SecretStore, defaults: UserDefaults = .standard, caches: AccountCaches = AccountCaches(), googleTokenURL: URL = GoogleSignIn.tokenURL) {

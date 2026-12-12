@@ -45,23 +45,32 @@ struct ToolbarSearchField: NSViewRepresentable {
         field.placeholderString = prompt
         if context.coordinator.focusRequests != focusRequests {
             context.coordinator.focusRequests = focusRequests
-            if let window = field.window {
-                Task { window.makeFirstResponder(field) }
-            } else {
-                // A field just made is not in its window yet, and may not be on the next turn
-                // either: the caret goes in when it lands there.
-                field.wantsCaret = true
-            }
+            field.takeCaret()
         }
     }
 
     final class Field: NSSearchField {
         /// The caret goes in once the field is in a window.
-        var wantsCaret = false
+        private(set) var wantsCaret = false
+        private var hasBeenInWindow = false
+
+        /// Puts the caret in the field on the next turn. A field just made is not in its window
+        /// yet, and may not be on the next turn either: the caret goes in when it lands there.
+        /// A field out of its window for a while, as a hidden toolbar's, drops the request:
+        /// kept, it would take the caret from the reader's typing whenever it came back.
+        func takeCaret() {
+            if let window {
+                Task { window.makeFirstResponder(self) }
+            } else if !hasBeenInWindow {
+                wantsCaret = true
+            }
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if wantsCaret, let window {
+            guard let window else { return }
+            hasBeenInWindow = true
+            if wantsCaret {
                 wantsCaret = false
                 Task { window.makeFirstResponder(self) }
             }

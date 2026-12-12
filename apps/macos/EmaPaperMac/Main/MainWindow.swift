@@ -6,10 +6,6 @@ struct MainWindow: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
     @State private var state: WindowState
-    @State private var columns = NavigationSplitViewVisibility.all
-    /// The sidebar was put away for a document (docs/mac.md § Design, *Reading first*), and
-    /// comes back when the window leaves documents, unless the reader moved it meanwhile.
-    @State private var hidForReading = false
     @Environment(\.undoManager) private var undoManager
     @Environment(\.controlActiveState) private var activeState
 
@@ -20,7 +16,8 @@ struct MainWindow: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        // The sidebar steps aside for a document (`WindowState.columns`).
+        NavigationSplitView(columnVisibility: $state.columns) {
             Sidebar(library: library, state: state)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 236, max: 320)
         } detail: {
@@ -37,28 +34,9 @@ struct MainWindow: View {
         }
         .environment(state)
         .focusedSceneValue(\.windowState, state)
-        .onChange(of: state.place, initial: true) { old, place in
-            if case .document(let id) = place {
+        .onChange(of: state.place, initial: true) {
+            if case .document(let id) = state.place {
                 app.noteOpened(id)
-            }
-            let reading = if case .document = place { true } else { false }
-            if reading, columns != .detailOnly, !hidForReading {
-                // From a folder or the Trash only: a document opened from another keeps the
-                // sidebar as the reader left it.
-                let fromDocument = if case .document = old { old != place } else { false }
-                if !fromDocument {
-                    hidForReading = true
-                    columns = .detailOnly
-                }
-            } else if !reading, hidForReading {
-                hidForReading = false
-                columns = .all
-            }
-        }
-        // The reader showed or hid the sidebar while reading: theirs to keep.
-        .onChange(of: columns) { _, visibility in
-            if hidForReading, visibility != .detailOnly {
-                hidForReading = false
             }
         }
         .sheet(isPresented: $state.showsAIConsent, onDismiss: { state.heldAction = nil }) {
