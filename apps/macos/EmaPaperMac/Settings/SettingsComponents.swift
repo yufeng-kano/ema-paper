@@ -102,8 +102,8 @@ struct SettingsCopyButton: View {
 }
 
 /// An action that removes or clears: the system's bordered button with its title in red,
-/// grey while disabled, never a filled red (docs/mac.md § Design). It asks first where the
-/// caller says so; the confirmation's own button keeps the system's destructive style.
+/// grey while disabled, never a filled red (docs/mac.md § Design). The caller asks first
+/// where it should; a confirmation dialog's own button keeps the system's destructive style.
 struct SettingsDestructiveButton: View {
     let title: LocalizedStringKey
     let action: () -> Void
@@ -204,15 +204,18 @@ struct SettingsFlowLayout: Layout {
 
 extension View {
     /// A sheet's title at its top: 17 pt semibold at the sheet's 20 pt margin, the same in
-    /// every sheet of the settings. What stands at its right takes its own font.
+    /// every sheet of the settings, on one line: a long skill or subagent name is cut in its
+    /// middle, the name field showing it whole. What stands at its right takes its own font.
     func settingsSheetTitle() -> some View {
         font(.system(size: 17, weight: .semibold))
+            .lineLimit(1)
+            .truncationMode(.middle)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding([.horizontal, .top], 20)
     }
 
-    /// A sheet's foot under a hairline: a leading action, then Cancel and the sheet's own
-    /// action at the right, at the sheet's 20 pt margin.
+    /// A sheet's foot, under the hairline the sheet draws: a leading action, then Cancel and
+    /// the sheet's own action at the right, at the sheet's 20 pt margin.
     func settingsSheetFoot() -> some View {
         padding(.horizontal, 20)
             .padding(.vertical, 16)

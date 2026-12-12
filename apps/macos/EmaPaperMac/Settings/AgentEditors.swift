@@ -56,7 +56,8 @@ extension View {
 /// The prompt editor (web.md § The Agent section, *Prompt*): the saved prompt or the
 /// default, the tokens as buttons that insert at the cursor, a count against
 /// `prompt_max_chars`, *Restore Default*, *Cancel* and *Save*. Save writes `null` when the
-/// text is the default.
+/// text is the default. Laid out as the other editors: the title, the body, and the buttons
+/// in a foot under a hairline.
 struct SettingsPromptSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: AgentSettingsModel
@@ -82,40 +83,45 @@ struct SettingsPromptSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
                 Text(entry?.settings.prompt == nil ? LocalizedStringKey("settings.agent.prompt.default") : LocalizedStringKey("settings.agent.prompt.edited"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-            if let tokens = entry?.promptTokens, !tokens.isEmpty {
-                HStack(spacing: 6) {
-                    Text("settings.agent.prompt.tokens")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    ForEach(tokens, id: \.self) { token in
-                        Button {
-                            settingsInsertToken(token, into: &text, selection: &selection)
-                        } label: {
-                            Text(verbatim: token)
-                                .font(.system(size: 11).monospaced())
+            .settingsSheetTitle()
+            VStack(alignment: .leading, spacing: 12) {
+                if let tokens = entry?.promptTokens, !tokens.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("settings.agent.prompt.tokens")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        ForEach(tokens, id: \.self) { token in
+                            Button {
+                                settingsInsertToken(token, into: &text, selection: &selection)
+                            } label: {
+                                Text(verbatim: token)
+                                    .font(.system(size: 11).monospaced())
+                            }
+                            .controlSize(.small)
+                            .accessibilityLabel(Text("settings.agent.prompt.insert \(token)"))
                         }
-                        .controlSize(.small)
-                        .accessibilityLabel(Text("settings.agent.prompt.insert \(token)"))
                     }
                 }
+                TextEditor(text: $text, selection: $selection)
+                    .font(.system(size: 12).monospaced())
+                    .autocorrectionDisabled()
+                    .settingsEditorBox(placeholder: nil, isEmpty: text.isEmpty, height: 340)
+                HStack(alignment: .top) {
+                    SettingsErrorText(message: model.error)
+                    Spacer()
+                    SettingsCharCount(count: settingsLength(text), max: maxChars)
+                }
             }
-            TextEditor(text: $text, selection: $selection)
-                .font(.system(size: 12).monospaced())
-                .autocorrectionDisabled()
-                .settingsEditorBox(placeholder: nil, isEmpty: text.isEmpty, height: 340)
-            HStack(alignment: .top) {
-                SettingsErrorText(message: model.error)
-                Spacer()
-                SettingsCharCount(count: settingsLength(text), max: maxChars)
-            }
+            .padding([.horizontal, .bottom], 20)
+            .padding(.top, 12)
+            Divider()
             HStack {
                 Button("settings.agent.prompt.restore") { text = defaultPrompt }
                     .disabled(text == defaultPrompt)
@@ -126,9 +132,8 @@ struct SettingsPromptSheet: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(isSaving || text == saved || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
             }
-            .padding(.top, 8)
+            .settingsSheetFoot()
         }
-        .padding(20)
         .frame(width: 640)
         .onAppear {
             guard !hasLoaded else { return }

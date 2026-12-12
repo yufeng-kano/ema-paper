@@ -95,7 +95,7 @@ struct SignInView: View {
                 .frame(width: 15, height: 15)
                 .accessibilityHidden(true)
             Text("signin.google")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
         }
         .foregroundStyle(dark ? Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE3 / 255) : Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255))
         .frame(maxWidth: .infinity, minHeight: Self.buttonHeight)
