@@ -18,7 +18,8 @@ final class WindowState {
     var showsAgent = false
     /// The sidebar's visibility, the split view's (docs/mac.md § Design, *Reading first*): a
     /// document opened from a folder or the Trash puts the sidebar away, and leaving documents
-    /// brings it back. The reader's own show or hide while reading is theirs to keep.
+    /// brings back one it put away. The reader's own show or hide, while reading or before, is
+    /// theirs to keep.
     var columns = NavigationSplitViewVisibility.all {
         didSet {
             // Shown while put away for reading: the reader's, kept when they leave documents.
