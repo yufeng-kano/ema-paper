@@ -362,8 +362,10 @@ struct SettingsSkillEditor: View {
             }
             .formStyle(.grouped)
             // As tall as its content up to a cap, past which it scrolls: the sheet hangs under
-            // the Settings window's toolbar, and its foot must stay on a laptop's screen.
-            .frame(maxHeight: 560)
+            // the Settings window's toolbar, and its foot must stay on a laptop's screen. The
+            // cap stands above the form at its tallest, the name rule's line shown (about
+            // 600 pt), so typing a name never brings a scroller; the sheet is then about 700 pt.
+            .frame(maxHeight: 640)
             Divider()
             SettingsEditorFoot(
                 builtin: builtin, isNew: skill == nil, isDefault: isDefault, deleteTitle: "settings.skill.delete",
@@ -564,7 +566,8 @@ struct SettingsSubagentEditor: View {
                 }
             }
             .formStyle(.grouped)
-            // The skill editor's cap: this form passes it, and scrolls.
+            // As the skill editor's, a cap past which the form scrolls: this one passes it. The
+            // cap stands lower than the skill editor's, which keeps this sheet near 660 pt.
             .frame(maxHeight: 560)
             Divider()
             SettingsEditorFoot(

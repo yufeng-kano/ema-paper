@@ -23,6 +23,12 @@ import Testing
     /// `GET /api/me` of a reader with no name, as Sign in with Apple often leaves one.
     static let meWithoutName = me.replacingOccurrences(of: #""name": "Local Developer""#, with: #""name": null"#)
 
+    /// One of the reader's own skills, `name` its name: a name that breaks the rule shows the
+    /// rule's red line under it.
+    static func ownSkill(named name: String) throws -> Skill {
+        try APIClient.decoder.decode(Skill.self, from: Data(#"{"name": "\#(name)", "description": "", "argument_hint": "", "body": "Summarize.", "user_invocable": true, "model_invocable": true, "builtin": false, "modified": false, "default": null, "document_only": false}"#.utf8))
+    }
+
     static let models = """
         {"data": [{"id": "model-a", "name": "Model A", "efforts": null}, {"id": "model-b", "name": "Model B", "efforts": ["low", "medium"]}],
          "default": "model-a"}
@@ -195,6 +201,7 @@ import Testing
         let term = try #require(store.memories.memories.first { $0.id == 2 })
         let skill = try #require(store.extensions.skills.first)
         let ownSkill = try #require(store.extensions.skills.first { !$0.builtin })
+        let misnamed = try Self.ownSkill(named: "Summarize Pages")
         let subagent = try #require(store.extensions.subagents.first)
         #expect(store.agents.agent("chat")?.promptTokens.count == 5)
         let items = (1...12).map { month in
@@ -223,6 +230,9 @@ import Testing
             try await ScreenTests.show("settings-editor-foot-error\(suffix)", refusal.frame(width: 560), app: app, size: CGSize(width: 560, height: 120), dark: dark) { true }
             // The reader's own: *Custom* beside the title, Delete in the foot.
             try await ScreenTests.show("settings-skill-editor-custom\(suffix)", SettingsSkillEditor(model: store.extensions, skill: ownSkill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 690), dark: dark) { true }
+            // A name that breaks the rule: its red line under the name, and the form, under its
+            // cap, still whole.
+            try await ScreenTests.show("settings-skill-editor-name-rule\(suffix)", SettingsSkillEditor(model: store.extensions, skill: misnamed, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 735), dark: dark) { true }
             try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
             try await ScreenTests.show("settings-delete-account\(suffix)", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: dark) { true }
             try await ScreenTests.show("ai-consent\(suffix)", AIConsentSheet {}, app: app, size: CGSize(width: 460, height: 380), dark: dark) { true }
