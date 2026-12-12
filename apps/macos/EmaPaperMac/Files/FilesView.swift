@@ -95,8 +95,10 @@ struct FilesView: View {
         Table(of: FileRow.self, selection: $selection, sortOrder: $sortOrder) {
             // The headers in the secondary colour, as the rows' other columns (docs/mac.md
             // § Design, *Type*). The four minimums fit the list beside the Agent in the default
-            // window, 564 pt, and hold an English kind and a date of this year; a wider list
-            // gives Name what the other columns' maximums leave.
+            // window, 564 pt, and hold an English kind and any date in either language. They are
+            // the one width every layout keeps: past them, a table first laid out at its size
+            // gives the rest to Name, and one resized since spreads it over every column up to
+            // its maximum.
             TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 nameCell(row)
             }
@@ -113,7 +115,7 @@ struct FilesView: View {
             TableColumn(Text("files.date_added").foregroundStyle(.secondary), value: \.dateKey) { row in
                 Text(verbatim: row.dateText).foregroundStyle(.secondary)
             }
-            .width(min: 120, ideal: 170, max: 190)
+            .width(min: 126, ideal: 170, max: 190)
             .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in

@@ -77,7 +77,8 @@ struct TrashView: View {
             TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
                 Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
             }
-            .width(min: 120, ideal: 150)
+            // Any date in either language, as the Files list's date column.
+            .width(min: 126, ideal: 150)
             .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in

@@ -32,7 +32,7 @@ import Testing
            {"id": 12, "folder_id": null, "name": "期末報告構想.md", "path": "期末報告構想.md", "kind": "markdown", "status": null,
             "media_type": "text/markdown", "page_count": null, "size_bytes": 186, "storage_bytes": 186, "created_at": "2026-12-10T16:00:00Z"},
            {"id": 13, "folder_id": null, "name": "Attention Is All You Need.pdf", "path": "Attention Is All You Need.pdf", "kind": "pdf", "status": "succeeded",
-            "media_type": "application/pdf", "page_count": 15, "size_bytes": 2215244, "storage_bytes": 2215244, "created_at": "2026-12-09T08:00:00Z"},
+            "media_type": "application/pdf", "page_count": 15, "size_bytes": 2215244, "storage_bytes": 2215244, "created_at": "2025-12-09T08:00:00Z"},
            {"id": 14, "folder_id": null, "name": "BERT.pdf", "path": "BERT.pdf", "kind": "pdf", "status": "running",
             "media_type": "application/pdf", "page_count": 16, "pages_done": 6, "size_bytes": 775166, "storage_bytes": 775166, "created_at": "2026-12-10T15:58:00Z"},
            {"id": 15, "folder_id": null, "name": "白板照片.png", "path": "白板照片.png", "kind": "image", "status": "failed",
@@ -209,9 +209,17 @@ import Testing
     }
 
     /// The Files table in the default window: with the Agent open its four columns fit the
-    /// list, with no sideways scroll; without it Name takes the width the others leave
+    /// list, with no sideways scroll; without it Name takes the width the others leave; and
+    /// either way the date column holds the widest date of this year and of an earlier one
     /// (docs/mac.md § Screens, *Files*).
     @Test @MainActor func columnsFitTheList() async throws {
+        // The widest dates of a year: May 30 at 10:48 in English, October 30 at 10:48 in Chinese.
+        let year = Calendar.current.component(.year, from: .now)
+        let dates = [year, year - 1].flatMap { year in
+            [5, 10].map { Calendar.current.date(from: DateComponents(year: year, month: $0, day: 30, hour: 10, minute: 48))! }
+        }
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = dates.map { (FileRow.dateText($0) as NSString).size(withAttributes: [.font: font]).width }.max()!
         for showsAgent in [false, true] {
             let app = Self.app()
             let library = try #require(app.library)
@@ -242,6 +250,7 @@ import Testing
             let scroll = try #require(files.enclosingScrollView)
             let list = scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
             #expect(files.frame.width <= list + 0.5)
+            #expect(files.tableColumns[3].width >= widest)
             if !showsAgent {
                 // Name past its ideal of 200 pt.
                 #expect(files.tableColumns[0].width > 200)

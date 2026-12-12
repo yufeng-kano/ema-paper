@@ -25,12 +25,13 @@ struct FileRow: Identifiable {
         date.map(Self.dateText) ?? ""
     }
 
-    /// The web's dates: the day and the time, and the year when it is not this one.
+    /// The web's day and time for a date of this year, without the year. A date of an earlier
+    /// year shows its day and year alone: with its time it would not fit the date column at its
+    /// minimum (docs/mac.md § Screens, *Files*).
     static func dateText(_ date: Date) -> String {
-        let format = Date.FormatStyle.dateTime.month(.abbreviated).day().hour(.defaultDigits(amPM: .abbreviated)).minute()
-        return Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
-            ? date.formatted(format)
-            : date.formatted(format.year())
+        Calendar.current.isDate(date, equalTo: .now, toGranularity: .year)
+            ? date.formatted(.dateTime.month(.abbreviated).day().hour(.defaultDigits(amPM: .abbreviated)).minute())
+            : date.formatted(.dateTime.month(.abbreviated).day().year())
     }
 
     init(folder: Library.Folder) {
