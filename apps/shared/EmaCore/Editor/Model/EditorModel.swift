@@ -600,6 +600,12 @@ final class EditorModel {
 
     var canUndo: Bool { history.canUndo }
 
+    /// How many steps were ever recorded, and the place of the one an undo takes back: an
+    /// action left a step of its own only when that one came after the count it started at. A
+    /// reload after a conflict drops the action's step, leaving an older one on top.
+    var undoStepsRecorded: Int { history.recorded }
+    var lastUndoSerial: Int? { history.done.last?.serial }
+
     func clearUndo(_ file: UndoFile) {
         history.clear(file)
     }

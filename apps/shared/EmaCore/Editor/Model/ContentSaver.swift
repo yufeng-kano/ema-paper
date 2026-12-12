@@ -44,8 +44,10 @@ final class ContentSaver {
     /// How long after the last change a save goes.
     private let delay: Duration
     private var pending: Task<Void, Never>?
-    /// The text changed while a save was out: another goes once it settles.
-    private var again = false
+    /// The save out now; nil once it settled.
+    private var inFlight: Task<Void, Never>?
+    /// The text the last save sent.
+    private var lastSent: String?
 
     /// Heard after a 409 under `.reload`: the draft is gone and the copy read again.
     var onReloadedAfterConflict: @MainActor () -> Void = {}
@@ -104,15 +106,31 @@ final class ContentSaver {
     }
 
     /// Saves the unsaved text now, if there is any and the copy was read. A save already out
-    /// is waited for; the text that changed meanwhile goes after it.
+    /// is waited for, and the text that changed meanwhile goes after it whatever that save's
+    /// outcome: leaving the document must not drop what was typed while it was out. The same
+    /// text a save just failed with is not sent again at once, and a conflict waits for the
+    /// reader's choice.
     func flush() async {
-        guard isDirty, let base = revision else { return }
-        guard !isSaving else {
-            again = true
+        if let inFlight {
+            await inFlight.value
+            guard conflict == nil, failure == nil || text != lastSent else { return }
+            await flush()
             return
         }
-        isSaving = true
+        guard isDirty, let base = revision else { return }
         let sending = text
+        // Saving from now, not from when the task starts: a reload checks it to wait.
+        isSaving = true
+        lastSent = sending
+        let sent = Task { [weak self] in
+            guard let self else { return }
+            await send(sending, base: base)
+        }
+        inFlight = sent
+        await sent.value
+    }
+
+    private func send(_ sending: String, base: String) async {
         do {
             let fresh = try await save(sending, base)
             revision = fresh
@@ -125,12 +143,9 @@ final class ContentSaver {
             failure = error.localizedDescription
         }
         isSaving = false
-        let more = again
-        again = false
+        // Cleared before `onSettled`, which may flush in turn.
+        inFlight = nil
         await onSettled()
-        if more, isDirty, failure == nil, conflict == nil {
-            await flush()
-        }
     }
 
     private func conflicted(sending: String) async {

@@ -218,6 +218,32 @@ import Testing
         #expect(saves.last?.markdown == "Text, edited again.")
     }
 
+    /// Leaving while a save is out waits for it, and what was typed meanwhile goes after it
+    /// even when that save failed: closing the document drops nothing.
+    @Test @MainActor func leavingWhileASaveIsOutSendsWhatWasTypedMeanwhile() async throws {
+        let server = Server(markdown: "Text.")
+        server.locked {
+            server.saveFailures = [500]
+            server.saveDelay = 0.3
+        }
+        let model = Self.model(server)
+        await model.load()
+
+        model.document.edit("Text, edited.")
+        let save = Task { await model.document.flush() }
+        for _ in 0..<200 where !model.document.isSaving {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(model.document.isSaving)
+        model.document.edit("Text, edited again.")
+        await model.document.leave()
+        await save.value
+
+        #expect(server.locked { server.saves.map(\.markdown) } == ["Text, edited.", "Text, edited again."])
+        #expect(!model.document.isDirty)
+        #expect(model.document.failure == nil)
+    }
+
     /// A read that fails is said, never a blank pane, and nothing is editable until one
     /// answers (docs/ios-editor.md § Routes).
     @Test @MainActor func aReadThatFailsSaysWhyAndTheNextOneOpensTheCopy() async {

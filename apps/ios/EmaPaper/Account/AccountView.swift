@@ -4,7 +4,6 @@ import SwiftUI
 /// (docs/ios.md § Screens).
 struct AccountView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.openURL) private var openURL
     @State private var legalPage: URL?
     @State private var showsDelete = false
     @State private var typedEmail = ""

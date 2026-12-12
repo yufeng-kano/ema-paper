@@ -34,6 +34,8 @@ struct RowSelection: Equatable, Sendable {
     /// A click: alone it selects the row; ⌘ adds or removes it; ⇧ selects the run from the
     /// anchor, which stays.
     mutating func click(_ item: LibraryItem, in rows: [LibraryItem], command: Bool = false, shift: Bool = false) {
+        // ⇧↑↓ go on from the row clicked last.
+        lead = item
         if shift, let anchor {
             selected = Set(Self.range(rows, from: anchor, to: item))
             return

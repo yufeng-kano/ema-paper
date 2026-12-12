@@ -128,6 +128,8 @@ struct UndoHistory: Sendable {
         var spans: [UndoSpan]
         var before: String
         var after: String
+        /// Its place in the order steps were recorded, from 1.
+        var serial = 0
     }
 
     struct Result: Equatable {
@@ -138,6 +140,8 @@ struct UndoHistory: Sendable {
 
     private(set) var done: [Step] = []
     private(set) var undone: [Step] = []
+    /// Every step recorded, never lowered: the last step's `serial`.
+    private(set) var recorded = 0
     let limit: Int
 
     init(limit: Int = 50) {
@@ -160,7 +164,8 @@ struct UndoHistory: Sendable {
         let to = Array(after.utf16)
         let spans = UndoSpans.diff(from, to)
         guard !spans.isEmpty else { return }
-        done.append(Step(file: file, spans: spans, before: Self.hash(from), after: Self.hash(to)))
+        recorded += 1
+        done.append(Step(file: file, spans: spans, before: Self.hash(from), after: Self.hash(to), serial: recorded))
         if done.count > limit {
             done.removeFirst()
         }

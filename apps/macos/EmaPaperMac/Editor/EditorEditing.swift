@@ -523,8 +523,11 @@ extension EditorController {
         Task {
             await closeEditor()
             let before = (model.text(.document), model.text(.notes))
+            let recorded = model.undoStepsRecorded
             await action()
-            if (model.text(.document), model.text(.notes)) != before, model.canUndo {
+            // Only a step this action recorded and kept: a change it made without one, or whose
+            // step a reload after a conflict dropped, would otherwise put an older step under ⌘Z.
+            if (model.text(.document), model.text(.notes)) != before, let last = model.lastUndoSerial, last > recorded {
                 registerUndo()
             }
         }

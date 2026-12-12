@@ -72,12 +72,15 @@ final class WindowState {
         guard let last = backStack.popLast() else { return }
         forwardStack.append(place)
         place = last
+        // A query belongs to the folder it was typed in, as `go` has it.
+        search = ""
     }
 
     func forward() {
         guard let next = forwardStack.popLast() else { return }
         backStack.append(place)
         place = next
+        search = ""
     }
 
     /// The folder a sidebar row stands for, the Trash, or a recent document.

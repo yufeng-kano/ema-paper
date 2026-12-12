@@ -428,7 +428,7 @@ final class LibraryModel {
         undoManager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
                 model.registerRedo(step)
-                Task { await model.undo() }
+                model.replay(step, redo: false)
             }
         }
         undoManager.setActionName(Self.actionName(step.tool))
@@ -439,20 +439,41 @@ final class LibraryModel {
         undoManager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
                 model.registerUndo(step)
-                Task { await model.redo() }
+                model.replay(step, redo: true)
             }
         }
         undoManager.setActionName(Self.actionName(step.tool))
+    }
+
+    /// The undo manager's undos and redos, one after another: each waits for the one before
+    /// it to be answered, so it sees the stacks as the server left them.
+    @ObservationIgnored private var replays: Task<Void, Never>?
+
+    /// Takes back (or does again) the top step, while the step the menu named is still on
+    /// its stack. One the server refused was dropped: the menu's action for it does nothing,
+    /// rather than replay another step under its name.
+    private func replay(_ step: FileHistory.Step, redo: Bool) {
+        let previous = replays
+        replays = Task { [weak self] in
+            await previous?.value
+            guard let self, (redo ? history.redoSteps : history.undoSteps).contains(step) else { return }
+            if redo {
+                await self.redo()
+            } else {
+                await undo()
+            }
+        }
     }
 
     /// *Undo* in the status note: through the undo manager while its top action is the
     /// library's, so its redo stays in step; else straight from the stack.
     func undoFromNote() {
         note = nil
-        if let undoManager, undoManager.canUndo, let top = history.undoSteps.last, undoManager.undoActionName == Self.actionName(top.tool) {
+        guard let top = history.undoSteps.last else { return }
+        if let undoManager, undoManager.canUndo, undoManager.undoActionName == Self.actionName(top.tool) {
             undoManager.undo()
         } else {
-            Task { await undo() }
+            replay(top, redo: false)
         }
     }
 
@@ -541,9 +562,10 @@ final class LibraryModel {
         await uploadTask?.value
     }
 
-    /// One file at a time. A 429 is back-pressure and a request that never reached the
-    /// server a dropped connection: the file waits, longer each time, and goes again.
-    /// Anything else the server refuses drops it with its message.
+    /// One file at a time. A 429 is back-pressure and a network failure a dropped
+    /// connection: the file waits, longer each time, and goes again. Anything else, the
+    /// server's refusal or a request that can never go (a blocked or untrusted address),
+    /// drops it with its message.
     private func drainUploads() async {
         while let next = uploads.first {
             var wait = uploadWait
@@ -556,7 +578,7 @@ final class LibraryModel {
                     }
                     break attempts
                 } catch let refusal as APIError where refusal.status == 429 {
-                } catch let failure as URLError where failure.code != .cancelled {
+                } catch let failure as URLError where Self.transientFailures.contains(failure.code) {
                 } catch is CancellationError {
                     return
                 } catch {
@@ -576,6 +598,14 @@ final class LibraryModel {
             await load()
         }
     }
+
+    /// The failures a later try can get past: the network's, not the request's.
+    private static let transientFailures: Set<URLError.Code> = [
+        .timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
+        .cannotFindHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+        // A handshake cut short, and an answer cut off, are the connection's too.
+        .secureConnectionFailed, .badServerResponse,
+    ]
 
     private func setUploadState(_ id: UUID, _ state: PendingUpload.State) {
         if let index = uploads.firstIndex(where: { $0.id == id }) {

@@ -45,12 +45,25 @@ struct MainWindow: View {
                 state.heldAction = nil
             }
         }
-        // The library's steps go on the window's undo manager: the Edit menu, ⌘Z and ⇧⌘Z.
+        // The library's steps go on the undo manager of the main window in front: the Edit
+        // menu, ⌘Z and ⇧⌘Z. The windows share the one library, so the key one takes it.
         .task(id: undoManager.map(ObjectIdentifier.init)) {
-            library.undoManager = undoManager
+            if activeState == .key || library.undoManager == nil {
+                library.undoManager = undoManager
+            }
             state.library = library
         }
-        .onDisappear { undoManager?.removeAllActions(withTarget: library) }
+        .onChange(of: activeState) {
+            if activeState == .key {
+                library.undoManager = undoManager
+            }
+        }
+        .onDisappear {
+            undoManager?.removeAllActions(withTarget: library)
+            if library.undoManager === undoManager {
+                library.undoManager = nil
+            }
+        }
         // `files?folder=…` and `files?document=…` from outside the app.
         .onOpenURL { url in
             if let address = FilesAddress(url) {
@@ -62,10 +75,10 @@ struct MainWindow: View {
             guard activeState != .inactive else { return }
             await app.loadMeUntilAnswered()
         }
-        // Read when the window opens. The reads every 2 s while a parse is on its way are the
-        // app's (`AppModel.pollParses`): a document's own window may outlive this one.
+        // Read when the window opens, the Trash with it. The reads every 2 s while a parse is
+        // on its way are the app's (`AppModel.pollParses`): a document's own window may
+        // outlive this one.
         .task { await library.load() }
-        .task { await library.loadTrash() }
     }
 
     @ViewBuilder

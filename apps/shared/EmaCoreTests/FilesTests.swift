@@ -315,6 +315,88 @@ enum FilesFixture {
         #expect(!model.history.canUndo && !model.history.canRedo)
     }
 
+    /// The Edit menu's actions take back only the step they name: once the server refused a
+    /// step, its redo does nothing rather than redo the step under it.
+    @Test @MainActor func aMenuActionWhoseStepWasDroppedDoesNothing() async throws {
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let undos = Locked(0)
+        let model = FilesFixture.model(recording: sent) { request, _ in
+            switch request.url!.path() {
+            case "/v1/library/move": FilesFixture.organized(#"{"type": "move", "moves": [{"item": {"kind": "file", "id": 35}, "from": null, "to": 12, "fromName": "ideas.md", "toName": "ideas.md"}]}"#)
+            case "/v1/library/trash": FilesFixture.organized(#"{"type": "trash", "items": [{"kind": "file", "id": 34}]}"#)
+            case "/v1/library/undo":
+                // The first undo goes; the second is refused.
+                undos.withLock { $0 += 1; return $0 } == 1
+                    ? FilesFixture.organized("null")
+                    : .json(#"{"error": {"type": "invalid_request", "message": "It was moved since."}}"#, status: 409)
+            default: nil
+            }
+        }
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        model.undoManager = manager
+        await model.load()
+        manager.beginUndoGrouping()
+        await model.move([.document(35)], to: 12)
+        manager.endUndoGrouping()
+        manager.beginUndoGrouping()
+        await model.trash([.document(34)])
+        manager.endUndoGrouping()
+        // The trash goes back; the move is refused and dropped.
+        manager.undo()
+        for _ in 0..<100 where !model.history.canRedo {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        manager.undo()
+        // The step leaves the stack as it is sent; the refusal comes after.
+        for _ in 0..<100 where model.error == nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.error == "It was moved since.")
+        #expect(model.history.redoSteps.map(\.tool) == ["trash"])
+        // The menu's Redo names the move, which is gone: nothing is redone.
+        #expect(manager.redoActionName == LibraryModel.actionName("move"))
+        manager.redo()
+        try await Task.sleep(for: .milliseconds(200))
+        let redos = try sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.map { try FilesFixture.json($0.body) }.filter { $0["redo"] != nil }
+        #expect(redos.isEmpty)
+        #expect(model.history.redoSteps.map(\.tool) == ["trash"])
+    }
+
+    /// ⌘Z then ⇧⌘Z before the undo is answered: the redo waits for it and then goes, so
+    /// neither key is lost.
+    @Test @MainActor func aRedoPressedBeforeItsUndoIsAnsweredWaitsForIt() async throws {
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let model = FilesFixture.model(recording: sent) { request, _ in
+            switch request.url!.path() {
+            case "/v1/library/trash":
+                return FilesFixture.organized(#"{"type": "trash", "items": [{"kind": "file", "id": 34}]}"#)
+            case "/v1/library/undo":
+                // Slow enough that the redo is pressed while the undo is out.
+                Thread.sleep(forTimeInterval: 0.2)
+                return FilesFixture.organized("null")
+            default:
+                return nil
+            }
+        }
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        model.undoManager = manager
+        await model.load()
+        manager.beginUndoGrouping()
+        await model.trash([.document(34)])
+        manager.endUndoGrouping()
+        manager.undo()
+        manager.redo()
+        for _ in 0..<200 where sent.withLock({ $0 }).filter({ $0.path == "/v1/library/undo" }).count < 2 || !model.history.canUndo {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let replays = try sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.map { try FilesFixture.json($0.body) }
+        #expect(replays.map { $0["redo"] != nil } == [false, true])
+        #expect(model.history.undoSteps.map(\.tool) == ["trash"])
+        #expect(!model.history.canRedo)
+    }
+
     /// A row already in the destination, and a folder into its own subtree, are left out:
     /// nothing is sent for them.
     @Test @MainActor func aMoveLeavesOutWhatCannotMove() async throws {
