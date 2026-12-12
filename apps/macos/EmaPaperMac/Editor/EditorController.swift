@@ -428,17 +428,70 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
 
     /// The boxes a range's glyphs take on each of its lines: round the line's baseline, from
     /// the font's ascender to its descender with `pad` over and under, not the line's whole
-    /// height, which the leading and a formula make taller.
+    /// height, which the leading and a formula make taller. Across, from the first glyph to
+    /// the last: TextKit puts the edge between two characters inside the gap a kern (inline
+    /// code's room) or the space between CJK and Latin text leaves, so a line's piece ends
+    /// where the edge inside it, after its first character or before its last, is less or
+    /// plus that character's own advance. A piece of one character is centred in its frame;
+    /// the space a line breaks after is left out, as it draws nothing.
     func glyphRects(_ range: NSRange, font: NSFont, pad: CGFloat) -> [CGRect] {
-        guard range.length > 0, let textRange = textRange(range) else { return [] }
+        guard range.length > 0, let textRange = textRange(range), let storage = textView.textStorage else { return [] }
         let origin = textView.textContainerOrigin
-        var rects: [CGRect] = []
-        layoutManager.enumerateTextSegments(in: textRange, type: .standard, options: [.rangeNotRequired]) { _, frame, baseline, _ in
-            let top = frame.minY + origin.y + baseline - font.ascender - pad
-            rects.append(CGRect(x: frame.minX + origin.x, y: top, width: frame.width, height: font.ascender - font.descender + 2 * pad))
+        var pieces: [(range: NSRange, frame: CGRect, baseline: CGFloat)] = []
+        layoutManager.enumerateTextSegments(in: textRange, type: .standard, options: []) { segment, frame, baseline, _ in
+            if let segment {
+                let start = offset(segment.location)
+                pieces.append((NSRange(location: start, length: offset(segment.endLocation) - start), frame.offsetBy(dx: origin.x, dy: origin.y), baseline))
+            }
             return true
         }
-        return rects
+        let string = storage.string as NSString
+        return pieces.enumerated().map { index, piece in
+            var end = NSMaxRange(piece.range)
+            if index < pieces.count - 1, end - 1 > piece.range.location, string.character(at: end - 1) == 0x20 {
+                end -= 1
+            }
+            let first = string.rangeOfComposedCharacterSequence(at: piece.range.location)
+            let last = string.rangeOfComposedCharacterSequence(at: max(piece.range.location, end - 1))
+            let advance = { (character: NSRange) -> CGFloat in
+                let face = storage.attribute(.font, at: character.location, effectiveRange: nil) as? NSFont ?? font
+                return string.substring(with: character).size(withAttributes: [.font: face]).width
+            }
+            var minX = piece.frame.midX - advance(first) / 2
+            var maxX = piece.frame.midX + advance(first) / 2
+            if first != last, let afterFirst = rects(first, type: .standard).first, let beforeLast = rects(last, type: .standard).first {
+                minX = afterFirst.maxX - advance(first)
+                maxX = beforeLast.minX + advance(last)
+            }
+            let top = piece.frame.minY + piece.baseline - font.ascender - pad
+            return CGRect(x: minX, y: top, width: maxX - minX, height: font.ascender - font.descender + 2 * pad)
+        }
+    }
+
+    /// Inline code's chips, one per line the run takes: its glyphs' boxes with the room
+    /// restyle keeps beside them (`ProseRenderer.codeRoom`), after the run's last glyph and
+    /// before its first where that room is on the same line: the kern of the character
+    /// before, or the indent of a paragraph that opens with code. A run that starts a line
+    /// it wrapped onto, or goes on to the next, is flush with its text there, inside the
+    /// column.
+    func chipRects(_ run: NSRange, font: NSFont) -> [CGRect] {
+        var chips = glyphRects(run, font: font, pad: 1)
+        guard !chips.isEmpty, let storage = textView.textStorage else { return [] }
+        let room = ProseRenderer.codeRoom
+        let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: run.location, length: 0))
+        var roomBefore = false
+        if run.location == paragraph.location {
+            let style = storage.attribute(.paragraphStyle, at: run.location, effectiveRange: nil) as? NSParagraphStyle
+            roomBefore = (style?.firstLineHeadIndent ?? 0) >= room
+        } else if let before = rects(NSRange(location: run.location - 1, length: 1), type: .standard).first,
+                  let first = rects(NSRange(location: run.location, length: 1), type: .standard).first {
+            roomBefore = abs(before.minY - first.minY) < 0.5
+        }
+        if roomBefore {
+            chips[0] = CGRect(x: chips[0].minX - room, y: chips[0].minY, width: chips[0].width + room, height: chips[0].height)
+        }
+        chips[chips.count - 1].size.width += room
+        return chips
     }
 
     /// The frames of the layout fragments a range covers, laid out if need be.
@@ -701,13 +754,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             NSColor.separatorColor.setFill()
             CGRect(x: textView.textContainerOrigin.x, y: frame.minY, width: column, height: 1).fill()
         }
-        // Inline code on a rounded chip, over the room its kern keeps on either side.
+        // Inline code on a rounded chip, over the room restyle keeps beside it (`chipRects`).
         storage.enumerateAttribute(.emaMarks, in: NSRange(location: location, length: max(0, end - location))) { value, range, _ in
             guard InlineMarks(rawValue: value as? Int ?? 0).contains(.code), let font = storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
             (NSColor(named: "Chip") ?? .quaternarySystemFill).setFill()
-            let room = ProseRenderer.codeRoom
-            for rect in glyphRects(range, font: font, pad: 1) {
-                NSBezierPath(roundedRect: CGRect(x: rect.minX - room, y: rect.minY, width: rect.width + room, height: rect.height), xRadius: 4, yRadius: 4).fill()
+            for rect in chipRects(range, font: font) {
+                NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
             }
         }
         storage.enumerateAttribute(.emaLeader, in: NSRange(location: location, length: max(0, end - location))) { value, range, _ in

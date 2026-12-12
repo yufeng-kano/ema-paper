@@ -32,7 +32,9 @@ enum ProseRenderer {
     /// The room inline code keeps on either side for its chip.
     static let codeRoom: CGFloat = 4
 
-    static func attributed(_ lines: [ProseLine], type: ReaderType, dark: Bool) -> NSMutableAttributedString {
+    /// `roomForCode` false keeps no room beside inline code, for text drawn as a whole
+    /// string (a table cell), where no chip is drawn under it.
+    static func attributed(_ lines: [ProseLine], type: ReaderType, dark: Bool, roomForCode: Bool = true) -> NSMutableAttributedString {
         let out = NSMutableAttributedString()
         for (index, line) in lines.enumerated() {
             let lineAttributes: [NSAttributedString.Key: Any] = [.emaLine: line.style.encoded]
@@ -49,7 +51,7 @@ enum ProseRenderer {
                 out.append(piece(run, lineAttributes))
             }
         }
-        restyle(out, type: type, dark: dark)
+        restyle(out, type: type, dark: dark, roomForCode: roomForCode)
         return out
     }
 
@@ -94,7 +96,8 @@ enum ProseRenderer {
     /// Fonts, paragraph styles and formula pictures from the text's own attributes: run
     /// after every edit, so a typed character takes its line's and its marks' look. Only
     /// `range` (whole lines) is touched; its last line takes the gap between blocks.
-    static func restyle(_ text: NSMutableAttributedString, type: ReaderType, dark: Bool, range: NSRange? = nil) {
+    /// `roomForCode` as in `attributed`.
+    static func restyle(_ text: NSMutableAttributedString, type: ReaderType, dark: Bool, range: NSRange? = nil, roomForCode: Bool = true) {
         let string = text.string as NSString
         let whole = range ?? NSRange(location: 0, length: string.length)
         var paragraphs: [(range: NSRange, enclosing: NSRange, style: LineStyle)] = []
@@ -126,6 +129,11 @@ enum ProseRenderer {
                 style.firstLineHeadIndent = max(line.quoted ? type.quoteIndent : 0, indent - markerWidth)
             } else {
                 style.firstLineHeadIndent = indent
+            }
+            // Inline code opening the line keeps its room before it in the indent: no
+            // character before it can take the kern.
+            if roomForCode, paragraph.range.length > 0, InlineMarks(rawValue: text.attribute(.emaMarks, at: paragraph.range.location, effectiveRange: nil) as? Int ?? 0).contains(.code) {
+                style.firstLineHeadIndent += codeRoom
             }
             style.headIndent = indent
             style.lineBreakStrategy = .standard
@@ -180,6 +188,7 @@ enum ProseRenderer {
             }
             // Inline code's room on either side, which its chip fills: the web's
             // `padding: 0 var(--space-1)`.
+            guard roomForCode else { continue }
             var code: [NSRange] = []
             text.enumerateAttribute(.emaMarks, in: range) { value, run, _ in
                 if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { code.append(run) }

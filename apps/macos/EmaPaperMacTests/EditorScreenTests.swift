@@ -81,6 +81,18 @@ import Testing
         [Results](#results)
         """
 
+    /// Inline code where its room is tight: opening a paragraph, starting a line it wraps
+    /// onto, wrapping itself, and between CJK characters.
+    static let code = """
+        `torch.compile` speeds up training when the graph is static, as in `DINO`.
+
+        The tokenizer is shared with the teacher network and is loaded from `ibot.models.VisionTransformerWithHead.fromPretrained` before training.
+
+        A long span wraps: `torch.compile(model, mode="max-autotune", fullgraph=True, dynamic=False, backend="inductor", options={"epilogue_fusion": True})` and the text goes on.
+
+        我們沿用`DINO`的教師網路。
+        """
+
     /// A picture the figure route answers with: a framed diagram in two inks.
     static let figurePNG: Data = {
         let image = NSImage(size: CGSize(width: 800, height: 360), flipped: false) { rect in
@@ -243,6 +255,18 @@ import Testing
         let view = EditorView(model: model, file: .document).defaultAppStorage(defaults)
         for dark in [false, true] {
             try await ScreenTests.show("editor-wide-find\(dark ? "-dark" : "")", view, app: app, size: CGSize(width: 1440, height: 900), dark: dark) { model.isLoaded && !model.hits.isEmpty }
+        }
+    }
+
+    /// Inline code where its room is tight (`code`), its find hits marked: each chip round
+    /// its glyphs and inside the column, each hit's box on its word.
+    @Test @MainActor func inlineCode() async throws {
+        for dark in [false, true] {
+            let app = Self.app(document: Self.code)
+            let model = Self.model(app)
+            model.findQuery = "DINO"
+            try await ScreenTests.show("editor-code\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) { model.isLoaded && !model.hits.isEmpty }
+            #expect(model.hits.count == 2)
         }
     }
 
@@ -523,6 +547,87 @@ import Testing
             if line.typographicBounds.maxY - line.glyphOrigin.y > -font.descender + 4 { deeper += 1 }
         }
         #expect(deeper >= 1)
+    }
+
+    /// A find hit's box spans its word's glyphs: not the room a kern keeps after inline code
+    /// or before it, nor the space TextKit puts between CJK and Latin text, which sit
+    /// between two characters' frames.
+    @Test @MainActor func findHitsSpanTheirGlyphs() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document, document: Self.code)
+        defer { window.close() }
+        let storage = try #require(controller.textView.textStorage)
+        var measured = 0
+        for query in ["DINO", "沿用", "static, as in"] {
+            model.findQuery = query
+            Self.update(controller, model)
+            for hit in model.hits {
+                guard let found = hit.range, let block = controller.range(of: hit.at) else { continue }
+                let range = NSRange(location: block.location + found.location, length: found.length)
+                let font = try #require(storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
+                let box = try #require(controller.glyphRects(range, font: font, pad: 2).first)
+                let plain = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
+                plain.removeAttribute(.kern, range: NSRange(location: 0, length: plain.length))
+                #expect(abs(box.width - plain.size().width) < 0.5, "\(query): \(box.width) against \(plain.size().width)")
+                measured += 1
+            }
+        }
+        #expect(measured == 4)
+    }
+
+    /// Inline code's chip takes the room restyle keeps beside its glyphs, the same on either
+    /// side, and stays in the column where there is none: code opening a paragraph is
+    /// indented by the room, a run starting or continuing a wrapped line is flush with the
+    /// text.
+    @Test @MainActor func inlineCodeChipsStayInTheColumn() async throws {
+        let (_, controller, window) = try await Self.laidOut(.document, document: Self.code)
+        defer { window.close() }
+        let storage = try #require(controller.textView.textStorage)
+        let left = controller.textView.textContainerOrigin.x
+        let room = ProseRenderer.codeRoom
+        var runs: [NSRange] = []
+        storage.enumerateAttribute(.emaMarks, in: NSRange(location: 0, length: storage.length)) { value, run, _ in
+            if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { runs.append(run) }
+        }
+        try #require(runs.count == 5)
+        var chips: [[CGRect]] = []
+        var glyphs: [[CGRect]] = []
+        for run in runs {
+            let font = try #require(storage.attribute(.font, at: run.location, effectiveRange: nil) as? NSFont)
+            glyphs.append(controller.glyphRects(run, font: font, pad: 1))
+            chips.append(controller.chipRects(run, font: font))
+            try #require(chips.last?.count == glyphs.last?.count)
+            for chip in chips.last ?? [] {
+                #expect(chip.minX >= left - 0.5)
+            }
+            #expect(abs((chips.last?.last?.maxX ?? 0) - (glyphs.last?.last?.maxX ?? 0) - room) < 0.5)
+        }
+        // Opening its paragraph: the first line indented by the room, the chip at the column.
+        #expect(abs(glyphs[0][0].minX - (left + room)) < 0.5)
+        #expect(abs(chips[0][0].minX - left) < 0.5)
+        // In the line, and between CJK characters: the room on either side.
+        for index in [1, 4] {
+            #expect(glyphs[index].count == 1)
+            #expect(abs(glyphs[index][0].minX - chips[index][0].minX - room) < 0.5)
+        }
+        // Starting the line it wrapped onto: flush with the text at the column.
+        let before = try #require(controller.rects(NSRange(location: runs[2].location - 1, length: 1), type: .standard).first)
+        let first = try #require(controller.rects(NSRange(location: runs[2].location, length: 1), type: .standard).first)
+        try #require(before.minY < first.minY)
+        #expect(abs(chips[2][0].minX - left) < 0.5)
+        // Wrapping: each line after the first flush with the text at the column; the first
+        // ends at its last glyph, not over the space the line breaks after.
+        try #require(glyphs[3].count > 1)
+        for chip in chips[3].dropFirst() {
+            #expect(abs(chip.minX - left) < 0.5)
+        }
+        let text = storage.string as NSString
+        let breakAfter = try #require((runs[3].location..<NSMaxRange(runs[3])).first { location in
+            let space = controller.rects(NSRange(location: location, length: 1), type: .standard).first
+            let next = controller.rects(NSRange(location: location + 1, length: 1), type: .standard).first
+            return text.character(at: location) == 0x20 && (space?.minY ?? 0) < (next?.minY ?? 0)
+        })
+        let lastGlyph = try #require(controller.rects(NSRange(location: breakAfter - 1, length: 1), type: .standard).first)
+        #expect(chips[3][0].maxX <= lastGlyph.maxX + 0.5)
     }
 
     /// The backlink marker follows its block when the text above it is laid out anew (the
