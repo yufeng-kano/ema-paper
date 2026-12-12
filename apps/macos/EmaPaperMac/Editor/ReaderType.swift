@@ -119,15 +119,16 @@ struct ReaderMeasure: Equatable {
         return margins == ReaderMargins.none || pane <= 900 ? 32 : 40
     }
 
-    /// The column's width in a pane `pane` wide.
-    func column(pane: CGFloat) -> CGFloat {
-        let inner = max(0, pane - 2 * padding(pane: pane))
+    /// The column's width in a pane `pane` wide, of which a legacy scroller takes `scroller`
+    /// at its right. The pane's own width picks the padding and the step.
+    func column(pane: CGFloat, scroller: CGFloat = 0) -> CGFloat {
+        let inner = max(0, pane - scroller - 2 * padding(pane: pane))
         if isColumn || pane <= 900 { return inner }
         return (inner * fraction).rounded()
     }
 
-    /// The left edge of the column.
-    func inset(pane: CGFloat) -> CGFloat {
-        ((pane - column(pane: pane)) / 2).rounded(.down)
+    /// The left edge of the column, centred in what the scroller leaves.
+    func inset(pane: CGFloat, scroller: CGFloat = 0) -> CGFloat {
+        ((pane - scroller - column(pane: pane, scroller: scroller)) / 2).rounded(.down)
     }
 }

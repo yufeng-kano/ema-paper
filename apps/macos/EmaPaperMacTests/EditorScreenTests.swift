@@ -120,14 +120,18 @@ import Testing
     static let theirNotes = "# Reading notes\n\n- check eq. 1\n- edited on the web meanwhile"
 
     /// The app on stub answers; the texts saved go to `saved`, each answered with a new
-    /// revision. `failing` answers the document's text with a 500; `notesConflict` refuses
-    /// a notes save with a 409, the notes read afterwards being `theirNotes`.
-    @MainActor static func app(saved: Locked<[String]>? = nil, failing: Bool = false, notesConflict: Bool = false, document: String = markdown) -> AppModel {
+    /// revision. `failing` answers the document's text with a 500, `failingSave` every save;
+    /// `notesConflict` refuses a notes save with a 409, the notes read afterwards being
+    /// `theirNotes`.
+    @MainActor static func app(saved: Locked<[String]>? = nil, failing: Bool = false, failingSave: Bool = false, notesConflict: Bool = false, document: String = markdown) -> AppModel {
         let figure = figurePNG
         let notesChanged = Locked(false)
         let (session, config) = StubURLProtocol.session { request, body in
             let path = request.url!.path()
             if request.httpMethod == "PUT" {
+                if failingSave {
+                    return .json(#"{"error": {"type": "internal", "message": "The server could not write the file"}}"#, status: 500)
+                }
                 if notesConflict, path.hasSuffix("/notes.md") {
                     notesChanged.withLock { $0 = true }
                     return .json(#"{"error": {"type": "revision_conflict", "message": "The notes changed"}}"#, status: 409)
@@ -216,6 +220,46 @@ import Testing
             #expect(model.topBlock == target)
             #expect(model.wayBack?.at == model.placed[0].at)
             #expect(model.editing == nil)
+        }
+    }
+
+    /// The way back in a pane as narrow as the document beside the notes: one line, the
+    /// title cut in its middle, inside the pane.
+    @Test @MainActor func wayBackInANarrowPane() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let model = Self.model(app)
+            var target: BlockAt?
+            try await ScreenTests.show("editor-way-back-narrow\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, size: CGSize(width: 360, height: 560), dark: dark) {
+                if target == nil, model.isLoaded, model.topBlock != nil, let results = model.placed.first(where: { $0.block.src == "## Results" }) {
+                    target = results.at
+                    model.jump(to: results.at, wash: false)
+                }
+                return target != nil && model.scrollRequest == nil && model.topBlock == target
+            }
+            #expect(model.wayBack?.heading == "iBOT: Image BERT Pre-Training with Online Tokenizer")
+        }
+    }
+
+    /// A save that failed: the reason on a pill at the pane's foot, the text kept.
+    @Test @MainActor func notSaved() async throws {
+        for dark in [false, true] {
+            let app = Self.app(failingSave: true)
+            let model = Self.model(app)
+            var edited = false
+            try await ScreenTests.show("editor-not-saved\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) {
+                if !edited, model.isLoaded, let paragraph = model.placed.first(where: { $0.block.src.hasPrefix("We study") }) {
+                    edited = true
+                    Task {
+                        await model.open(BlockRef(file: .document, at: paragraph.at))
+                        model.liveEdit(paragraph.block.src + " Edited.")
+                        await model.close()
+                    }
+                }
+                return model.saver(.document).failure != nil
+            }
+            #expect(model.saver(.document).isDirty)
+            #expect(model.text(.document).contains("as in `DINO`. Edited."))
         }
     }
 
@@ -827,10 +871,10 @@ import Testing
         let original = model.text(.document)
         let quote = try #require(model.placed.first { $0.block.src.hasPrefix("> A tokenizer") }).at
         controller.act { await model.delete(.document, first: quote, last: quote) }
-        for _ in 0..<160 where model.text(.document) == original {
+        // The step is registered once the action's save settled, after the text changed.
+        for _ in 0..<160 where model.text(.document) == original || window.undoManager?.canUndo != true {
             try await Task.sleep(for: .milliseconds(25))
         }
-        try await Task.sleep(for: .milliseconds(50))
         #expect(!model.text(.document).contains("> A tokenizer"))
         let undo = try #require(window.undoManager)
         #expect(undo.canUndo)

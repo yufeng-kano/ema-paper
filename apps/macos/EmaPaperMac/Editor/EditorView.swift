@@ -87,14 +87,15 @@ struct EditorView: View {
 
     // MARK: The way back and the status note
 
-    /// Each on the pane's pill (`PanePill`), as the original's page indicator and way back.
+    /// Each on the pane's pill (`PanePill`), as the original's page indicator and way back,
+    /// at most the pane's width less 32 pt.
     @ViewBuilder
     private var bottomNotes: some View {
         VStack(spacing: 8) {
+            // Why this pane's file failed to save; the toolbar says *Not saved* after the name.
             if model.saver(file).isDirty, let failure = model.saver(file).failure {
                 Label {
-                    // A key of placeholders alone, with nothing to translate: the words are the parts'.
-                    Text("\(Text("editor.not_saved").bold())\(Text(verbatim: " · \(failure)"))")
+                    Text(verbatim: failure)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
@@ -121,15 +122,22 @@ struct EditorView: View {
                 .onTapGesture { model.dismissStatus() }
             }
             if file == .document, let way = model.wayBack {
+                let title = way.heading.map { String(localized: "editor.back.heading \($0)") } ?? String(localized: "editor.back.top")
                 Button {
                     model.back()
                 } label: {
-                    Label(way.heading.map { String(localized: "editor.back.heading \($0)") } ?? String(localized: "editor.back.top"), systemImage: "arrow.uturn.left")
+                    // One line, cut in the middle so the closing quote stays; the whole text
+                    // is its tooltip.
+                    Label(title, systemImage: "arrow.uturn.left")
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                         .modifier(PanePill())
                 }
                 .buttonStyle(.plain)
+                .help(title)
             }
         }
+        .padding(.horizontal, 16)
         .padding(.bottom, 16)
         .animation(.default, value: model.status)
     }

@@ -60,7 +60,7 @@ The copy is editable once `GET /api/library/documents/{id}/content` has answered
   - A block with no editor of its own (a contents run, a quote holding a formula, code or a table) opens as its source, byte for byte.
   - **Only changed blocks are rewritten.** The editor's content is serialized in the web's canonical form; when that equals the canonical form of the block as opened, the block's own bytes are written back. A block emptied is deleted. Enter makes new blocks, written as blocks of their own.
 - **Saving.** 1.2 s after the last change, `PUT /api/library/documents/{id}/content` with `{markdown, base_revision}`. A block action is saved at once.
-  - Silent while saves succeed: only *Not saved* is drawn, beside the title, with the reason under the toolbar.
+  - Silent while saves succeed: only *Not saved* is drawn, beside the title, with the reason on a pill at the foot of the pane.
   - **409 `revision_conflict`**: the content is read again, an open editor is closed and its draft dropped, the undo steps on the document go, and the status note says *The document changed underneath you*.
   - Any other failure keeps the text as unsaved work: the next edit retries it, and leaving the document retries it once more.
   - One save is out at a time. A save asked for meanwhile (a pause in typing, a block action, leaving) waits for it, then sends the text as it is then, even when that save failed; the text that just failed is not sent again at once.

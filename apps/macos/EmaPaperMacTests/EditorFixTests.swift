@@ -349,6 +349,83 @@ import Testing
         #expect(brightness(atY: (top.maxY + bottom.minY) / 2) > 0.97)
     }
 
+    /// A legacy scroller that comes once the text is drawn narrows the pane, the scroll view's
+    /// frame unchanged: the column is measured again for what the scroller leaves, so a
+    /// block's frame (the wash's, the selected blocks') and a contents row's page number keep
+    /// to the text.
+    @Test @MainActor func columnFollowsALegacyScroller() async throws {
+        let contents = "Introduction . . . . . . 1\nMethod . . . . . . 3\nResults . . . . . . 12"
+        let app = Self.app(document: EditorScreenTests.markdown + "\n\n## Contents\n\n" + contents)
+        let model = EditorModel(documentID: 77, api: app.api, caches: app.caches, userID: 7, defaults: UserDefaults(suiteName: UUID().uuidString)!, saveDelay: .milliseconds(50))
+        await model.load()
+        let controller = EditorController(model: model, file: .document, hooks: EditorHooks())
+        let scrollView = controller.scrollView
+        scrollView.scrollerStyle = .legacy
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        // Measured while the text is empty, with no scroller; then the text comes.
+        window.contentView = scrollView
+        EditorScreenTests.update(controller, model)
+        let measure = ReaderMeasure(margins: .standard)
+        let pane = scrollView.frame.width
+        try await Self.wait {
+            window.layoutIfNeeded()
+            return scrollView.contentSize.width < pane && controller.textView.textContainerInset.width == measure.inset(pane: pane, scroller: pane - scrollView.contentSize.width)
+        }
+        let scroller = pane - scrollView.contentSize.width
+        #expect(scroller > 0)
+        #expect(controller.textView.textContainerInset.width == measure.inset(pane: pane, scroller: scroller))
+        #expect(abs(controller.columnWidth - measure.column(pane: pane, scroller: scroller)) <= 1)
+        let origin = controller.textView.textContainerOrigin
+        let results = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        let index = try #require(controller.drawnIndex(for: results))
+        let frame = try #require(controller.blockFrame(index))
+        #expect(frame.minX == origin.x)
+        #expect(frame.maxX == origin.x + controller.columnWidth)
+        // The last row's page number on its own line, inside the column.
+        let toc = try #require(model.placed.first { $0.block.src == contents }).at
+        let rows = try #require(controller.range(of: toc))
+        let text = controller.textView.string as NSString
+        let title = text.range(of: "Results", options: [], range: rows)
+        let page = text.range(of: "12", options: [], range: rows)
+        let titleRect = try #require(controller.rects(title, type: .standard).first)
+        let pageRect = try #require(controller.rects(page, type: .standard).first)
+        #expect(abs(pageRect.minY - titleRect.minY) < 0.5)
+        #expect(pageRect.maxX <= origin.x + controller.columnWidth + 0.5)
+    }
+
+    /// A numbered item's text starts where a bullet's does, at the list's indent, and its
+    /// wrapped lines start under its first; from 10 on the number pushes its text in, the
+    /// wrapped lines with it.
+    @Test @MainActor func listItemsKeepTheirTextEdge() async throws {
+        let long = "described at length, so that its text runs past the column's end and wraps onto a second line, as a long step in a paper does"
+        let items = (1...10).map { "\($0). Step \($0) is \(long)." }
+        let app = Self.app(document: "- A bullet item.\n\n" + items.joined(separator: "\n"), notes: "")
+        let (_, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let text = controller.textView.string as NSString
+        // The lines of the item holding `words`, from those words to the item's end.
+        func lines(_ words: String) throws -> [CGRect] {
+            let found = text.range(of: words)
+            try #require(found.location != NSNotFound)
+            let end = NSMaxRange(text.paragraphRange(for: found)) - 1
+            return controller.rects(NSRange(location: found.location, length: end - found.location), type: .standard)
+        }
+        let bullet = try #require(try lines("A bullet item.").first)
+        #expect(abs(bullet.minX - (controller.textView.textContainerOrigin.x + 20)) < 0.5)
+        for number in [1, 9] {
+            let item = try lines("Step \(number) is")
+            try #require(item.count >= 2)
+            #expect(abs(item[0].minX - bullet.minX) < 0.5)
+            #expect(abs(item[1].minX - item[0].minX) < 0.5)
+        }
+        let tenth = try lines("Step 10 is")
+        try #require(tenth.count >= 2)
+        #expect(tenth[0].minX > bullet.minX + 0.5)
+        #expect(abs(tenth[1].minX - tenth[0].minX) < 0.5)
+    }
+
     /// A box wider than the column hands a click on its sideways scroller to the scroller,
     /// and keeps every other click.
     @Test @MainActor func wideBoxScrollerTakesItsClicks() throws {
