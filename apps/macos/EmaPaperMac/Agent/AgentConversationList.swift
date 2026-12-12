@@ -63,6 +63,7 @@ struct AgentConversationList: View {
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .frame(width: 15)
+                        .accessibilityHidden(true)
                     Text("agent.new")
                         .font(.system(size: 13))
                 }

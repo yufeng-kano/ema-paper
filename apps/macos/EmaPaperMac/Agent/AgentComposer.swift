@@ -52,11 +52,6 @@ struct AgentComposer: View {
         return String(localized: "agent.placeholder.commands")
     }
 
-    /// The selection, a section, an attachment or one on its way: the chips above the text.
-    private var hasChips: Bool {
-        model.selection != nil || !model.sections.isEmpty || !model.attachments.isEmpty || model.attaching > 0
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             notices
@@ -66,8 +61,10 @@ struct AgentComposer: View {
                 }
             }
             VStack(alignment: .leading, spacing: 8) {
-                // The chips and the text start where the foot's first glyph does.
-                if hasChips {
+                // The chips, the command chip and the text start where the foot's first glyph
+                // does. The chips row shows only while there is a selection, a section, an
+                // attachment or one on its way.
+                if model.selection != nil || !model.sections.isEmpty || !model.attachments.isEmpty || model.attaching > 0 {
                     chips
                         .padding(.horizontal, 6)
                 }
@@ -78,7 +75,7 @@ struct AgentComposer: View {
                     }
                     field
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 6)
                 foot
             }
             .padding(.horizontal, 6)
@@ -217,7 +214,6 @@ struct AgentComposer: View {
                     .allowsHitTesting(false)
             }
         }
-        .padding(.horizontal, 2)
     }
 
     /// The keys the field hands over: Return sends or picks, the arrows, Tab and Esc work
@@ -262,8 +258,10 @@ struct AgentComposer: View {
 
     // MARK: The foot
 
-    /// Attach and Commands at the left, then the scope chip, which gives way first in a
-    /// narrow column; the model menu, the ring and Send or Stop at the right, which never do.
+    /// Attach and Commands at the left, then the scope chip; the model menu, the ring and
+    /// Send or Stop at the right. In a narrow column the chip and the model's name share what
+    /// is left and are cut short with an ellipsis, so the field never grows past the column;
+    /// the icons, the ring and Send keep their size.
     private var foot: some View {
         HStack(spacing: 0) {
             // The style on these two alone: the ring's card, a popover, would take it too.
@@ -278,62 +276,61 @@ struct AgentComposer: View {
                 Label {
                     Text("agent.commands")
                 } icon: {
-                    Text(verbatim: "/").font(.system(size: 15))
+                    Text(verbatim: "/")
                 }
             }
-            .buttonStyle(AgentIconButtonStyle(symbolSize: 14))
+            .buttonStyle(AgentIconButtonStyle(symbolSize: 15))
             .help(Text("agent.commands"))
             .accessibilityLabel(Text("agent.commands"))
             .disabled(model.liveTurnID != nil)
+            // Read as the context the message goes with, as the chips above the text are.
             scopeChip
                 .padding(.leading, 4)
-            // The chip takes its width before the gap does, and gives it up first in a narrow
-            // column: the controls at the right keep theirs.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text("agent.context.label"))
             Spacer(minLength: 6)
                 .layoutPriority(-1)
-            Group {
-                if !model.models.isEmpty || model.turnEffort != nil {
-                    AgentModelPill(model: model)
-                }
-                AgentContextRing(model: model, onCompact: onCompact)
-                if model.liveTurnID != nil {
-                    Button {
-                        Task { await model.stop() }
-                    } label: {
-                        Image(systemName: "stop.fill")
-                            .font(.system(size: 9))
-                            .foregroundStyle(Color(nsColor: .textBackgroundColor))
-                            .frame(width: 24, height: 24)
-                            .background(Color.primary, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, 2)
-                    .help(Text("agent.stop"))
-                    .accessibilityLabel(Text("agent.stop"))
-                    .keyboardShortcut(".", modifiers: .command)
-                } else {
-                    // The accent while it can send; a quiet gray while it cannot.
-                    let ready = model.canSend && !composing
-                    Button(action: onSend) {
-                        Group {
-                            if model.isSending {
-                                ProgressView().controlSize(.mini)
-                            } else {
-                                Image(systemName: "arrow.up").font(.system(size: 11, weight: .semibold))
-                            }
-                        }
-                        .foregroundStyle(ready ? Color.white : Color(nsColor: .tertiaryLabelColor))
-                        .frame(width: 24, height: 24)
-                        .background(ready ? Color.accentColor : Color.primary.opacity(0.07), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, 2)
-                    .help(Text("agent.send"))
-                    .accessibilityLabel(Text("agent.send"))
-                    .disabled(!model.canSend || composing)
-                }
+            if !model.models.isEmpty || model.turnEffort != nil {
+                AgentModelPill(model: model)
             }
-            .fixedSize()
+            AgentContextRing(model: model, onCompact: onCompact)
+            if model.liveTurnID != nil {
+                Button {
+                    Task { await model.stop() }
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Color(nsColor: .textBackgroundColor))
+                        .frame(width: 24, height: 24)
+                        .background(Color.primary, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 2)
+                .help(Text("agent.stop"))
+                .accessibilityLabel(Text("agent.stop"))
+                .keyboardShortcut(".", modifiers: .command)
+            } else {
+                // The accent while it can send; a quiet gray on the chip's fill while it cannot,
+                // the arrow still legible once the disabled button dims it.
+                let ready = model.canSend && !composing
+                Button(action: onSend) {
+                    Group {
+                        if model.isSending {
+                            ProgressView().controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.up").font(.system(size: 11, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(ready ? Color.white : Color(nsColor: .secondaryLabelColor))
+                    .frame(width: 24, height: 24)
+                    .background(ready ? Color.accentColor : Color.chip, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 2)
+                .help(Text("agent.send"))
+                .accessibilityLabel(Text("agent.send"))
+                .disabled(!model.canSend || composing)
+            }
         }
     }
 
@@ -375,6 +372,7 @@ private struct AgentErrorLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
+                .accessibilityHidden(true)
             Text(verbatim: text)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
@@ -526,12 +524,15 @@ private struct AgentModelPill: View {
                 }
             }
         } label: {
+            // In a narrow column the model's name is cut short; the effort stays whole.
             HStack(spacing: 4) {
                 Text(verbatim: modelName)
                     .foregroundStyle(.secondary)
+                    .truncationMode(.tail)
                 if let effort = model.turnEffort {
                     Text(verbatim: effortName(effort))
                         .foregroundStyle(.tertiary)
+                        .fixedSize()
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
@@ -547,7 +548,6 @@ private struct AgentModelPill: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
         .help(Text("agent.model"))
         .accessibilityLabel(Text("agent.model"))
         .accessibilityValue(model.turnEffort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(verbatim: modelName))
