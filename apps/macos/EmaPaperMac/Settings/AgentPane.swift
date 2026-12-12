@@ -221,20 +221,20 @@ private struct SettingsParseSections: View {
         let parse = model.agent("parse")
         Section {
             LabeledContent("settings.agent.model") {
-                VStack(alignment: .trailing, spacing: 2) {
-                    if let name = parse?.settings.model {
-                        Text(verbatim: name)
-                            .font(.system(size: 12).monospaced())
-                            .textSelection(.enabled)
-                    } else {
-                        Text("settings.agent.model.none")
-                    }
-                    // The coordinate convention the pipeline applies to the model.
-                    if let format = parse?.bbox?.format {
-                        Text(verbatim: format)
-                            .font(.system(size: 11).monospaced())
-                            .foregroundStyle(.secondary)
-                    }
+                if let name = parse?.settings.model {
+                    Text(verbatim: name)
+                        .font(.system(size: 12).monospaced())
+                        .textSelection(.enabled)
+                } else {
+                    Text("settings.agent.model.none")
+                }
+            }
+            // The coordinate convention the pipeline asks the model for, on a row of its own.
+            if let format = parse?.bbox?.format {
+                LabeledContent("settings.agent.bbox_format") {
+                    Text(verbatim: format)
+                        .font(.system(size: 12).monospaced())
+                        .textSelection(.enabled)
                 }
             }
             SettingsPromptRow(model: model, agentName: "parse", maxChars: limits?.promptMaxChars)
@@ -254,8 +254,11 @@ private struct SettingsParseSections: View {
             Text("settings.agent.fallback")
                 .settingsHeader()
         } footer: {
-            Text("settings.agent.fallback.note")
-                .settingsFooter()
+            // It speaks of the fallback: with none there is nothing for it to name.
+            if parse?.settings.fallbackModel != nil {
+                Text("settings.agent.fallback.note")
+                    .settingsFooter()
+            }
         }
         if let check = model.agent("check") {
             Section {
@@ -320,13 +323,25 @@ private struct SettingsChatSections: View {
         SettingsMemorySections(memories: store.memories, agents: model, maxChars: limits?.memoryMaxChars)
         SettingsMemoryFileSection(model: model)
         if let tools = chat?.tools, !tools.isEmpty {
-            Section {
-                SettingsChips(names: tools)
-            } header: {
-                Text("settings.agent.tools")
-                    .settingsHeader()
-            }
+            SettingsToolsSection(tools: tools)
         }
         SettingsExtensionsSections(model: store.extensions, agents: model, promptMaxChars: limits?.promptMaxChars)
+    }
+}
+
+/// *Tools*: the tools a turn of the reader's declares, in their order, read only: a row
+/// each, named as the subagent editor names them.
+struct SettingsToolsSection: View {
+    let tools: [String]
+
+    var body: some View {
+        Section {
+            ForEach(tools, id: \.self) { tool in
+                SettingsToolLabel(tool: tool)
+            }
+        } header: {
+            Text("settings.agent.tools")
+                .settingsHeader()
+        }
     }
 }

@@ -2142,6 +2142,125 @@
         }
       }
     },
+    "agent.tool.convert_file": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Convert a file"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轉換檔案"
+          }
+        }
+      }
+    },
+    "agent.tool.download_file": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Download a file"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下載檔案"
+          }
+        }
+      }
+    },
+    "agent.tool.insert_image": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Insert an image"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "插入圖片"
+          }
+        }
+      }
+    },
+    "agent.tool.memory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage memories"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理記憶"
+          }
+        }
+      }
+    },
+    "agent.tool.read_url": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read a URL"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讀取網址"
+          }
+        }
+      }
+    },
+    "agent.tool.search_papers": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search papers"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋論文"
+          }
+        }
+      }
+    },
+    "agent.tool.skill": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a skill"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用 skill"
+          }
+        }
+      }
+    },
     "agent.tool.str_replace_based_edit_tool": {
       "extractionState": "manual",
       "localizations": {
@@ -2155,6 +2274,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "讀取或編輯檔案"
+          }
+        }
+      }
+    },
+    "agent.tool.subagent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start a subagent"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動子代理"
           }
         }
       }
@@ -2189,6 +2325,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "查看頁面"
+          }
+        }
+      }
+    },
+    "agent.tool.web_search": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search the web"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜尋網頁"
           }
         }
       }
@@ -6061,6 +6214,22 @@
         }
       }
     },
+    "settings.agent.bbox_format": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coordinate format"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "座標格式"
+          }
+        }
+      }
+    },
     "settings.agent.cache_note": {
       "localizations": {
         "en": {
@@ -6121,6 +6290,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "取代後，預設提示詞裡接合頁面和修正格式的規則都不會送出，由你自己負責。"
+          }
+        }
+      }
+    },
+    "settings.agent.check.applies_next": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved changes apply from the next conversion."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存後，下一次轉換開始生效。"
           }
         }
       }
@@ -6553,22 +6738,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "提示詞 · 解析"
-          }
-        }
-      }
-    },
-    "settings.agent.prompt.tokens": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Insert"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "插入"
           }
         }
       }

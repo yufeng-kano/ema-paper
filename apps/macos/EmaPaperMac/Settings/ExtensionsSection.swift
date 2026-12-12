@@ -17,20 +17,52 @@ enum SettingsExtensionEditing: Identifiable {
     }
 }
 
-/// A subagent tool by the name the thread's steps give it.
-private func toolTitle(_ tool: String) -> Text {
+/// A tool's name, for the tools a chat turn declares (docs/chat.md § Tools); nil for one
+/// without a name here.
+func settingsToolName(_ tool: String) -> LocalizedStringKey? {
     switch tool {
-    case "view_page": Text("agent.tool.view_page")
-    case "view_figure": Text("agent.tool.view_figure")
-    case "str_replace_based_edit_tool": Text("agent.tool.str_replace_based_edit_tool")
-    case "bash": Text("agent.tool.bash")
-    default: Text(verbatim: tool)
+    case "view_page": "agent.tool.view_page"
+    case "view_figure": "agent.tool.view_figure"
+    case "str_replace_based_edit_tool": "agent.tool.str_replace_based_edit_tool"
+    case "bash": "agent.tool.bash"
+    case "skill": "agent.tool.skill"
+    case "subagent": "agent.tool.subagent"
+    case "memory": "agent.tool.memory"
+    case "web_search": "agent.tool.web_search"
+    case "search_papers": "agent.tool.search_papers"
+    case "read_url": "agent.tool.read_url"
+    case "download_file": "agent.tool.download_file"
+    case "convert_file": "agent.tool.convert_file"
+    case "insert_image": "agent.tool.insert_image"
+    default: nil
+    }
+}
+
+/// A tool as the settings show it, in the chat agent's Tools and in the subagent editor
+/// alike: its name, then its id monospaced in the secondary colour; a tool without a name by
+/// its id alone.
+struct SettingsToolLabel: View {
+    let tool: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let name = settingsToolName(tool) {
+                Text(name)
+                Text(verbatim: tool)
+                    .font(.system(size: 11).monospaced())
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(verbatim: tool)
+                    .font(.system(size: 12).monospaced())
+            }
+        }
     }
 }
 
 /// The Skills and Subagents tables (docs/ios-settings.md § Agent; web.md § The Agent
-/// section). A skill's two toggles save at once and are put back when refused; no row has a
-/// delete, which is the editor's.
+/// section), each with its *New* button at the group's foot, as Add Memory is. A skill's two
+/// toggles save at once and are put back when refused; no row has a delete, which is the
+/// editor's.
 struct SettingsExtensionsSections: View {
     let model: ExtensionsModel
     let agents: AgentSettingsModel
@@ -65,16 +97,13 @@ struct SettingsExtensionsSections: View {
                 .toggleStyle(.checkbox)
                 .padding(.vertical, 2)
             }
-        } header: {
             HStack {
-                Text("settings.skills")
-                    .settingsHeader()
-                Spacer()
                 Button("settings.skill.new", systemImage: "plus") { editing = .newSkill }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                Spacer()
             }
+        } header: {
+            Text("settings.skills")
+                .settingsHeader()
         } footer: {
             SettingsErrorText(message: model.error)
         }
@@ -109,16 +138,11 @@ struct SettingsExtensionsSections: View {
                 }
                 .padding(.vertical, 2)
             }
-        } header: {
-            // The editors hang on this one view: a modifier on a section reaches each row.
+            // The editors hang on this row, which is always there: a modifier on a section
+            // reaches each of its rows.
             HStack {
-                Text("settings.subagents")
-                    .settingsHeader()
-                Spacer()
                 Button("settings.subagent.new", systemImage: "plus") { editing = .newSubagent }
-                    .buttonStyle(.borderless)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                Spacer()
             }
             .sheet(item: $editing) { editing in
                 switch editing {
@@ -128,6 +152,9 @@ struct SettingsExtensionsSections: View {
                 case .subagent(let subagent): SettingsSubagentEditor(model: model, agents: agents, subagent: subagent, maxChars: promptMaxChars)
                 }
             }
+        } header: {
+            Text("settings.subagents")
+                .settingsHeader()
         }
     }
 }
@@ -230,10 +257,17 @@ struct SettingsSkillEditor: View {
                 .settingsSheetTitle()
             Form {
                 Section {
-                    TextField("settings.extension.name", text: $name)
-                        .font(.system(size: 12).monospaced())
-                        .autocorrectionDisabled()
-                        .disabled(builtin)
+                    if builtin {
+                        LabeledContent("settings.extension.name") {
+                            Text(verbatim: name)
+                                .font(.system(size: 12).monospaced())
+                                .textSelection(.enabled)
+                        }
+                    } else {
+                        TextField("settings.extension.name", text: $name)
+                            .font(.system(size: 12).monospaced())
+                            .autocorrectionDisabled()
+                    }
                     TextField("settings.skill.argument_hint", text: $argumentHint, prompt: Text("settings.skill.argument_hint.placeholder"))
                     VStack(alignment: .leading, spacing: 6) {
                         Text("settings.extension.when")
@@ -256,17 +290,29 @@ struct SettingsSkillEditor: View {
                 }
                 .toggleStyle(.switch)
                 Section {
-                    TextEditor(text: $bodyText, selection: $selection)
-                        .font(.system(size: 12).monospaced())
-                        .autocorrectionDisabled()
-                        .settingsEditorBox(placeholder: nil, isEmpty: bodyText.isEmpty, height: 200)
-                    HStack {
-                        Button("settings.skill.insert_arguments") {
-                            settingsInsertToken("$ARGUMENTS", into: &bodyText, selection: &selection)
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextEditor(text: $bodyText, selection: $selection)
+                            .font(.system(size: 12).monospaced())
+                            .autocorrectionDisabled()
+                            .settingsEditorBox(placeholder: nil, isEmpty: bodyText.isEmpty, height: 160)
+                        HStack {
+                            Button {
+                                settingsInsertToken("$ARGUMENTS", into: &bodyText, selection: &selection)
+                            } label: {
+                                Label {
+                                    Text(verbatim: "$ARGUMENTS")
+                                        .font(.system(size: 11).monospaced())
+                                } icon: {
+                                    Image(systemName: "plus")
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .help(Text("settings.skill.insert_arguments"))
+                            .accessibilityLabel(Text("settings.skill.insert_arguments"))
+                            Spacer()
+                            SettingsCharCount(count: settingsLength(bodyText), max: maxChars)
                         }
-                        .controlSize(.small)
-                        Spacer()
-                        SettingsCharCount(count: settingsLength(bodyText), max: maxChars)
                     }
                 } header: {
                     Text("settings.skill.body")
@@ -276,6 +322,10 @@ struct SettingsSkillEditor: View {
                 }
             }
             .formStyle(.grouped)
+            // The sheet is as tall as the form, but a window's height is whole points: the
+            // form may be a fraction of a point taller than its frame, which is no reason to
+            // show a scroller. The editors keep theirs (`settingsEditorBox`).
+            .scrollIndicators(.never)
             Divider()
             SettingsEditorFoot(
                 builtin: builtin, isNew: skill == nil, isDefault: isDefault, deleteTitle: "settings.skill.delete",
@@ -294,7 +344,9 @@ struct SettingsSkillEditor: View {
                 save()
             }
         }
-        .frame(width: 560, height: 640)
+        // As tall as its content: the sheet never scrolls, only the editors do.
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
         .interactiveDismissDisabled(isSaving)
         .confirmationDialog("settings.skill.delete", isPresented: $confirmsDelete) {
             Button("settings.skill.delete", role: .destructive) { delete() }
@@ -382,10 +434,17 @@ struct SettingsSubagentEditor: View {
                 .settingsSheetTitle()
             Form {
                 Section {
-                    TextField("settings.extension.name", text: $name)
-                        .font(.system(size: 12).monospaced())
-                        .autocorrectionDisabled()
-                        .disabled(builtin)
+                    if builtin {
+                        LabeledContent("settings.extension.name") {
+                            Text(verbatim: name)
+                                .font(.system(size: 12).monospaced())
+                                .textSelection(.enabled)
+                        }
+                    } else {
+                        TextField("settings.extension.name", text: $name)
+                            .font(.system(size: 12).monospaced())
+                            .autocorrectionDisabled()
+                    }
                     Picker("settings.agent.model", selection: $chosenModel) {
                         Text("settings.subagent.follows_conversation").tag(String?.none)
                         if let stored = chosenModel, !agents.models.contains(where: { $0.id == stored }) {
@@ -426,11 +485,8 @@ struct SettingsSubagentEditor: View {
                                 if on { tools.append(tool) } else { tools.removeAll { $0 == tool } }
                             }
                         )) {
-                            HStack(spacing: 6) {
-                                toolTitle(tool)
-                                Text(verbatim: tool)
-                                    .font(.system(size: 11).monospaced())
-                                    .foregroundStyle(.secondary)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                SettingsToolLabel(tool: tool)
                                 if tool == "str_replace_based_edit_tool", !writes {
                                     Text("settings.subagent.view_only")
                                         .font(.system(size: 11))
@@ -451,14 +507,16 @@ struct SettingsSubagentEditor: View {
                         .settingsHeader()
                 }
                 Section {
-                    TextEditor(text: $prompt)
-                        .font(.system(size: 12).monospaced())
-                        .autocorrectionDisabled()
-                        .settingsEditorBox(placeholder: nil, isEmpty: prompt.isEmpty, height: 150)
-                    HStack {
-                        SettingsErrorText(message: error)
-                        Spacer()
-                        SettingsCharCount(count: settingsLength(prompt), max: maxChars)
+                    VStack(alignment: .leading, spacing: 6) {
+                        TextEditor(text: $prompt)
+                            .font(.system(size: 12).monospaced())
+                            .autocorrectionDisabled()
+                            .settingsEditorBox(placeholder: nil, isEmpty: prompt.isEmpty, height: 120)
+                        HStack(alignment: .top) {
+                            SettingsErrorText(message: error)
+                            Spacer()
+                            SettingsCharCount(count: settingsLength(prompt), max: maxChars)
+                        }
                     }
                 } header: {
                     Text("settings.agent.prompt")
@@ -466,6 +524,9 @@ struct SettingsSubagentEditor: View {
                 }
             }
             .formStyle(.grouped)
+            // No scroller for the fraction of a point the form may pass its sheet, as in the
+            // skill editor.
+            .scrollIndicators(.never)
             Divider()
             SettingsEditorFoot(
                 builtin: builtin, isNew: subagent == nil, isDefault: isDefault, deleteTitle: "settings.subagent.delete",
@@ -484,7 +545,9 @@ struct SettingsSubagentEditor: View {
                 save()
             }
         }
-        .frame(width: 560, height: 680)
+        // As tall as its content: the sheet never scrolls, only the editors do.
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
         .interactiveDismissDisabled(isSaving)
         .confirmationDialog("settings.subagent.delete", isPresented: $confirmsDelete) {
             Button("settings.subagent.delete", role: .destructive) { delete() }

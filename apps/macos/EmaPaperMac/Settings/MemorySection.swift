@@ -124,11 +124,10 @@ struct SettingsMemorySections: View {
         .labelsHidden()
     }
 
+    /// AppKit's search field: the glass, the clear button and the system's look.
     private var searchField: some View {
         @Bindable var memories = memories
-        return TextField("settings.memory.search", text: $memories.search, prompt: Text("settings.memory.search"))
-            .textFieldStyle(.roundedBorder)
-            .labelsHidden()
+        return ToolbarSearchField(text: $memories.search, prompt: String(localized: "settings.memory.search"), width: nil)
     }
 
     private func filterTitle(_ kind: String?) -> String {
@@ -142,8 +141,10 @@ struct SettingsMemorySections: View {
     }
 }
 
-/// One memory: its kind, its text with a pin when pinned, its scope, when it changed, the
-/// conversation it came from, and the three actions, also in its context menu.
+/// One memory: its kind with a pin after it when pinned, its text, its scope, when it
+/// changed, the conversation it came from, and the three actions, also in its context menu.
+/// The pin stands in the kind's line, not before the text, so every text starts at the same
+/// edge.
 private struct SettingsMemoryRow: View {
     let item: MemoryItem
     let pin: () -> Void
@@ -173,23 +174,23 @@ private struct SettingsMemoryRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
-                kindTitle(item.kind)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Color.chip, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(spacing: 6) {
+                    kindTitle(item.kind)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Color.chip, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     if item.pinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 10))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.secondary)
                             .accessibilityLabel(Text("settings.memory.pinned"))
                     }
-                    // Inline markdown, as the thread's memory card renders it.
-                    Text((try? AttributedString(markdown: item.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(item.text))
-                        .fixedSize(horizontal: false, vertical: true)
                 }
+                // Inline markdown, as the thread's memory card renders it.
+                Text((try? AttributedString(markdown: item.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(item.text))
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(verbatim: meta)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -254,6 +255,12 @@ struct SettingsMemoryEditor: View {
     }
 
     private var isOver: Bool { maxChars.map { settingsLength(text) > $0 } ?? false }
+    /// Nothing differs from the memory edited. `everyDocument` is on only once a memory of
+    /// one document was set to every document.
+    private var isUnchanged: Bool {
+        guard let item = existing else { return false }
+        return text == item.text && kind == item.kind && !everyDocument
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -266,6 +273,10 @@ struct SettingsMemoryEditor: View {
                         TextEditor(text: $text)
                             .font(.system(size: 13))
                             .settingsEditorBox(placeholder: nil, isEmpty: text.isEmpty, height: 80)
+                        HStack {
+                            Spacer()
+                            SettingsCharCount(count: settingsLength(text), max: maxChars)
+                        }
                     }
                     Picker("settings.memory.kind", selection: $kind) {
                         ForEach(MemoryItem.kinds, id: \.self) { kind in
@@ -279,14 +290,13 @@ struct SettingsMemoryEditor: View {
                         }
                     }
                 } footer: {
-                    HStack(alignment: .top) {
-                        SettingsErrorText(message: error)
-                        Spacer()
-                        SettingsCharCount(count: settingsLength(text), max: maxChars)
-                    }
+                    SettingsErrorText(message: error)
                 }
             }
             .formStyle(.grouped)
+            // No scroller for the fraction of a point the form may pass its sheet, as in the
+            // skill editor.
+            .scrollIndicators(.never)
             Divider()
             HStack {
                 Spacer()
@@ -294,7 +304,7 @@ struct SettingsMemoryEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Button("action.save") { save() }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(isSaving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
+                    .disabled(isSaving || isUnchanged || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
             }
             .settingsSheetFoot()
         }
