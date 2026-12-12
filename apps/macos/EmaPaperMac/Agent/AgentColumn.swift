@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// What one window's Agent column keeps (docs/web.md § The Files page's Agent card,
-/// *Remembered apart from the reader's*). The inspector drops its content when it closes,
-/// so the models live here, one store per window, and a closed column keeps its
-/// conversation, its draft and its attachments.
+/// *Remembered apart from the reader's*). The column's own state is not kept while the
+/// inspector is closed, so the models live here, one store per window, and a closed column
+/// keeps its conversation, its draft and its attachments.
 @MainActor
 @Observable
 final class AgentStore {
@@ -203,9 +203,9 @@ struct AgentColumn: View {
     }
 }
 
-/// One scope's conversation in the column: the thread and the composer, and over the column,
-/// in the window's toolbar as an inspector's items are, the title with the conversation list
-/// and *New Conversation* (docs/mac.md § Windows and menus, *The Agent*).
+/// One scope's conversation in the column: the thread and the composer, and in the window's
+/// toolbar the title with the conversation list and *New Conversation* (docs/mac.md
+/// § Windows and menus, *The Agent*).
 struct AgentPanel: View {
     @Bindable var model: AgentModel
     let library: LibraryModel
@@ -215,6 +215,12 @@ struct AgentPanel: View {
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.openWindow) private var openWindow
     @State private var showsList = false
+    /// The list opened from the toolbar's overflow menu, where the title has no view to stand
+    /// under: it opens from the column instead.
+    @State private var showsListFromColumn = false
+    /// The title stands in the toolbar; false while the toolbar has sent it to its overflow.
+    /// Were it ever false with the title shown, the list would still open, from the column.
+    @State private var titleShown = false
     /// Bumped to give the composer's field focus.
     @State private var focusRequest = 0
     /// Bumped to bring the thread to its end and follow it again.
@@ -236,6 +242,7 @@ struct AgentPanel: View {
                 locale: locale,
                 afterConsent: afterConsent
             )
+            .popover(isPresented: $showsListFromColumn, attachmentAnchor: .point(.top), arrowEdge: .top) { conversationList }
             AgentComposer(
                 model: model,
                 library: library,
@@ -316,45 +323,33 @@ struct AgentPanel: View {
 
     // MARK: The toolbar
 
-    /// Declared in the inspector's content, so the system stands them over the column, as an
-    /// inspector's are in Xcode or Pages: the title with a chevron, which opens the
-    /// conversation list, and *New Conversation*. The column has no head of its own; the
-    /// window's Agent toggle and View › Show Agent close it. A closed inspector keeps its
-    /// content, and the content's items would stay in the toolbar: they go with the column.
+    /// Declared in the inspector's content: the title with a chevron, which opens the
+    /// conversation list, and *New Conversation*. In a document's own window the system
+    /// stands them over the column, in the toolbar's part for the inspector. In the main
+    /// window, whose inspector is inside the split view's detail, they follow the detail's
+    /// own items, the Agent toggle last. The column has no head of its own; the Agent toggle
+    /// and View › Show Agent close it. A closed inspector leaves what its content declared in
+    /// the toolbar, so the items are there only while the column shows.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         if state.showsAgent {
             ToolbarItem {
-                Button {
-                    showsList.toggle()
-                } label: {
-                    HStack(spacing: 5) {
-                        Text(verbatim: title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.secondary)
+                // The button's own title, *Conversations*, is what the toolbar's overflow menu
+                // lists; the style draws the conversation's title, cut short past 220 pt.
+                Button("agent.threads") {
+                    if titleShown {
+                        showsList.toggle()
+                    } else {
+                        showsListFromColumn.toggle()
                     }
-                    .padding(.horizontal, 6)
-                    // A long title is cut short, never sent to the toolbar's overflow.
-                    .frame(maxWidth: 220, alignment: .leading)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AgentTitleButtonStyle(title: title))
+                .onAppear { titleShown = true }
+                .onDisappear { titleShown = false }
                 .help(Text("agent.threads"))
                 .accessibilityLabel(Text("agent.threads"))
                 .accessibilityValue(Text(verbatim: title))
-                .popover(isPresented: $showsList, arrowEdge: .bottom) {
-                    AgentConversationList(model: model) { id in
-                        showsList = false
-                        followRequest += 1
-                        Task { await model.open(id) }
-                    } onNew: {
-                        showsList = false
-                        startNew()
-                    }
-                }
+                .popover(isPresented: $showsList, arrowEdge: .bottom) { conversationList }
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarSpacer(.flexible)
@@ -362,6 +357,20 @@ struct AgentPanel: View {
                 Button("agent.new", systemImage: "square.and.pencil") { startNew() }
                     .help(Text("agent.new"))
             }
+        }
+    }
+
+    /// The conversations as the title's popover lists them.
+    private var conversationList: some View {
+        AgentConversationList(model: model) { id in
+            showsList = false
+            showsListFromColumn = false
+            followRequest += 1
+            Task { await model.open(id) }
+        } onNew: {
+            showsList = false
+            showsListFromColumn = false
+            startNew()
         }
     }
 
@@ -485,6 +494,33 @@ struct AgentPanel: View {
         case .document(let id): .document(id)
         case nil: nil
         }
+    }
+}
+
+/// The column's title in the toolbar: the conversation's title, semibold and cut short, with a
+/// chevron that says it opens the list.
+private struct AgentTitleButtonStyle: ButtonStyle {
+    let title: String
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            Text(verbatim: title)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: 220, alignment: .leading)
+        .contentShape(Rectangle())
+        .opacity(configuration.isPressed ? 0.6 : 1)
+        // The button's own title, *Conversations*, drawn clear behind the conversation's: with
+        // it the toolbar's overflow menu lists the item as *Conversations*; without it, and with
+        // only an accessibility label, the menu took the conversation's title
+        // (AgentScreenTests.filesWithAgentAtMinimumSize).
+        .background { configuration.label.opacity(0) }
     }
 }
 

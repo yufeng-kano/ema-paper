@@ -179,9 +179,11 @@ struct AgentComposer: View {
     }
 
     /// The place the message goes with, in the foot: the document, or the open folder with
-    /// *All Files* at the top; none until the library is read. Its name whole, or its glyph
-    /// alone when the foot has no room for the name: a name cut to a character or two says
-    /// nothing, and the window shows the place anyway.
+    /// *All Files* at the top; none until the library is read. It is the one thing that names
+    /// where the message goes, which the window may not show (the Trash keeps the last
+    /// folder's conversations, and attachments hold the old folder): its name whole, else cut
+    /// short down to 64 pt, and its glyph alone only below that, where a name cut to a
+    /// character or two says nothing.
     @ViewBuilder private var scopeChip: some View {
         let place: (symbol: String, name: String)? = switch model.scope {
         case .document: ("doc.text", String(localized: "agent.context.document"))
@@ -189,8 +191,11 @@ struct AgentComposer: View {
             if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name { ("folder", name) } else { nil }
         }
         if let place {
+            // `ViewThatFits` weighs each choice at its ideal width: the cut one asks for 64 pt.
             ViewThatFits(in: .horizontal) {
                 AgentChip(symbol: place.symbol, text: place.name)
+                AgentChip(symbol: place.symbol, text: place.name)
+                    .frame(minWidth: 64, idealWidth: 64, alignment: .leading)
                 AgentChip(symbol: place.symbol, text: place.name, showsText: false)
             }
         }
@@ -264,10 +269,10 @@ struct AgentComposer: View {
     // MARK: The foot
 
     /// Attach and Commands at the left, then the scope chip; the model menu, the ring and
-    /// Send or Stop at the right. In a narrow column the chip gives way first, to its glyph,
-    /// then the model's name is cut short with an ellipsis, so the field never grows past the
-    /// column; the icons, the ring and Send keep their size. The chip names the place the
-    /// window shows; the menu names the model, which nothing else does.
+    /// Send or Stop at the right. Short of room, as at the default width once the ring shows
+    /// its percentage, the model's name is cut short first, down to 56 pt, then the chip's
+    /// name, down to 64 pt, then the chip keeps its glyph alone, so the field never grows past
+    /// the column; the icons, the effort, the ring and Send keep their size.
     private var foot: some View {
         HStack(spacing: 0) {
             // The style on these two alone: the ring's card, a popover, would take it too.
@@ -290,15 +295,16 @@ struct AgentComposer: View {
             .accessibilityLabel(Text("agent.commands"))
             .disabled(model.liveTurnID != nil)
             // Read as the context the message goes with, as the chips above the text are.
+            // The chip is offered its room first, past what the model menu needs at least.
             scopeChip
                 .padding(.leading, 4)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel(Text("agent.context.label"))
+                .layoutPriority(1)
             Spacer(minLength: 6)
                 .layoutPriority(-1)
             if !model.models.isEmpty || model.turnEffort != nil {
                 AgentModelPill(model: model)
-                    .layoutPriority(1)
             }
             // Only once the conversation holds some context: an empty ring beside a gray
             // Send read as a control turned off, or as work under way.
@@ -535,12 +541,18 @@ private struct AgentModelPill: View {
                 }
             }
         } label: {
-            // In a narrow column the model's name is cut short; the effort stays whole.
+            // In a narrow column the model's name is cut short, down to 56 pt, where a few
+            // letters of it still read; the effort stays whole.
             HStack(spacing: 4) {
-                Text(verbatim: modelName)
-                    .foregroundStyle(.secondary)
-                    .truncationMode(.tail)
-                // The level named as an effort, so *中* alone is not read as *Chinese*.
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: modelName)
+                    Text(verbatim: modelName)
+                        .truncationMode(.tail)
+                        .frame(minWidth: 56, idealWidth: 56, alignment: .leading)
+                }
+                .foregroundStyle(.secondary)
+                // The level named as an effort (`agent.model.effort`), so a level of one
+                // character is not read as a language.
                 if let effort = model.turnEffort {
                     Text("agent.model.effort \(effortName(effort))")
                         .foregroundStyle(.tertiary)
@@ -633,6 +645,9 @@ private struct AgentContextRing: View {
             .rowHover(selected: showsCard)
         }
         .buttonStyle(.plain)
+        // Its own width in the foot, the percentage whole: the frame's minimum alone would let
+        // the foot squeeze it under Send.
+        .fixedSize(horizontal: true, vertical: false)
         .help(label)
         .accessibilityLabel(Text("agent.ring"))
         .accessibilityValue(Text(verbatim: label))

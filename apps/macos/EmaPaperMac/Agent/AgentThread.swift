@@ -222,7 +222,10 @@ private struct AgentUserMessage: View {
                     .lineLimit(1)
             }
             if isEditing {
+                // The room the hover controls keep under a sent message, which an edit has none
+                // of: what follows stays apart from Cancel and Save.
                 AgentMessageEditor(message: message, context: context)
+                    .padding(.bottom, 16)
             } else {
                 bubble
             }

@@ -231,6 +231,50 @@ import Testing
         }
     }
 
+    /// A sent message edited in place: Cancel and Save keep the room the hover controls keep
+    /// under a message, apart from the steps that follow.
+    @Test @MainActor func editingAMessage() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            let store = AgentStore.of(state)
+            try await ScreenTests.show("agent-edit\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                guard let model = store.library, model.conversation?.id == 8, model.lastEventID == 2, !model.isLoading else { return false }
+                if model.editingMessageID == nil {
+                    for case .user(let message) in model.items.map(\.kind) {
+                        model.beginEdit(message)
+                    }
+                }
+                return true
+            }
+            #expect(store.library?.editingMessageID != nil)
+        }
+    }
+
+    /// The library's conversation in the column at its narrowest, 320 pt, with the context
+    /// past 70 %: the foot keeps the icons, the effort, the ring and Send inside the field;
+    /// the model's name and the chip give way.
+    @Test @MainActor func libraryThreadAtMinimumWidth() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.folder(3))
+        state.showsAgent = true
+        let store = AgentStore.of(state)
+        let column = AgentColumn(library: library, state: state)
+            .frame(width: 320, height: 760)
+            .toolbar(removing: .title)
+        try await ScreenTests.show("agent-library-narrow", column, app: app, size: CGSize(width: 320, height: 760)) {
+            store.library?.conversation?.id == 8 && store.library?.lastEventID == 2 && store.library?.isLoading == false
+        }
+    }
+
     /// A document with no conversation opens on the draft: the empty state and the composer
     /// with its fixed *This document* chip.
     @Test @MainActor func emptyDraft() async throws {
@@ -337,7 +381,8 @@ import Testing
     /// The Files window at its minimum size with the Agent column open: the Files toolbar's
     /// own items stay, the search field and the Agent toggle included; the column's title
     /// and *New Conversation* are the ones that give way to the toolbar's overflow, where
-    /// each is a menu item that acts. Closed, the column leaves no item in the toolbar.
+    /// the title is *Conversations* and opens the list from the column. Closed, the column
+    /// leaves no item in the toolbar.
     @Test @MainActor func filesWithAgentAtMinimumSize() async throws {
         let app = Self.app()
         let library = try #require(app.library)
@@ -378,15 +423,31 @@ import Testing
             #expect(visible.contains { $0.label == label }, "\(label)")
         }
         #expect(visible.contains { $0.view.map(holdsSearchField) == true })
-        // The column's two items are the ones in the overflow, each a menu item that acts: the
-        // conversation's title, which opens the list, and New Conversation.
+        // The column's two items are the ones in the overflow, each a menu item that acts:
+        // *Conversations*, never the open conversation's title, and New Conversation.
         let overflow = toolbar.items.filter { $0.view != nil && !visible.contains($0) }
         #expect(overflow.count == 2)
         for item in overflow {
-            #expect(item.menuFormRepresentation?.title.isEmpty == false)
             #expect(item.menuFormRepresentation?.isEnabled == true)
         }
-        #expect(overflow.contains { $0.label == String(localized: "agent.new") })
+        let titles = overflow.compactMap { $0.menuFormRepresentation?.title }
+        #expect(Set(titles) == [String(localized: "agent.threads"), String(localized: "agent.new")])
+        // Chosen there, *Conversations* opens the list, from the column: the title has no view
+        // in the toolbar to stand under.
+        let conversations = try #require(overflow.first { $0.menuFormRepresentation?.title == String(localized: "agent.threads") }?.menuFormRepresentation)
+        let action = try #require(conversations.action)
+        #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
+        for _ in 0..<40 where !NSApp.windows.contains(where: { $0.className.contains("Popover") && $0.isVisible }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let popover = try #require(NSApp.windows.first { $0.className.contains("Popover") && $0.isVisible })
+        #expect(popover.frame.intersects(window.frame))
+        // Chosen again, it closes the list.
+        #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
+        for _ in 0..<40 where popover.isVisible {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(!popover.isVisible)
         // Closed, the column takes its items with it; the inspector keeps its content.
         state.showsAgent = false
         try await Task.sleep(for: .milliseconds(1000))
