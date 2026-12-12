@@ -114,7 +114,7 @@ private struct UserMessageView: View {
             } else {
                 bubble
             }
-            if !isEditing, message.selection != nil || !message.sections.isEmpty {
+            if message.selection != nil || !message.sections.isEmpty {
                 FlowChips {
                     if let selection = message.selection {
                         ContextChip(symbol: "text.quote", text: selection)
@@ -158,14 +158,22 @@ private struct UserMessageView: View {
         }
     }
 
-    /// The bubble as an editor in place: the text, then Cancel and Save.
+    /// The bubble as an editor in place: the command it ran, which stays, then its text, then
+    /// Cancel and Save. Its chips stay under it as they were (docs/ios-agent.md).
     private var editor: some View {
         VStack(alignment: .trailing, spacing: 8) {
-            TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
-                .focused($editing)
-                .lineLimit(1...10)
-                .padding(10)
-                .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let command = message.command {
+                    Text(verbatim: "/\(command)")
+                        .font(.body.monospaced())
+                        .foregroundStyle(.tint)
+                }
+                TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
+                    .focused($editing)
+                    .lineLimit(1...10)
+            }
+            .padding(10)
+            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 14))
             if let error = model.editError {
                 Text(verbatim: error).font(.footnote).foregroundStyle(.red)
             }

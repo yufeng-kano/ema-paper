@@ -116,7 +116,7 @@ struct AgentAsk: Equatable, Sendable {
 
 Under a user bubble — on hover on the Mac, always on a touch screen — a row of small controls: *Copy* and *Edit* at the right and, when the message's turn has more than one version (`turns[].versions`), a pager at the left, *‹ 2 / 2 ›*. The row is hidden while a turn runs.
 
-- *Edit* turns the bubble into an editor in place: the text in a field, the chips and attachments it carried shown as they were, *Cancel* and *Save*. On the Mac Return saves, ⇧Return breaks the line and Esc cancels. *Save* waits while the text is empty and the message carried no command or attachment.
+- *Edit* turns the bubble into an editor in place: the text in a field after the command it ran, which stays and is not editable, the chips and attachments it carried shown as they were, *Cancel* and *Save*. On the Mac Return saves, ⇧Return breaks the line and Esc cancels. *Save* waits while the text is empty and the message carried no command or attachment.
 - *Save* is `POST /api/conversations/{id}/messages/{message_id}/edit` `{text, locale}`: the record is read again, which shows the new branch, and its turn is followed as a send's is.
 - The pager's arrows are `PUT /api/conversations/{id}` `{version}` with the sibling turn's id, then the record and the events are read again.
 - A refused edit shows the refusal under the editor, which stays open with the text.
