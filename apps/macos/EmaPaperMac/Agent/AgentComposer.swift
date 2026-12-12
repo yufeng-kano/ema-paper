@@ -569,8 +569,9 @@ private struct AgentModelPill: View {
                             .truncationMode(.tail)
                     }
                 }
-                // In the secondary colour too: words to read, where the tertiary is for the
-                // marks and chevrons alone. Where a level is a single character it is named
+                // In the secondary colour too: words to read, where the tertiary is for marks,
+                // chevrons, hints and a diff's hunk headers (docs/mac.md § Windows and menus,
+                // *The Agent*). Where a level is a single character it is named
                 // as an effort (`agent.model.effort`), so it is not read as a language;
                 // English shows the level alone.
                 if let effort = model.turnEffort {

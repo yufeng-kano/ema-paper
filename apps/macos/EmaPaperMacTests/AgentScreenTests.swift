@@ -103,11 +103,19 @@ import Testing
 
     /// The app on stubs; every request is recorded as `METHOD path` with its body. A GET of a
     /// path in `slow` is answered after 0.6 s, for what a test does while a model reads. A GET
-    /// of a path in `answers` is answered with its JSON instead of the fixture's.
-    @MainActor static func app(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = [], answers: [String: String] = [:]) -> AppModel {
+    /// of a path in `answers` is answered with its JSON instead of the fixture's. `route`, given
+    /// the method and the path, answers first where it has an answer: for answers that change
+    /// as the test goes.
+    @MainActor static func app(
+        recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = [], answers: [String: String] = [:],
+        route: (@Sendable (String, String) -> StubURLProtocol.Answer?)? = nil
+    ) -> AppModel {
         let (session, config) = StubURLProtocol.session { request, body in
             let path = request.url!.path()
             requests.withLock { $0.append(("\(request.httpMethod ?? "GET") \(path)", body)) }
+            if let answer = route?(request.httpMethod ?? "GET", path) {
+                return answer
+            }
             if request.httpMethod == "GET", slow.contains(path) {
                 Thread.sleep(forTimeInterval: 0.6)
             }
@@ -260,12 +268,27 @@ import Testing
     }
 
     /// A /command sent with a passage and a section, then edited: the editor keeps the command
-    /// before the text and the chips under it, as the bubble drew them.
+    /// before the text and the chips under it, as the bubble drew them. The edited run first
+    /// draws the message as sent, then edits it in the same window: the band under the bubble,
+    /// where the chips stand, is the same in both pictures, and the command is drawn before
+    /// the field.
     @Test @MainActor func editingACommand() async throws {
         let command = Self.documentDetail.replacing(
             #"{"type": "text", "text": "幫我整理第 2 節的重點，順便修正錯字"},"#,
             with: #"{"type": "text", "text": "繁體中文，保留專有名詞的英文"}, {"type": "text", "context": "skill", "skill": "translate"}, {"type": "text", "context": "selection", "text": "雲端運算把運算、儲存與網路資源抽象成可隨需取用的服務。"},"#
         )
+        let edited = "繁體中文，保留專有名詞的英文"
+        /// The editor's field: the text field holding the message's text.
+        func editor(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.stringValue == edited { return field }
+            return view.subviews.lazy.compactMap(editor(in:)).first
+        }
+        /// The window's content as drawn, as `cacheDisplay` draws it: top-down pixels.
+        func picture(_ window: NSWindow) -> NSBitmapImageRep? {
+            guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            return bitmap
+        }
         for dark in [false, true] {
             for editing in [false, true] {
                 let app = Self.app(answers: ["/api/conversations/7": command])
@@ -276,14 +299,67 @@ import Testing
                 state.go(.document(21))
                 let store = AgentStore.of(state)
                 let name = "agent-\(editing ? "edit-" : "")command\(dark ? "-dark" : "")"
+                // The edited run's window, its picture as sent and as edited, and the field in it.
+                var window: NSWindow?
+                var sent: NSBitmapImageRep?
+                var shown: NSBitmapImageRep?
+                var field = CGRect.null
+                var polls = 0
                 try await ScreenTests.show(name, Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
                     guard let model = store.document, model.conversation?.id == 7, model.lastEventID == 6, !model.isLoading else { return false }
-                    if editing, model.editingMessageID == nil {
+                    guard editing else { return true }
+                    // This test's window: the column's toolbar, which the fix tests' bare
+                    // windows of the same size have none of.
+                    window = window ?? NSApp.windows.first { $0.isVisible && $0.toolbar != nil && $0.contentView?.frame.width == 380 }
+                    guard let window else { return false }
+                    // Each picture is taken on the poll after its state shows, once its layout is done.
+                    polls += 1
+                    guard polls > 1 else { return false }
+                    if model.editingMessageID == nil {
+                        sent = picture(window)
                         for case .user(let message) in model.items.map(\.kind) where message.messageID == 1 {
                             model.beginEdit(message)
                         }
+                        polls = 0
+                        return false
                     }
+                    guard let text = window.contentView.flatMap(editor(in:)) else { return false }
+                    field = text.convert(text.bounds, to: nil)
+                    shown = picture(window)
                     return true
+                }
+                if editing {
+                    let sent = try #require(sent)
+                    let shown = try #require(shown)
+                    let height = try #require(window?.contentView?.bounds.height)
+                    let scale = CGFloat(shown.pixelsHigh) / height
+                    /// The pixel at a point in the window, which counts up from its foot.
+                    func pixel(_ bitmap: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> NSColor? {
+                        bitmap.colorAt(x: Int(x * scale), y: Int((height - y) * scale))?.usingColorSpace(.deviceRGB)
+                    }
+                    func differ(_ a: NSColor?, _ b: NSColor?, by limit: CGFloat) -> Bool {
+                        guard let a, let b else { return true }
+                        return max(abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent), abs(a.blueComponent - b.blueComponent)) > limit
+                    }
+                    // The chips' band: the two chip rows, 22 pt each, under the bubble's 8 pt
+                    // inset and the message's 5 pt spacing. Edit moves no chip.
+                    var moved = 0
+                    for y in stride(from: field.minY - 8 - 5 - 48, to: field.minY - 8 - 5 - 1, by: 1) {
+                        for x in stride(from: CGFloat(0), to: 380, by: 1) where differ(pixel(sent, x, y), pixel(shown, x, y), by: 0.02) {
+                            moved += 1
+                        }
+                    }
+                    #expect(field != .null && moved == 0, "\(field) \(moved)")
+                    // The command, not edited, ends 5 pt before the field: its last letters are
+                    // ink on the bubble, which shows just before the field.
+                    let bubble = pixel(shown, field.minX - 2, field.midY)
+                    var ink = 0
+                    for y in stride(from: field.minY + 2, to: field.maxY - 2, by: 1) {
+                        for x in stride(from: field.minX - 30, to: field.minX - 6, by: 1) where differ(pixel(shown, x, y), bubble, by: 0.3) {
+                            ink += 1
+                        }
+                    }
+                    #expect(ink > 20, "\(field) \(ink)")
                 }
                 let model = try #require(store.document)
                 let message = model.items.lazy.compactMap { item -> UserMessage? in
@@ -293,7 +369,7 @@ import Testing
                 #expect(message?.selection != nil)
                 #expect(message?.sections == ["2. 服務模型"])
                 #expect(model.editingMessageID == (editing ? 1 : nil))
-                #expect(!editing || model.editText == "繁體中文，保留專有名詞的英文")
+                #expect(!editing || model.editText == edited)
             }
         }
     }

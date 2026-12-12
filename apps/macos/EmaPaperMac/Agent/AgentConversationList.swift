@@ -5,7 +5,8 @@ import SwiftUI
 /// check on the open one, *New Conversation* fixed at the foot. The rows are the app's
 /// (docs/mac.md § Design, *Rows*): 13 pt, a rounded `RowHover` on the active row. The
 /// pointer and the keys share that one active row: ↑ and ↓, Home and End move between the
-/// rows and the foot, Return opens the active one, and Escape is the popover's own. A row's
+/// rows and the foot and bring the row into view, Return opens the active one, and Escape is
+/// the popover's own; the pointer never scrolls the list. A row's
 /// **⋯**, drawn on the active row, and its context menu hold Rename, which edits the title
 /// in place, and Delete, which asks first.
 struct AgentConversationList: View {
@@ -36,27 +37,28 @@ struct AgentConversationList: View {
     }
 
     var body: some View {
+        // The keys scroll the list to the row they reach; the pointer never scrolls it.
+        ScrollViewReader { proxy in
+            content
+                .onKeyPress(keys: [.upArrow, .downArrow, .home, .end, .return]) { press in
+                    key(press.key, proxy)
+                }
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             if !model.conversations.isEmpty {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(model.conversations) { conversation in
-                                row(conversation)
-                            }
-                        }
-                        .padding(5)
-                    }
-                    .frame(maxHeight: 340)
-                    .fixedSize(horizontal: false, vertical: model.conversations.count < 10)
-                    // The row the keys reach comes into view, by its conversation's id, which a
-                    // lazy stack finds before it has built the row.
-                    .onChange(of: active) { _, stop in
-                        if case .row(let id) = stop {
-                            proxy.scrollTo(id)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.conversations) { conversation in
+                            row(conversation)
                         }
                     }
+                    .padding(5)
                 }
+                .frame(maxHeight: 340)
+                .fixedSize(horizontal: false, vertical: model.conversations.count < 10)
             } else if model.isLoading {
                 Text("agent.loading")
                     .font(.system(size: 12))
@@ -103,9 +105,6 @@ struct AgentConversationList: View {
         .focusable()
         .focusEffectDisabled()
         .focused($listFocused)
-        .onKeyPress(keys: [.upArrow, .downArrow, .home, .end, .return]) { press in
-            key(press.key)
-        }
         // Escape closes the popover, back to the title; a focused list would take it otherwise.
         .onExitCommand { dismiss() }
         .onAppear { listFocused = true }
@@ -211,7 +210,8 @@ struct AgentConversationList: View {
         Task { await model.rename(conversation: conversation.id, to: name) }
     }
 
-    /// The pointer makes the row it enters the active one, and leaving it, none.
+    /// The pointer makes the row it enters the active one, and leaving it, none. It never
+    /// scrolls the list: a row cut at the list's edge stays under the pointer to be clicked.
     private func hover(_ stop: Stop, _ inside: Bool) {
         if inside {
             active = stop
@@ -222,9 +222,10 @@ struct AgentConversationList: View {
 
     /// The web's keys (docs/web.md § The agent panel, *Conversations*): ↓ goes to the next
     /// stop, the first row when none is active; ↑ to the one before, the foot when none is;
-    /// Home and End to the first and the last; Return opens the active row, or starts a
-    /// conversation on the foot. While a row is renamed the keys are its field's.
-    private func key(_ key: KeyEquivalent) -> KeyPress.Result {
+    /// Home and End to the first and the last; the row reached comes into view. Return opens
+    /// the active row while it is still listed, or starts a conversation on the foot. While a
+    /// row is renamed the keys are its field's.
+    private func key(_ key: KeyEquivalent, _ proxy: ScrollViewProxy) -> KeyPress.Result {
         guard renaming == nil else { return .ignored }
         let stops = model.conversations.map { Stop.row($0.id) } + [.foot]
         let at = active.flatMap { stops.firstIndex(of: $0) }
@@ -239,12 +240,17 @@ struct AgentConversationList: View {
             active = .foot
         case .return:
             switch active {
-            case .row(let id): onPick(id)
+            case .row(let id) where model.conversations.contains(where: { $0.id == id }): onPick(id)
             case .foot: onNew()
-            case nil: return .ignored
+            default: return .ignored
             }
+            return .handled
         default:
             return .ignored
+        }
+        // By the conversation's id, which a lazy stack finds before it has built the row.
+        if case .row(let id) = active {
+            proxy.scrollTo(id)
         }
         return .handled
     }

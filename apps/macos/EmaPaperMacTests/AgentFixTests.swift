@@ -313,7 +313,8 @@ import Testing
     }
 
     /// In a list longer than its popover, the row the keys reach comes into view: End, then ↑
-    /// to the last row, scrolls the list off its top.
+    /// to the last row, scrolls the list off its top; Home scrolls it back, and again after
+    /// the list was scrolled away with Home's row still the active one.
     @Test @MainActor func theListScrollsToTheActiveRow() async throws {
         let rows = (1...20).map { #"{"id": \#($0), "title": "對話 \#($0)", "model": "m-1", "updated_at": "2026-12-10T15:00:00Z"}"# }
         let (app, _) = try await Self.signedIn(answers: ["/api/library/conversations": #"{"conversations": [\#(rows.joined(separator: ", "))]}"#])
@@ -334,9 +335,56 @@ import Testing
         try await Self.wait { model.conversations.count == 20 && !model.isLoading && window.firstResponder is NSView && window.contentView.flatMap(scrollView(in:)) != nil }
         let scroll = try #require(window.contentView.flatMap(scrollView(in:)))
         #expect(scroll.contentView.bounds.minY < 1)
+        let home = try Self.functionKey(115, NSHomeFunctionKey, in: window)
         window.sendEvent(try Self.functionKey(119, NSEndFunctionKey, in: window))
         window.sendEvent(try Self.functionKey(126, NSUpArrowFunctionKey, in: window))
         try await Self.wait { scroll.contentView.bounds.minY > 100 }
+        // The first row stands under the list's 5 pt inset.
+        window.sendEvent(home)
+        try await Self.wait { scroll.contentView.bounds.minY < 10 }
+        // A wheel scrolls the list away, the first row still the active one.
+        let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -200, wheel2: 0, wheel3: 0))
+        scroll.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        try await Self.wait { scroll.contentView.bounds.minY > 100 }
+        window.sendEvent(home)
+        try await Self.wait { scroll.contentView.bounds.minY < 10 }
+    }
+
+    /// A row deleted while the keys rest on it: Return then opens nothing, and the keys go on
+    /// with the rows still listed.
+    @Test @MainActor func returnOnADeletedRowOpensNothing() async throws {
+        let listed = Locked([8, 9, 10])
+        let app = AgentScreenTests.app { method, path in
+            if method == "DELETE", let id = Int(path.replacing("/api/conversations/", with: "")) {
+                listed.withLock { $0.removeAll { $0 == id } }
+                return .json("{}")
+            }
+            guard method == "GET", path == "/api/library/conversations" else { return nil }
+            let rows = listed.withLock { $0 }.map { #"{"id": \#($0), "title": "對話 \#($0)", "model": "m-1", "updated_at": "2026-12-10T15:00:00Z"}"# }
+            return .json(#"{"conversations": [\#(rows.joined(separator: ", "))]}"#)
+        }
+        await app.loadMe()
+        let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+        model.me = app.me
+        var picked: [Int] = []
+        let list = AgentConversationList(model: model, onPick: { picked.append($0) }, onNew: {})
+        let controller = NSHostingController(rootView: list.environment(app))
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.orderFrontRegardless()
+        defer { Self.close(window) }
+        try await Self.wait { model.conversations.map(\.id) == [8, 9, 10] && !model.isLoading && window.firstResponder is NSView }
+        // The last row, as its ⋯ would be reached, then deleted as its Delete does.
+        window.sendEvent(try Self.functionKey(119, NSEndFunctionKey, in: window))
+        window.sendEvent(try Self.functionKey(126, NSUpArrowFunctionKey, in: window))
+        await model.delete(conversation: 10)
+        #expect(model.conversations.map(\.id) == [8, 9])
+        window.sendEvent(try Self.returnKey(window))
+        window.sendEvent(try Self.functionKey(115, NSHomeFunctionKey, in: window))
+        window.sendEvent(try Self.returnKey(window))
+        try await Self.wait { picked == [8] }
     }
 
     // MARK: A folder change
