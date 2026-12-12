@@ -213,6 +213,14 @@ import Testing
             }
             try await ScreenTests.show("settings-memory-editor\(suffix)", SettingsMemoryEditor(model: store.memories, editing: .existing(term), maxChars: limits?.memoryMaxChars), app: app, size: CGSize(width: 480, height: 390), dark: dark) { true }
             try await ScreenTests.show("settings-skill-editor\(suffix)", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 690), dark: dark) { true }
+            // A refused save: its line in the foot, over the buttons, where a scrolled form
+            // cannot hide it. The editors' error is their own state: the foot is drawn alone.
+            let refusal = SettingsEditorFoot(
+                builtin: true, isNew: false, isDefault: false, deleteTitle: "settings.skill.delete", canSave: true,
+                error: "A skill or subagent of yours already has this name, and two of them cannot share one. Choose another name, then save again.",
+                restore: {}, delete: {}, save: {}
+            )
+            try await ScreenTests.show("settings-editor-foot-error\(suffix)", refusal.frame(width: 560), app: app, size: CGSize(width: 560, height: 120), dark: dark) { true }
             // The reader's own: *Custom* beside the title, Delete in the foot.
             try await ScreenTests.show("settings-skill-editor-custom\(suffix)", SettingsSkillEditor(model: store.extensions, skill: ownSkill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 690), dark: dark) { true }
             try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }

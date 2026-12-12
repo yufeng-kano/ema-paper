@@ -220,7 +220,7 @@ private struct SettingsExtensionTitle: View {
 /// An editor's foot: a refused save or delete, then *Restore Default* on a built-in,
 /// *Delete* on one of the reader's own, *Cancel* and *Save*, the sheet's default button. The
 /// error stands here, not in the form, which may be scrolled away from it.
-private struct SettingsEditorFoot: View {
+struct SettingsEditorFoot: View {
     let builtin: Bool
     let isNew: Bool
     let isDefault: Bool
