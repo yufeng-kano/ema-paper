@@ -80,9 +80,33 @@ final class PDFContainerView: NSView {
         // secondary size (docs/mac.md § Design).
         thumbnails.backgroundColor = .underPageBackgroundColor
         thumbnails.labelFont = .systemFont(ofSize: 11)
+        overlayThumbnailScroller()
+        NotificationCenter.default.addObserver(self, selector: #selector(preferredScrollerStyleChanged), name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    /// The thumbnails' scroller overlays them, whatever *Show scroll bars* says: a legacy
+    /// scroller's lane would take 17 pt of the 120 pt column, a few pages or many, and leave
+    /// the thumbnails off its centre. The scroll view is PDFKit's own, a few levels down.
+    private func overlayThumbnailScroller() {
+        var views: [NSView] = [thumbnails]
+        while let view = views.popLast() {
+            if let scrollView = view as? NSScrollView {
+                scrollView.scrollerStyle = .overlay
+                return
+            }
+            views += view.subviews
+        }
+    }
+
+    /// The scroll view takes the system's new style on this notification too, perhaps after
+    /// this observer: the overlay is set again once it has.
+    @objc private func preferredScrollerStyleChanged() {
+        DispatchQueue.main.async { [weak self] in
+            self?.overlayThumbnailScroller()
+        }
+    }
 
     var thumbnailsShown: Bool { !thumbnails.isHidden }
 

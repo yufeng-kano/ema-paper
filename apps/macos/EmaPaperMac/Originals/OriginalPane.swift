@@ -35,7 +35,7 @@ struct OriginalPane: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 // A failed parse opens on its original (docs/ios-originals.md § Loading and
-                // failure): a line under the title row, a hairline under it. The status in
+                // failure): a line under the toolbar, a hairline under it. The status in
                 // red with its word, as the Files list's chip has it, then what still works
                 // in the secondary colour (docs/mac.md § Design, *Colour*).
                 if model.document.status == "failed" {
