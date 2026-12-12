@@ -397,6 +397,47 @@ enum FilesFixture {
         #expect(!model.history.canRedo)
     }
 
+    /// The note's *Undo* in a window whose undo manager holds an older step: the step on top
+    /// is taken back, the one the note named.
+    @Test @MainActor func theNotesUndoTakesBackTheStepOnTopFromAnotherWindow() async throws {
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let model = FilesFixture.model(recording: sent) { request, body in
+            switch request.url!.path() {
+            case "/v1/library/trash":
+                let id = String(decoding: body, as: UTF8.self).contains("ideas.md") ? 35 : 34
+                return FilesFixture.organized(#"{"type": "trash", "items": [{"kind": "file", "id": \#(id)}]}"#)
+            case "/v1/library/undo":
+                return FilesFixture.organized("null")
+            default:
+                return nil
+            }
+        }
+        let first = UndoManager(), second = UndoManager()
+        first.groupsByEvent = false
+        second.groupsByEvent = false
+        await model.load()
+        model.undoManager = first
+        first.beginUndoGrouping()
+        await model.trash([.document(34)])
+        first.endUndoGrouping()
+        model.undoManager = second
+        second.beginUndoGrouping()
+        await model.trash([.document(35)])
+        second.endUndoGrouping()
+
+        // The first window is key again, and its manager's top is the older step.
+        model.undoManager = first
+        model.undoFromNote()
+        for _ in 0..<200 where model.history.undoSteps.count > 1 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let undone = sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.map { String(decoding: $0.body, as: UTF8.self) }
+        #expect(undone.count == 1)
+        #expect(undone.first?.contains("35") == true)
+        #expect(model.history.undoSteps.count == 1)
+        #expect(first.canUndo)
+    }
+
     /// A row already in the destination, and a folder into its own subtree, are left out:
     /// nothing is sent for them.
     @Test @MainActor func aMoveLeavesOutWhatCannotMove() async throws {

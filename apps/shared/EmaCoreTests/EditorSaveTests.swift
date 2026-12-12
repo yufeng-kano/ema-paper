@@ -196,6 +196,25 @@ import Testing
         #expect(model.placed.count == 4)
     }
 
+    /// A block action whose step a 409 dropped leaves the older notes step on top: the
+    /// window's undo must not take it as the action's own.
+    @Test @MainActor func aStepA409DroppedLeavesNoStepAfterTheCountTheActionStartedAt() async throws {
+        let server = Server(markdown: "# Intro\n\nA passage worth keeping.\n\nTwo.", notes: "")
+        let model = Self.model(server)
+        await model.load()
+        await model.quoteInNotes("A passage worth keeping.", at: BlockAt(page: 0, index: 1))
+        let notesStep = try #require(model.lastUndoSerial)
+        server.changeUnderneath(markdown: "# Intro\n\nA passage worth keeping.\n\nTwo.\n\nThe agent's.")
+
+        let recorded = model.undoStepsRecorded
+        await model.delete(.document, first: BlockAt(page: 0, index: 2), last: BlockAt(page: 0, index: 2))
+
+        #expect(model.undoStepsRecorded > recorded)
+        #expect(model.canUndo)
+        #expect(model.lastUndoSerial == notesStep)
+        #expect(model.lastUndoSerial.map { $0 > recorded } == false)
+    }
+
     @Test @MainActor func aFailedSaveKeepsTheTextAsUnsavedWorkAndTheNextEditRetriesIt() async {
         let server = Server(markdown: "Text.")
         server.locked { server.saveFailures = [500] }

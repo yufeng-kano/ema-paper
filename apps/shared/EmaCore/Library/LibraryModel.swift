@@ -425,6 +425,7 @@ final class LibraryModel {
     /// server dropped is never replayed from there.
     private func registerUndo(_ step: FileHistory.Step) {
         guard let undoManager else { return }
+        lastUndoAction = (ObjectIdentifier(undoManager), step)
         undoManager.registerUndo(withTarget: self) { model in
             MainActor.assumeIsolated {
                 model.registerRedo(step)
@@ -448,15 +449,17 @@ final class LibraryModel {
     /// The undo manager's undos and redos, one after another: each waits for the one before
     /// it to be answered, so it sees the stacks as the server left them.
     @ObservationIgnored private var replays: Task<Void, Never>?
+    /// The undo manager the last library undo action went on, and its step.
+    @ObservationIgnored private var lastUndoAction: (manager: ObjectIdentifier, step: FileHistory.Step)?
 
-    /// Takes back (or does again) the top step, while the step the menu named is still on
-    /// its stack. One the server refused was dropped: the menu's action for it does nothing,
-    /// rather than replay another step under its name.
+    /// Takes back (or does again) the step the menu named, while it is still the top of its
+    /// stack. One the server refused, or one another window's step went on top of, does
+    /// nothing, rather than replay another step under its name.
     private func replay(_ step: FileHistory.Step, redo: Bool) {
         let previous = replays
         replays = Task { [weak self] in
             await previous?.value
-            guard let self, (redo ? history.redoSteps : history.undoSteps).contains(step) else { return }
+            guard let self, (redo ? history.redoSteps : history.undoSteps).last == step else { return }
             if redo {
                 await self.redo()
             } else {
@@ -465,12 +468,14 @@ final class LibraryModel {
         }
     }
 
-    /// *Undo* in the status note: through the undo manager while its top action is the
-    /// library's, so its redo stays in step; else straight from the stack.
+    /// *Undo* in the status note: through the window's undo manager while its top action is
+    /// the step on top, so its redo stays in step; else straight from the stack (another
+    /// window's step, or one the manager no longer holds).
     func undoFromNote() {
         note = nil
         guard let top = history.undoSteps.last else { return }
-        if let undoManager, undoManager.canUndo, undoManager.undoActionName == Self.actionName(top.tool) {
+        if let undoManager, undoManager.canUndo, undoManager.undoActionName == Self.actionName(top.tool),
+           let lastUndoAction, lastUndoAction.manager == ObjectIdentifier(undoManager), lastUndoAction.step == top {
             undoManager.undo()
         } else {
             replay(top, redo: false)
