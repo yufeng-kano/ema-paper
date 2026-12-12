@@ -70,9 +70,10 @@ struct AgentThreadView: View {
                         .padding(.top, gap)
                 }
                 if !thread.items.isEmpty {
+                    // Read, not a mark: the secondary colour, as the steps' details.
                     Text("agent.disclaimer")
                         .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                         .padding(.top, 16)
                 }
@@ -187,8 +188,9 @@ struct AgentThreadRow: View {
 // MARK: The reader's message
 
 /// The reader's message: what went with it above, the text in a neutral `Bubble` at the right,
-/// its chips under it, and on hover Copy, Edit and the versions pager (docs/mac.md § Windows
-/// and menus, *The Agent*; docs/ios-agent.md § Editing a sent message).
+/// its chips under it, and on hover Copy, Edit and the versions pager; while it is edited, the
+/// editor in the bubble's place, with the command and the chips still shown (docs/mac.md
+/// § Windows and menus, *The Agent*; docs/ios-agent.md § Editing a sent message).
 private struct AgentUserMessage: View {
     let message: UserMessage
     let context: AgentThreadContext
@@ -228,21 +230,10 @@ private struct AgentUserMessage: View {
                     .padding(.bottom, 16)
             } else {
                 bubble
-            }
-            if !isEditing, message.selection != nil || !message.sections.isEmpty {
-                AgentFlow(spacing: 5) {
-                    if let selection = message.selection {
-                        AgentChip(symbol: "text.quote", text: selection)
-                    }
-                    ForEach(message.sections, id: \.self) { heading in
-                        AgentChip(symbol: "number", text: String(localized: "agent.context.section \(heading)"))
-                    }
-                }
-            }
-            // Shown on hover, right under the bubble: its row is the room between the message
-            // and its answer. The row stays while a turn runs, with nothing in it, so the answer
-            // starts as far under the message as it will once the turn ends.
-            if !isEditing {
+                AgentSentChips(message: message)
+                // Shown on hover, right under the bubble: its row is the room between the
+                // message and its answer. The row stays while a turn runs, with nothing in it,
+                // so the answer starts as far under the message as it will once the turn ends.
                 controls
                     .opacity(hovering && !context.isLive ? 1 : 0)
                     .disabled(context.isLive)
@@ -269,10 +260,11 @@ private struct AgentUserMessage: View {
                         .font(.system(size: 13).monospaced())
                         .fontWeight(.medium)
                 }
+                // The system's line height, as the composer's field and the editor have it (a
+                // text field takes no line spacing): Edit moves no line.
                 if !message.text.isEmpty {
                     Text(verbatim: message.text)
                         .font(.system(size: 13))
-                        .lineSpacing(3)
                 }
             }
             .foregroundStyle(.primary)
@@ -327,8 +319,30 @@ private struct AgentUserMessage: View {
     }
 }
 
-/// The bubble as an editor in place: the text on the bubble's surface, then Cancel and Save.
-/// Return saves, ⇧Return breaks the line, Esc cancels.
+/// What went with a sent message, as the composer's chips showed it, without their remove
+/// controls: under the bubble, and under the editor while the message is edited, as it is
+/// sent again as stored.
+private struct AgentSentChips: View {
+    let message: UserMessage
+
+    var body: some View {
+        if message.selection != nil || !message.sections.isEmpty {
+            AgentFlow(spacing: 5) {
+                if let selection = message.selection {
+                    AgentChip(symbol: "text.quote", text: selection)
+                }
+                ForEach(message.sections, id: \.self) { heading in
+                    AgentChip(symbol: "number", text: String(localized: "agent.context.section \(heading)"))
+                }
+            }
+        }
+    }
+}
+
+/// The bubble as an editor in place: its command, which is not edited, and the text, on the
+/// bubble's surface and set as the bubble sets them; the chips the message carried; then
+/// Cancel and Save. Return saves, ⇧Return breaks the line, Esc cancels; a Return that
+/// confirms an input method's composition only confirms it, as in the composer.
 private struct AgentMessageEditor: View {
     let message: UserMessage
     let context: AgentThreadContext
@@ -338,22 +352,32 @@ private struct AgentMessageEditor: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .lineLimit(1...10)
-                .focused($focused)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 8)
-                .background(Color.bubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) {
-                        return .ignored
-                    }
-                    save()
-                    return .handled
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                if let command = message.command {
+                    Text(verbatim: "/\(command)")
+                        .font(.system(size: 13).monospaced())
+                        .fontWeight(.medium)
                 }
-                .onExitCommand { model.cancelEdit() }
+                TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .lineLimit(1...10)
+                    .focused($focused)
+                    .onKeyPress(.return, phases: .down) { press in
+                        // The field editor of the window the key went to holds the composition.
+                        let composing = (NSApp.currentEvent?.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+                        if composing || press.modifiers.contains(.shift) {
+                            return .ignored
+                        }
+                        save()
+                        return .handled
+                    }
+                    .onExitCommand { model.cancelEdit() }
+            }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 8)
+            .background(Color.bubble, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            AgentSentChips(message: message)
             if let error = model.editError {
                 Text(verbatim: error).font(.system(size: 11)).foregroundStyle(.red)
             }

@@ -102,8 +102,9 @@ import Testing
     }
 
     /// The app on stubs; every request is recorded as `METHOD path` with its body. A GET of a
-    /// path in `slow` is answered after 0.6 s, for what a test does while a model reads.
-    @MainActor static func app(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = []) -> AppModel {
+    /// path in `slow` is answered after 0.6 s, for what a test does while a model reads. A GET
+    /// of a path in `answers` is answered with its JSON instead of the fixture's.
+    @MainActor static func app(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = [], answers: [String: String] = [:]) -> AppModel {
         let (session, config) = StubURLProtocol.session { request, body in
             let path = request.url!.path()
             requests.withLock { $0.append(("\(request.httpMethod ?? "GET") \(path)", body)) }
@@ -112,6 +113,9 @@ import Testing
             }
             if request.httpMethod == "POST", path.hasSuffix("/messages") {
                 return .json(#"{"turn_id": "t9", "message_id": 99}"#)
+            }
+            if request.httpMethod == "GET", let answer = answers[path] {
+                return .json(answer)
             }
             switch path {
             case "/api/me": return .json(me)
@@ -255,23 +259,87 @@ import Testing
         }
     }
 
-    /// The library's conversation in the column at its narrowest, 320 pt, with the context
-    /// past 70 %: the foot keeps the icons, the effort, the ring and Send inside the field;
-    /// the model's name and the chip give way.
+    /// A /command sent with a passage and a section, then edited: the editor keeps the command
+    /// before the text and the chips under it, as the bubble drew them.
+    @Test @MainActor func editingACommand() async throws {
+        let command = Self.documentDetail.replacing(
+            #"{"type": "text", "text": "幫我整理第 2 節的重點，順便修正錯字"},"#,
+            with: #"{"type": "text", "text": "繁體中文，保留專有名詞的英文"}, {"type": "text", "context": "skill", "skill": "translate"}, {"type": "text", "context": "selection", "text": "雲端運算把運算、儲存與網路資源抽象成可隨需取用的服務。"},"#
+        )
+        for dark in [false, true] {
+            for editing in [false, true] {
+                let app = Self.app(answers: ["/api/conversations/7": command])
+                let library = try #require(app.library)
+                await app.loadMe()
+                await library.load()
+                let state = WindowState()
+                state.go(.document(21))
+                let store = AgentStore.of(state)
+                let name = "agent-\(editing ? "edit-" : "")command\(dark ? "-dark" : "")"
+                try await ScreenTests.show(name, Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                    guard let model = store.document, model.conversation?.id == 7, model.lastEventID == 6, !model.isLoading else { return false }
+                    if editing, model.editingMessageID == nil {
+                        for case .user(let message) in model.items.map(\.kind) where message.messageID == 1 {
+                            model.beginEdit(message)
+                        }
+                    }
+                    return true
+                }
+                let model = try #require(store.document)
+                let message = model.items.lazy.compactMap { item -> UserMessage? in
+                    if case .user(let message) = item.kind, message.messageID == 1 { message } else { nil }
+                }.first
+                #expect(message?.command == "translate")
+                #expect(message?.selection != nil)
+                #expect(message?.sections == ["2. 服務模型"])
+                #expect(model.editingMessageID == (editing ? 1 : nil))
+                #expect(!editing || model.editText == "繁體中文，保留專有名詞的英文")
+            }
+        }
+    }
+
+    /// The library's conversation in the column at its narrowest, 320 pt, light and dark, with
+    /// the context past 70 %; then full, on the longest effort: the foot keeps the icons, the
+    /// effort, the ring and Send; the model's name and the chip give way, and the composer
+    /// keeps its margins.
     @Test @MainActor func libraryThreadAtMinimumWidth() async throws {
-        let app = Self.app()
-        let library = try #require(app.library)
-        await app.loadMe()
-        await library.load()
-        let state = WindowState()
-        state.go(.folder(3))
-        state.showsAgent = true
-        let store = AgentStore.of(state)
-        let column = AgentColumn(library: library, state: state)
-            .frame(width: 320, height: 760)
-            .toolbar(removing: .title)
-        try await ScreenTests.show("agent-library-narrow", column, app: app, size: CGSize(width: 320, height: 760)) {
-            store.library?.conversation?.id == 8 && store.library?.lastEventID == 2 && store.library?.isLoading == false
+        let full = [
+            "/api/conversations/8": Self.libraryDetail.replacing(
+                #""model": "m-2", "compactable": true, "context_tokens": 152000"#,
+                with: #""model": "m-1", "compactable": true, "context_tokens": 200000"#
+            ),
+            "/api/agents": #"{"agents": [{"name": "chat", "settings": {"effort": "xhigh", "model": null, "instructions": null, "idle_compact": true}}]}"#,
+        ]
+        let runs: [(suffix: String, dark: Bool, answers: [String: String], effort: String)] = [
+            ("", false, [:], "medium"), ("-dark", true, [:], "medium"), ("-full", false, full, "xhigh"),
+        ]
+        for (suffix, dark, answers, effort) in runs {
+            let app = Self.app(answers: answers)
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            state.showsAgent = true
+            let store = AgentStore.of(state)
+            let column = AgentColumn(library: library, state: state)
+                .frame(width: 320, height: 760)
+                .toolbar(removing: .title)
+            // The field in its window: the composer's 10 pt margins and the 12 pt inside it
+            // leave it the column less 44 pt, 22 pt in. Read from the poll after the foot's
+            // last part landed, once that poll's layout is done.
+            var field = CGRect.zero
+            var polls = 0
+            try await ScreenTests.show("agent-library-narrow\(suffix)", column, app: app, size: CGSize(width: 320, height: 760), dark: dark) {
+                guard let model = store.library, model.conversation?.id == 8, model.lastEventID == 2, !model.isLoading,
+                      !model.models.isEmpty, model.turnEffort == effort else { return false }
+                polls += 1
+                guard polls > 1, let text = NSApp.windows.lazy.filter({ $0.isVisible && $0.contentView?.frame.width == 320 }).compactMap(AgentFixTests.field(in:)).first,
+                      let scroll = text.enclosingScrollView else { return false }
+                field = scroll.convert(scroll.bounds, to: nil)
+                return abs(field.minX - 22) < 0.5 && abs(field.width - 276) < 0.5
+            }
+            #expect(abs(field.minX - 22) < 0.5 && abs(field.width - 276) < 0.5, "\(field)")
         }
     }
 
@@ -295,7 +363,8 @@ import Testing
         }
     }
 
-    /// The conversation list as its popover lays it out, the open one checked.
+    /// The conversation list as its popover lays it out, the open one checked, and the second
+    /// row reached by the keys, with its fill and its **⋯**.
     @Test @MainActor func conversationList() async throws {
         for dark in [false, true] {
             let app = Self.app()
@@ -306,8 +375,19 @@ import Testing
             model.me = app.me
             await model.load()
             let list = AgentConversationList(model: model, onPick: { _ in }, onNew: {})
+            var pressed = false
             try await ScreenTests.show("agent-conversations\(dark ? "-dark" : "")", list, app: app, size: CGSize(width: 300, height: 170), dark: dark) {
-                model.conversations.count == 3 && !model.isLoading
+                guard model.conversations.count == 3, !model.isLoading,
+                      let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView?.frame.width == 300 }),
+                      window.firstResponder is NSView,
+                      let home = try? AgentFixTests.functionKey(115, NSHomeFunctionKey, in: window),
+                      let down = try? AgentFixTests.functionKey(125, NSDownArrowFunctionKey, in: window) else { return false }
+                if !pressed {
+                    pressed = true
+                    window.sendEvent(home)
+                    window.sendEvent(down)
+                }
+                return true
             }
             #expect(model.conversation?.id == 8)
         }
@@ -403,10 +483,7 @@ import Testing
         window.setContentSize(CGSize(width: 1400, height: 760))
         window.orderFrontRegardless()
         defer { window.close() }
-        for _ in 0..<100 where store.library?.conversation?.id != 8 {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try await Task.sleep(for: .milliseconds(1500))
+        try await AgentFixTests.wait { store.library?.conversation?.id == 8 && window.toolbar != nil }
         let toolbar = try #require(window.toolbar)
         // The search field's item holds AppKit's field.
         func holdsSearchField(_ view: NSView) -> Bool {
@@ -414,19 +491,19 @@ import Testing
         }
         let own = ["files.new_document", "files.new_folder", "menu.upload", "agent.title"].map { String(localized: String.LocalizationValue($0)) }
         // Wide, the column's two items stand in the toolbar too.
-        #expect((toolbar.visibleItems ?? []).contains { $0.label == String(localized: "agent.new") })
+        try await AgentFixTests.wait { (toolbar.visibleItems ?? []).contains { $0.label == String(localized: "agent.new") } }
         window.setContentSize(CGSize(width: 900, height: 600))
         window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(1000))
+        // The column's two items are the ones in the overflow, each a menu item that acts:
+        // *Conversations*, never the open conversation's title, and New Conversation.
+        let overflowed = { toolbar.items.filter { $0.view != nil && !(toolbar.visibleItems ?? []).contains($0) } }
+        try await AgentFixTests.wait { overflowed().count == 2 }
         let visible = toolbar.visibleItems ?? []
         for label in own {
             #expect(visible.contains { $0.label == label }, "\(label)")
         }
         #expect(visible.contains { $0.view.map(holdsSearchField) == true })
-        // The column's two items are the ones in the overflow, each a menu item that acts:
-        // *Conversations*, never the open conversation's title, and New Conversation.
-        let overflow = toolbar.items.filter { $0.view != nil && !visible.contains($0) }
-        #expect(overflow.count == 2)
+        let overflow = overflowed()
         for item in overflow {
             #expect(item.menuFormRepresentation?.isEnabled == true)
         }
@@ -440,18 +517,30 @@ import Testing
         for _ in 0..<40 where !NSApp.windows.contains(where: { $0.className.contains("Popover") && $0.isVisible }) {
             try await Task.sleep(for: .milliseconds(50))
         }
-        let popover = try #require(NSApp.windows.first { $0.className.contains("Popover") && $0.isVisible })
+        let shownPopover = { NSApp.windows.first { $0.className.contains("Popover") && $0.isVisible } }
+        let popover = try #require(shownPopover())
         #expect(popover.frame.intersects(window.frame))
         // Chosen again, it closes the list.
         #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
-        for _ in 0..<40 where popover.isVisible {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(!popover.isVisible)
+        try await AgentFixTests.wait { !popover.isVisible }
+        // The list holds the keys: End and Return start a conversation, and the list closes.
+        #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
+        try await AgentFixTests.wait { shownPopover() != nil }
+        let keyed = try #require(shownPopover())
+        try await AgentFixTests.wait { keyed.firstResponder is NSView }
+        keyed.sendEvent(try AgentFixTests.functionKey(119, NSEndFunctionKey, in: keyed))
+        keyed.sendEvent(try AgentFixTests.returnKey(keyed))
+        try await AgentFixTests.wait { !keyed.isVisible && store.library?.detail == nil }
+        // Escape closes it.
+        #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
+        try await AgentFixTests.wait { shownPopover() != nil }
+        let escaped = try #require(shownPopover())
+        try await AgentFixTests.wait { escaped.firstResponder is NSView }
+        escaped.sendEvent(try AgentFixTests.escapeKey(escaped))
+        try await AgentFixTests.wait { !escaped.isVisible }
         // Closed, the column takes its items with it; the inspector keeps its content.
         state.showsAgent = false
-        try await Task.sleep(for: .milliseconds(1000))
-        #expect(!toolbar.items.contains { $0.label == String(localized: "agent.new") })
+        try await AgentFixTests.wait { !toolbar.items.contains { $0.label == String(localized: "agent.new") } }
     }
 
     // MARK: What the column does with the window

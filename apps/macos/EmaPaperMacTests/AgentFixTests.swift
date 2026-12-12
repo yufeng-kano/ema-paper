@@ -5,7 +5,8 @@ import Testing
 
 /// What the Agent column does with its window, past the screens of `AgentScreenTests`: an
 /// ask stays with its document, a link stays out of a document's own window, what reaches a
-/// model waits for the AI notice, ⌘↩ is the field's, a composition never comes back, a
+/// model waits for the AI notice, a composition in the editor is the input method's, ⌘↩ is
+/// the field's, a composition never comes back, the conversation list takes its keys, a
 /// folder change carries what the reader did, and a closed window's store goes. Every answer
 /// is a stub; a message is only ever sent to one.
 @Suite(.serialized) struct AgentFixTests {
@@ -60,6 +61,23 @@ import Testing
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+    }
+
+    /// Escape in `window`.
+    @MainActor static func escapeKey(_ window: NSWindow) throws -> NSEvent {
+        try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        ))
+    }
+
+    /// A function key in `window` by its key code and its character: an arrow, Home, End.
+    @MainActor static func functionKey(_ keyCode: UInt16, _ function: Int, in window: NSWindow) throws -> NSEvent {
+        let character = String(try #require(UnicodeScalar(function)))
+        return try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.function], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode
         ))
     }
 
@@ -147,6 +165,50 @@ import Testing
         #expect(posts() == ["POST /api/conversations/7/messages/7/edit"])
     }
 
+    /// A Return that confirms an input method's composition in a sent message's editor only
+    /// confirms it, as in the composer: nothing is saved and no notice is asked. Once the
+    /// composition is confirmed, Return saves, after the notice.
+    @Test @MainActor func aCompositionInTheEditorIsTheInputMethods() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (app, library) = try await Self.signedIn(recording: requests)
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.document?.isLoading == false && store.document?.lastEventID == 6 }
+        let model = try #require(store.document)
+        for case .user(let message) in model.items.map(\.kind) where message.messageID == 7 {
+            model.beginEdit(message)
+        }
+        try await Self.wait {
+            guard let text = window.firstResponder as? NSTextView else { return false }
+            return !(text.delegate is AgentComposerField.Coordinator)
+        }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        // A Return as the app takes it: from the queue, which makes it the current event, then
+        // to its window. The editor's check reads the current event's window.
+        func press() throws {
+            let key = try Self.returnKey(window)
+            NSApp.postEvent(key, atStart: true)
+            let taken = try #require(NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: true))
+            #expect(NSApp.currentEvent?.window === window)
+            window.sendEvent(taken)
+        }
+        editor.setMarkedText("ㄆ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(editor.hasMarkedText())
+        try press()
+        // A save would ask the notice at once, in the key's own handling.
+        #expect(!state.showsAIConsent)
+        #expect(model.editingMessageID == 7)
+
+        editor.unmarkText()
+        try await Self.wait { window.firstResponder === editor && !editor.hasMarkedText() }
+        try press()
+        try await Self.wait { state.showsAIConsent }
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+    }
+
     // MARK: The field's keys
 
     /// ⌘↩ is the field's own key: with the focus elsewhere it does nothing; in the field it
@@ -216,6 +278,45 @@ import Testing
         #expect(model.draft.isEmpty)
         text.insertText("嗎", replacementRange: nowhere)
         #expect(model.draft == "嗎")
+    }
+
+    // MARK: The conversation list
+
+    /// The list's keys: ↓ and ↑ step through the rows and *New Conversation*, held at either
+    /// end; Home and End go to the first row and the foot; Return opens the active row, or
+    /// starts a conversation on the foot. Each step starts from Home or End, wherever the
+    /// pointer rests.
+    @Test @MainActor func theListsKeysMoveAndOpen() async throws {
+        let (app, _) = try await Self.signedIn()
+        let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+        model.me = app.me
+        var picked: [Int] = []
+        var started = 0
+        let list = AgentConversationList(model: model, onPick: { picked.append($0) }, onNew: { started += 1 })
+        let controller = NSHostingController(rootView: list.environment(app))
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.orderFrontRegardless()
+        defer { Self.close(window) }
+        try await Self.wait { model.conversations.map(\.id) == [8, 9, 10] && !model.isLoading && window.firstResponder is NSView }
+        let home = try Self.functionKey(115, NSHomeFunctionKey, in: window)
+        let end = try Self.functionKey(119, NSEndFunctionKey, in: window)
+        let up = try Self.functionKey(126, NSUpArrowFunctionKey, in: window)
+        let down = try Self.functionKey(125, NSDownArrowFunctionKey, in: window)
+        let enter = try Self.returnKey(window)
+        let steps: [(keys: [NSEvent], picked: [Int], started: Int)] = [
+            ([home, down, enter], [9], 0),
+            ([end, enter], [9], 1),
+            ([end, down, enter], [9], 2),
+            ([home, up, enter], [9, 8], 2),
+            ([end, up, enter], [9, 8, 10], 2),
+        ]
+        for step in steps {
+            step.keys.forEach(window.sendEvent)
+            try await Self.wait { picked == step.picked && started == step.started }
+        }
     }
 
     // MARK: A folder change

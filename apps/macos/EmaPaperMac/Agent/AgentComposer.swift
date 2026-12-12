@@ -182,20 +182,20 @@ struct AgentComposer: View {
     /// *All Files* at the top; none until the library is read. It is the one thing that names
     /// where the message goes, which the window may not show (the Trash keeps the last
     /// folder's conversations, and attachments hold the old folder): its name whole, else cut
-    /// short down to 64 pt, and its glyph alone only below that, where a name cut to a
-    /// character or two says nothing.
-    @ViewBuilder private var scopeChip: some View {
+    /// short down to 64 pt, and its glyph alone only below that (`showsName` false), where a
+    /// name cut to a character or two says nothing.
+    @ViewBuilder private func scopeChip(showsName: Bool) -> some View {
         let place: (symbol: String, name: String)? = switch model.scope {
         case .document: ("doc.text", String(localized: "agent.context.document"))
         case .library(let folderID):
             if let name = folderID == nil ? String(localized: "agent.files.all") : library.folder(folderID)?.name { ("folder", name) } else { nil }
         }
         if let place {
-            // `ViewThatFits` weighs each choice at its ideal width: the cut one asks for 64 pt.
-            ViewThatFits(in: .horizontal) {
-                AgentChip(symbol: place.symbol, text: place.name)
-                AgentChip(symbol: place.symbol, text: place.name)
-                    .frame(minWidth: 64, idealWidth: 64, alignment: .leading)
+            if showsName {
+                AgentCutShort(floor: 64) {
+                    AgentChip(symbol: place.symbol, text: place.name)
+                }
+            } else {
                 AgentChip(symbol: place.symbol, text: place.name, showsText: false)
             }
         }
@@ -271,8 +271,9 @@ struct AgentComposer: View {
     /// Attach and Commands at the left, then the scope chip; the model menu, the ring and
     /// Send or Stop at the right. Short of room, as at the default width once the ring shows
     /// its percentage, the model's name is cut short first, down to 56 pt, then the chip's
-    /// name, down to 64 pt, then the chip keeps its glyph alone, so the field never grows past
-    /// the column; the icons, the effort, the ring and Send keep their size.
+    /// name, down to 64 pt; then the chip keeps its glyph alone; last, as at the minimum width,
+    /// the menu drops the model's name and keeps the effort. So the field never grows past the
+    /// column; the icons, the effort, the ring and Send keep their size.
     private var foot: some View {
         HStack(spacing: 0) {
             // The style on these two alone: the ring's card, a popover, would take it too.
@@ -294,17 +295,12 @@ struct AgentComposer: View {
             .help(Text("agent.commands"))
             .accessibilityLabel(Text("agent.commands"))
             .disabled(model.liveTurnID != nil)
-            // Read as the context the message goes with, as the chips above the text are.
-            // The chip is offered its room first, past what the model menu needs at least.
-            scopeChip
-                .padding(.leading, 4)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel(Text("agent.context.label"))
-                .layoutPriority(1)
-            Spacer(minLength: 6)
-                .layoutPriority(-1)
-            if !model.models.isEmpty || model.turnEffort != nil {
-                AgentModelPill(model: model)
+            // The steps the chip and the model menu give way in, the first that fits. Each is
+            // weighed at its narrowest: a name that can be cut asks for its floor alone.
+            ViewThatFits(in: .horizontal) {
+                footMiddle(chipName: true, modelName: true)
+                footMiddle(chipName: false, modelName: true)
+                footMiddle(chipName: false, modelName: false)
             }
             // Only once the conversation holds some context: an empty ring beside a gray
             // Send read as a control turned off, or as work under way.
@@ -347,6 +343,24 @@ struct AgentComposer: View {
                 .help(Text("agent.send"))
                 .accessibilityLabel(Text("agent.send"))
                 .disabled(!model.canSend || composing)
+            }
+        }
+    }
+
+    /// One step of the foot's middle: the scope chip, the room after it, and the model menu.
+    /// The chip is offered its room first, past what the model menu needs at least.
+    private func footMiddle(chipName: Bool, modelName: Bool) -> some View {
+        HStack(spacing: 0) {
+            // Read as the context the message goes with, as the chips above the text are.
+            scopeChip(showsName: chipName)
+                .padding(.leading, 4)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text("agent.context.label"))
+                .layoutPriority(1)
+            Spacer(minLength: 6)
+                .layoutPriority(-1)
+            if !model.models.isEmpty || model.turnEffort != nil {
+                AgentModelPill(model: model, showsName: modelName)
             }
         }
     }
@@ -505,6 +519,9 @@ private struct AgentCommandMenu: View {
 /// the levels the model takes (docs/web.md § The agent panel, *The model pill*).
 private struct AgentModelPill: View {
     let model: AgentModel
+    /// False at the foot's last step: the effort alone stands for the menu, and the model's
+    /// name is in the menu, the tooltip and the accessibility value.
+    let showsName: Bool
 
     private var modelName: String {
         guard let id = model.modelID else { return String(localized: "agent.model.default") }
@@ -512,6 +529,7 @@ private struct AgentModelPill: View {
     }
 
     var body: some View {
+        let value = model.turnEffort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(verbatim: modelName)
         Menu {
             ForEach(model.models) { offered in
                 Toggle(isOn: Binding(get: { offered.id == model.modelID }, set: { _ in
@@ -542,20 +560,21 @@ private struct AgentModelPill: View {
             }
         } label: {
             // In a narrow column the model's name is cut short, down to 56 pt, where a few
-            // letters of it still read; the effort stays whole.
+            // letters of it still read; the effort stays whole. With no effort to show, the
+            // name stays: the menu needs a word.
             HStack(spacing: 4) {
-                ViewThatFits(in: .horizontal) {
-                    Text(verbatim: modelName)
-                    Text(verbatim: modelName)
-                        .truncationMode(.tail)
-                        .frame(minWidth: 56, idealWidth: 56, alignment: .leading)
+                if showsName || model.turnEffort == nil {
+                    AgentCutShort(floor: 56) {
+                        Text(verbatim: modelName)
+                            .truncationMode(.tail)
+                    }
                 }
-                .foregroundStyle(.secondary)
-                // The level named as an effort (`agent.model.effort`), so a level of one
-                // character is not read as a language.
+                // In the secondary colour too: words to read, where the tertiary is for the
+                // marks and chevrons alone. Where a level is a single character it is named
+                // as an effort (`agent.model.effort`), so it is not read as a language;
+                // English shows the level alone.
                 if let effort = model.turnEffort {
                     Text("agent.model.effort \(effortName(effort))")
-                        .foregroundStyle(.tertiary)
                         .fixedSize()
                 }
                 Image(systemName: "chevron.down")
@@ -563,6 +582,7 @@ private struct AgentModelPill: View {
                     .foregroundStyle(.tertiary)
             }
             .font(.system(size: 12))
+            .foregroundStyle(.secondary)
             .lineLimit(1)
             .padding(.horizontal, 6)
             .frame(height: 24)
@@ -572,9 +592,9 @@ private struct AgentModelPill: View {
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .help(Text("agent.model"))
+        .help(showsName ? Text("agent.model") : value)
         .accessibilityLabel(Text("agent.model"))
-        .accessibilityValue(model.turnEffort.map { Text("agent.model.value \(modelName) \(effortName($0))") } ?? Text(verbatim: modelName))
+        .accessibilityValue(value)
     }
 
     /// A level's name from the catalog; one the app does not know shows as the server wrote it.
@@ -587,6 +607,26 @@ private struct AgentModelPill: View {
         case "max": String(localized: "agent.effort.max")
         default: level
         }
+    }
+}
+
+/// A name in the composer's foot: whole where there is room, else cut short, but never
+/// under `floor` (or under its whole width, when that is less). That least width is also
+/// what it asks for as its ideal, so the foot's `ViewThatFits` weighs each step at its
+/// narrowest, and the foot's stack reserves it for the name.
+private struct AgentCutShort: Layout {
+    let floor: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let whole = content.sizeThatFits(.unspecified).width
+        let least = min(floor, whole)
+        let width = min(whole, max(least, proposal.width ?? least))
+        return CGSize(width: width, height: content.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 

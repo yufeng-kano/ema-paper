@@ -12,8 +12,9 @@ import SwiftUI
 ///   `[name](/files?folder=…)` and `[name](/files?document=…)` move the window there,
 ///   through the panel's `openURL`.
 /// - A section or block link (`#anchor`, `doc.md#anchor`) is, in a document conversation,
-///   the scope glyph and the title in the accent as one link, a short one never broken across
-///   lines, which scrolls the document beside to it; in a library one, its plain text.
+///   the title in the accent as the link, which scrolls the document beside to it, with the
+///   scope glyph before it in the accent, held to the title's first word, and a short title
+///   never broken across lines; in a library one, its plain text.
 /// - A figure or picture shows its caption: the column has no picture of it.
 struct AgentAnswerView: View {
     let markdown: String
@@ -278,9 +279,9 @@ struct AgentInline {
             guard !library else {
                 return segments(inner, size: size, link: link)
             }
-            // One link, styled as a folder link is. The glyph is held to the title's first
-            // word by a no-break space between word joiners (U+2060), so it never ends a line
-            // alone. A title of up to 16 characters, which a line of the narrowest column
+            // The title is the link, styled as a folder link is; the glyph before it is in the
+            // accent but carries no link. The glyph is held to the title's first word by a
+            // no-break space between word joiners (U+2060), so it never ends a line alone. A title of up to 16 characters, which a line of the narrowest column
             // holds, is held together too, by a joiner between every character and no-break
             // spaces; a copy of it carries them, and a search for the copy finds no match. A
             // longer title wraps at its own breaks and copies as it reads.
