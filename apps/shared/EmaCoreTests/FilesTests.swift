@@ -397,21 +397,29 @@ enum FilesFixture {
         #expect(!model.history.canRedo)
     }
 
-    /// The note's *Undo* in a window whose undo manager holds an older step: the step on top
-    /// is taken back, the one the note named.
-    @Test @MainActor func theNotesUndoTakesBackTheStepOnTopFromAnotherWindow() async throws {
-        let sent = Locked<[(path: String, method: String, body: Data)]>([])
-        let model = FilesFixture.model(recording: sent) { request, body in
+    /// A model whose trash route answers a record naming the document it was sent (ideas.md
+    /// is 35, the rest 34), and whose rename and undo routes answer.
+    @MainActor static func twoWindowModel(_ sent: Locked<[(path: String, method: String, body: Data)]>) -> LibraryModel {
+        FilesFixture.model(recording: sent) { request, body in
             switch request.url!.path() {
             case "/v1/library/trash":
                 let id = String(decoding: body, as: UTF8.self).contains("ideas.md") ? 35 : 34
                 return FilesFixture.organized(#"{"type": "trash", "items": [{"kind": "file", "id": \#(id)}]}"#)
+            case "/v1/library/rename":
+                return FilesFixture.organized(#"{"type": "rename", "items": [{"kind": "file", "id": 36, "from": "paper.pdf", "to": "p.pdf"}]}"#)
             case "/v1/library/undo":
                 return FilesFixture.organized("null")
             default:
                 return nil
             }
         }
+    }
+
+    /// Steps made in two windows, each on its own undo manager: ⌘Z in the first takes back
+    /// the first's step under the second's, after the second closed, and its redo goes back.
+    @Test @MainActor func undoInAWindowTakesBackItsOwnStepUnderAnotherWindows() async throws {
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let model = Self.twoWindowModel(sent)
         let first = UndoManager(), second = UndoManager()
         first.groupsByEvent = false
         second.groupsByEvent = false
@@ -425,7 +433,47 @@ enum FilesFixture {
         await model.trash([.document(35)])
         second.endUndoGrouping()
 
-        // The first window is key again, and its manager's top is the older step.
+        // The second window closes, and the first is key again.
+        second.removeAllActions(withTarget: model)
+        model.undoManager = first
+        first.undo()
+        for _ in 0..<200 where !model.history.canRedo {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let undone = sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.map { String(decoding: $0.body, as: UTF8.self) }
+        #expect(undone.count == 1)
+        #expect(undone.first?.contains("34") == true)
+        #expect(model.history.undoSteps.count == 1)
+        #expect(model.history.redoSteps.count == 1)
+
+        first.redo()
+        for _ in 0..<200 where model.history.canRedo {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(model.history.undoSteps.count == 2)
+        #expect(sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.count == 2)
+    }
+
+    /// The note's *Undo* takes back the step it reports, through another window's stack too,
+    /// and the note goes at the next step recorded.
+    @Test @MainActor func theNotesUndoTakesBackItsStepAndGoesAtTheNextStep() async throws {
+        let sent = Locked<[(path: String, method: String, body: Data)]>([])
+        let model = Self.twoWindowModel(sent)
+        let first = UndoManager(), second = UndoManager()
+        first.groupsByEvent = false
+        second.groupsByEvent = false
+        await model.load()
+        model.undoManager = first
+        first.beginUndoGrouping()
+        await model.trash([.document(34)])
+        first.endUndoGrouping()
+        model.undoManager = second
+        second.beginUndoGrouping()
+        await model.trash([.document(35)])
+        second.endUndoGrouping()
+        #expect(model.note?.undoable == true)
+
+        // The first window is key again: the note still takes back the second's step.
         model.undoManager = first
         model.undoFromNote()
         for _ in 0..<200 where model.history.undoSteps.count > 1 {
@@ -434,8 +482,18 @@ enum FilesFixture {
         let undone = sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.map { String(decoding: $0.body, as: UTF8.self) }
         #expect(undone.count == 1)
         #expect(undone.first?.contains("35") == true)
-        #expect(model.history.undoSteps.count == 1)
         #expect(first.canUndo)
+
+        // A trash's note, then a rename: the note goes, and its Undo with it.
+        first.beginUndoGrouping()
+        await model.trash([.document(35)])
+        first.endUndoGrouping()
+        #expect(model.note?.undoable == true)
+        first.beginUndoGrouping()
+        let renamed = await model.rename(.document(36), to: "p.pdf")
+        first.endUndoGrouping()
+        #expect(renamed)
+        #expect(model.note == nil)
     }
 
     /// A row already in the destination, and a folder into its own subtree, are left out:

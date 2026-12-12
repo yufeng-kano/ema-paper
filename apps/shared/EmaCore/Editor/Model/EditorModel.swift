@@ -105,6 +105,9 @@ final class EditorModel {
     /// would write back over the block action, Undo or Redo the close was made for.
     private var closing = 0
     private var isReloading = false
+    /// How many times the server's copy replaced a file's text (a reload, a 409, the notes'
+    /// conflict resolved): a block action chosen before one acts on places that moved.
+    @ObservationIgnored private(set) var replacements = 0
     private var statusTask: Task<Void, Never>?
     /// How long a status note with *Undo* stays: 8 s on a touch screen.
     var undoNoteSeconds = 8.0
@@ -229,6 +232,9 @@ final class EditorModel {
         document.receive(content.markdown, revision: content.revision)
         notes.receive(content.notes, revision: content.notesRevision)
         isLoaded = true
+        if document.text != before || notes.text != notesBefore {
+            replacements += 1
+        }
         if document.text != before {
             // A text that changed underneath: the block actions' steps on it go, and an open
             // editor whose base is gone closes without writing.
@@ -264,6 +270,7 @@ final class EditorModel {
     }
 
     private func conflictReloaded() {
+        replacements += 1
         editing = nil
         history.clear(.document)
         refreshDocument()
@@ -814,6 +821,7 @@ extension EditorModel {
             editing = nil
         }
         clearUndo(.notes)
+        replacements += 1
         await notes.resolve(conflict, keepingMine: keepingMine)
         refreshNotesAfterResolve()
     }

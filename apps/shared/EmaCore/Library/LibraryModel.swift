@@ -24,6 +24,8 @@ final class LibraryModel {
         let text: String
         /// It offers Undo, and stays 8 s rather than 2.
         let undoable: Bool
+        /// The step its Undo takes back.
+        var step: FileHistory.Step?
     }
 
     /// Rows an operation made, which the list selects; `renaming` opens its name for editing.
@@ -196,17 +198,18 @@ final class LibraryModel {
         error = nil
         do {
             let answer: Organized = try await api.send("POST", "/v1/library/\(tool)", json: body)
-            var undoable = false
+            var step: FileHistory.Step?
             if let undoRecord = answer.undo, !undoRecord.isNull {
-                record(FileHistory.Step(tool: tool, record: undoRecord))
-                undoable = true
+                let recorded = FileHistory.Step(tool: tool, record: undoRecord)
+                record(recorded)
+                step = recorded
             }
             if answer.failed > 0 {
                 // A batch does what it can; the sentences say what was refused.
                 error = answer.result
             }
             if let note, answer.done > 0 {
-                show(note, undoable: undoable)
+                self.note = Note(text: note, undoable: step != nil, step: step)
             }
             await load()
             return answer
@@ -381,9 +384,10 @@ final class LibraryModel {
 
     // MARK: Undo
 
-    /// ⌘Z: the top step goes back. A step the server refuses is dropped with its message.
-    func undo() async {
-        guard let step = history.takeUndo() else { return }
+    /// ⌘Z: the top step goes back, or the one a window's menu named, if it is still held. A
+    /// step the server refuses is dropped with its message.
+    func undo(_ named: FileHistory.Step? = nil) async {
+        guard let step = history.takeUndo(named) else { return }
         error = nil
         do {
             let answer: Organized = try await api.send("POST", "/v1/library/undo", json: ["step": step.record])
@@ -398,9 +402,9 @@ final class LibraryModel {
         await load()
     }
 
-    /// ⇧⌘Z: the step last undone is done again.
-    func redo() async {
-        guard let step = history.takeRedo() else { return }
+    /// ⇧⌘Z: the step last undone is done again, or the one a window's menu named.
+    func redo(_ named: FileHistory.Step? = nil) async {
+        guard let step = history.takeRedo(named) else { return }
         error = nil
         do {
             let answer: Organized = try await api.send("POST", "/v1/library/undo", json: ["step": step.record, "redo": .bool(true)])
@@ -418,6 +422,10 @@ final class LibraryModel {
     private func record(_ step: FileHistory.Step) {
         history.record(step)
         registerUndo(step)
+        // A note's Undo lasts until the next step (web.md § Files, *Undo*).
+        if note?.undoable == true {
+            note = nil
+        }
     }
 
     /// The step on the window's undo manager, named as the Edit menu says it. The manager's
@@ -452,33 +460,34 @@ final class LibraryModel {
     /// The undo manager the last library undo action went on, and its step.
     @ObservationIgnored private var lastUndoAction: (manager: ObjectIdentifier, step: FileHistory.Step)?
 
-    /// Takes back (or does again) the step the menu named, while it is still the top of its
-    /// stack. One the server refused, or one another window's step went on top of, does
-    /// nothing, rather than replay another step under its name.
+    /// Takes back (or does again) the step the menu named, wherever it sits: each main window
+    /// holds its own steps, and another window's may be on top. One the server refused was
+    /// dropped, and its entry does nothing.
     private func replay(_ step: FileHistory.Step, redo: Bool) {
         let previous = replays
         replays = Task { [weak self] in
             await previous?.value
-            guard let self, (redo ? history.redoSteps : history.undoSteps).last == step else { return }
+            guard let self else { return }
             if redo {
-                await self.redo()
+                await self.redo(step)
             } else {
-                await undo()
+                await undo(step)
             }
         }
     }
 
-    /// *Undo* in the status note: through the window's undo manager while its top action is
-    /// the step on top, so its redo stays in step; else straight from the stack (another
-    /// window's step, or one the manager no longer holds).
+    /// *Undo* in the status note: the step it reports, through the window's undo manager
+    /// while that manager's top action is the step, so its redo stays in step; else straight
+    /// from the stack (another window's step).
     func undoFromNote() {
+        let step = note?.step
         note = nil
-        guard let top = history.undoSteps.last else { return }
-        if let undoManager, undoManager.canUndo, undoManager.undoActionName == Self.actionName(top.tool),
-           let lastUndoAction, lastUndoAction.manager == ObjectIdentifier(undoManager), lastUndoAction.step == top {
+        guard let step, history.undoSteps.contains(step) else { return }
+        if let undoManager, undoManager.canUndo, undoManager.undoActionName == Self.actionName(step.tool),
+           let lastUndoAction, lastUndoAction.manager == ObjectIdentifier(undoManager), lastUndoAction.step == step {
             undoManager.undo()
         } else {
-            replay(top, redo: false)
+            replay(step, redo: false)
         }
     }
 

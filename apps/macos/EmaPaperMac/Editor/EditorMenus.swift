@@ -143,6 +143,7 @@ extension EditorController {
             at.index += (model.editing?.span ?? editing.span) - editing.span
         }
         guard let block = model.block(BlockRef(file: file, at: at)) else { return menu }
+        let since = model.replacements
         let run = self.run(at)
         let isRun = run.first != run.last
         let file = self.file
@@ -225,7 +226,7 @@ extension EditorController {
             let current = Canonical.kindName(block)
             for kind in TurnKind.allCases {
                 let item = ActionItem(kind.title) { [weak self] in
-                    self?.act { await model.turn(file, first: run.first, last: run.last, into: kind) }
+                    self?.act(since: since) { await model.turn(file, first: run.first, last: run.last, into: kind) }
                 }
                 item.state = current == kind && !isRun ? .on : .off
                 kinds.addItem(item)
@@ -233,10 +234,10 @@ extension EditorController {
             turn.submenu = kinds
             menu.addItem(turn)
             menu.addItem(ActionItem(String(localized: "editor.menu.move_up"), symbol: "arrow.up", key: String(Character(UnicodeScalar(NSUpArrowFunctionKey)!)), modifiers: [.command, .shift]) { [weak self] in
-                self?.act { await model.move(file, first: run.first, last: run.last, down: false) }
+                self?.act(since: since) { await model.move(file, first: run.first, last: run.last, down: false) }
             })
             menu.addItem(ActionItem(String(localized: "editor.menu.move_down"), symbol: "arrow.down", key: String(Character(UnicodeScalar(NSDownArrowFunctionKey)!)), modifiers: [.command, .shift]) { [weak self] in
-                self?.act { await model.move(file, first: run.first, last: run.last, down: true) }
+                self?.act(since: since) { await model.move(file, first: run.first, last: run.last, down: true) }
             })
             menu.addItem(ActionItem(String(localized: "editor.menu.insert_image"), symbol: "photo") { [weak self] in
                 self?.pickImage(near: run.last, after: true)
@@ -251,7 +252,7 @@ extension EditorController {
         if inputs.isEditable {
             menu.addItem(.separator())
             menu.addItem(ActionItem(String(localized: "editor.menu.delete"), symbol: "trash") { [weak self] in
-                self?.act { await model.delete(file, first: run.first, last: run.last) }
+                self?.act(since: since) { await model.delete(file, first: run.first, last: run.last) }
             })
         }
         return menu
@@ -324,10 +325,11 @@ extension EditorController {
         let model = self.model
         let file = self.file
         let maxBytes = hooks.imageMaxBytes
+        let since = model.replacements
         let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             let mediaType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "image/png"
-            self?.act {
+            self?.act(since: since) {
                 await model.insertImage(file: url, filename: url.lastPathComponent, mediaType: mediaType, into: file, near: at, after: after, maxBytes: maxBytes)
             }
         }

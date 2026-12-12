@@ -30,7 +30,8 @@ import Testing
     /// The app on stub answers for document 77, whose picture paths no other test asks for:
     /// its text and its figure answer with a 500 while `down` holds. `caches` may hold the
     /// copy read before.
-    @MainActor static func app(document: String, notes: String = EditorScreenTests.notes, down: Locked<Bool> = Locked(false), caches: AccountCaches? = nil) -> AppModel {
+    /// `serving`, when given, is the document's text as the server has it now.
+    @MainActor static func app(document: String, notes: String = EditorScreenTests.notes, down: Locked<Bool> = Locked(false), caches: AccountCaches? = nil, serving: Locked<String>? = nil) -> AppModel {
         let figure = EditorScreenTests.figurePNG
         let (session, config) = StubURLProtocol.session { request, _ in
             let path = request.url!.path()
@@ -42,7 +43,7 @@ import Testing
             case "/api/me": return .json(ScreenTests.me)
             case "/api/skills": return .json(#"{"skills": []}"#)
             case "/v1/library/documents/77/doc.md" where !isDown:
-                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data(document.utf8))
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""d1""#], body: Data((serving?.withLock { $0 } ?? document).utf8))
             case "/v1/library/documents/77/notes.md" where !isDown:
                 return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": #""n1""#], body: Data(notes.utf8))
             case "/v1/library/documents/77/figures/1/40,60,480,940" where !isDown:
@@ -427,6 +428,28 @@ import Testing
             let item = try #require(controller.blockMenu(at).items.first { $0.title == title } as? ActionItem)
             #expect(item.validateMenuItem(item) == kept)
         }
+    }
+
+    /// A block menu's action chosen after the server's copy replaced the file is dropped:
+    /// its places were read from the text before (docs/mac.md § Screens, *Document*).
+    @Test @MainActor func aBlockMenuActionAfterTheCopyWasReplacedIsDropped() async throws {
+        let serving = Locked("# Title\n\nOne.\n\nTwo.")
+        let app = Self.app(document: "", notes: "", serving: serving)
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let two = try #require(model.placed(.document).first { $0.block.src == "Two." })
+        let menu = controller.blockMenu(two.at)
+        let delete = try #require(menu.items.firstIndex { $0.title == String(localized: "editor.menu.delete", bundle: .main) })
+
+        serving.withLock { $0 = "# Title\n\nZero.\n\nOne.\n\nTwo." }
+        await model.reload()
+        try #require(model.text(.document) == "# Title\n\nZero.\n\nOne.\n\nTwo.")
+        menu.performActionForItem(at: delete)
+        try await Self.wait { model.status != nil }
+
+        #expect(model.text(.document) == "# Title\n\nZero.\n\nOne.\n\nTwo.")
+        #expect(model.status?.text == String(localized: "editor.status.changed_underneath", table: "Core"))
+        #expect(!model.canUndo)
     }
 
     /// An action from the menu of a block below the open one acts on that block, though the
