@@ -532,7 +532,8 @@ struct PathTitle: View {
         Group {
             if selected > 1 {
                 // The selection's count stays whole: where the path and it do not fit, the
-                // ancestors give way, then the folder's own name.
+                // ancestors give way, then the folder's own name, then the total, which
+                // the minimum window's 110 pt cannot hold in Chinese.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         path(chain)
@@ -543,6 +544,10 @@ struct PathTitle: View {
                         countText
                     }
                     countText
+                    Text("files.selected \(selected)")
+                        .font(.system(size: 12, weight: .regular))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 2)
                 }
             } else {
                 HStack(spacing: 6) {

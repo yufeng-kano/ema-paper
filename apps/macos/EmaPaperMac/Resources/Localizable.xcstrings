@@ -4530,6 +4530,22 @@
         }
       }
     },
+    "files.selected %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selected"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已選取 %lld 個"
+          }
+        }
+      }
+    },
     "files.selected_count %lld %lld": {
       "localizations": {
         "en": {

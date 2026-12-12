@@ -222,9 +222,10 @@ import Testing
     }
 
     /// The Files table in the default window: with the Agent open its four columns fit the
-    /// list, with no sideways scroll; without it Name takes the width the others leave; and
-    /// either way the date column holds the widest date of this year and of an earlier one, in
-    /// English and in Chinese, whatever the run's own language (docs/mac.md § Screens, *Files*).
+    /// list, with no sideways scroll; without it Name takes the width the others leave. The
+    /// Trash's fits the list of the minimum window and the one beside the Agent. Either way the
+    /// date column holds the widest date of this year and of an earlier one, in English and in
+    /// Chinese, whatever the run's own language (docs/mac.md § Screens, *Files*).
     @Test @MainActor func columnsFitTheList() async throws {
         // Every month of this year and the last, the 30th, morning and evening.
         let year = Calendar.current.component(.year, from: .now)
@@ -238,72 +239,115 @@ import Testing
         let widest = locales.flatMap { locale in
             dates.map { (FileRow.dateText($0, locale: locale) as NSString).size(withAttributes: [.font: font]).width }
         }.max()!
-        for showsAgent in [false, true] {
+        let cases: [(place: WindowState.Place, size: CGSize, showsAgent: Bool)] = [
+            (.folder(nil), CGSize(width: 1180, height: 760), false),
+            (.folder(nil), CGSize(width: 1180, height: 760), true),
+            (.trash, CGSize(width: 900, height: 600), false),
+            (.trash, CGSize(width: 1180, height: 760), true),
+        ]
+        for (place, size, showsAgent) in cases {
             let app = Self.app()
             let library = try #require(app.library)
             await app.loadMe()
             await library.load()
+            await library.loadTrash()
             let state = WindowState()
+            state.go(place)
             state.showsAgent = showsAgent
             let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
             controller.sceneBridgingOptions = [.toolbars, .title]
-            controller.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 760)
-            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            controller.view.frame = CGRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             NSWindow.allowsAutomaticWindowTabbing = false
             window.tabbingMode = .disallowed
             window.contentViewController = controller
             window.toolbarStyle = .unified
-            window.setContentSize(CGSize(width: 1180, height: 760))
+            window.setContentSize(size)
             window.orderFrontRegardless()
             defer { window.close() }
-            try await Task.sleep(for: .milliseconds(1500))
-            // The Files table is the window's one table of several columns; the sidebar is one.
+            // The table is the window's one table of several columns; the sidebar is one.
             let content = try #require(window.contentView)
-            let files = try #require(Self.table(in: content))
-            let scroll = try #require(files.enclosingScrollView)
-            let list = scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
-            #expect(files.frame.width <= list + 0.5)
-            #expect(files.tableColumns[3].width >= widest)
-            if !showsAgent {
-                // Name past its ideal of 200 pt.
-                #expect(files.tableColumns[0].width > 200)
+            func list(of table: NSTableView) -> CGFloat {
+                guard let scroll = table.enclosingScrollView else { return 0 }
+                return scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
+            }
+            // Name past its ideal of 200 pt in the Files list without the Agent.
+            let namesTakeTheRest = place == .folder(nil) && !showsAgent
+            // The table fills with its rows and lays its columns out a little after the window shows.
+            try await SeamsFixTests.wait {
+                guard let table = Self.table(in: content), table.numberOfRows > 0 else { return false }
+                return table.frame.width <= list(of: table) + 0.5 && table.tableColumns[3].width >= widest
+                    && (!namesTakeTheRest || table.tableColumns[0].width > 200)
+            }
+            let table = try #require(Self.table(in: content))
+            #expect(table.numberOfRows > 0, "\(place)")
+            #expect(table.frame.width <= list(of: table) + 0.5, "\(place) \(size) \(showsAgent)")
+            #expect(table.tableColumns[3].width >= widest, "\(place) \(size) \(showsAgent)")
+            if namesTakeTheRest {
+                #expect(table.tableColumns[0].width > 200)
             }
         }
     }
 
     /// More than one row selected, in a folder and in the Trash: the toolbar's count reads
     /// *2 of 3 selected* (docs/mac.md § Windows and menus, *The Files toolbar*), light and dark,
-    /// at the default size, at the minimum size where the count stands alone, and beside the
-    /// Agent where the ancestors give way. The rows are selected as a click selects them,
-    /// through the table. The count is checked in the PNG: a toolbar item's SwiftUI text is
-    /// not in the accessibility tree the test host can read.
+    /// at the default size, at the minimum size where the selected number stands alone, and
+    /// beside the Agent, on a conversation, where the folder's ancestors give way and the
+    /// Trash's columns still fit. The rows are selected as a click selects them, through the
+    /// table. A toolbar item's SwiftUI text is not in the accessibility tree the test host can
+    /// read, so the count is checked by the title's width: at the default size the selection's
+    /// count is wider than the item count it replaces.
     @Test @MainActor func selectionCounts() async throws {
         let app = Self.app()
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
         await library.loadTrash()
+        // The Agent's own stubs: a conversation in the column, credits to send.
+        let agentApp = AgentScreenTests.app()
+        let agentLibrary = try #require(agentApp.library)
+        await agentApp.loadMe()
+        await agentLibrary.load()
+        await agentLibrary.loadTrash()
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
-            let cases: [(String, WindowState.Place, Int, CGSize, Bool)] = [
-                ("files-selection", .folder(3), 3, CGSize(width: 1180, height: 760), false),
-                ("files-selection-narrow", .folder(3), 3, CGSize(width: 900, height: 600), false),
-                ("files-selection-agent", .folder(3), 3, CGSize(width: 1180, height: 760), true),
-                ("trash-selection", .trash, 2, CGSize(width: 1180, height: 760), false),
-                ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false),
+            let cases: [(name: String, place: WindowState.Place, rows: Int, size: CGSize, showsAgent: Bool, measures: Bool)] = [
+                ("files-selection", .folder(3), 3, CGSize(width: 1180, height: 760), false, true),
+                ("files-selection-narrow", .folder(3), 3, CGSize(width: 900, height: 600), false, false),
+                ("files-selection-agent", .folder(3), 3, CGSize(width: 1180, height: 760), true, false),
+                ("trash-selection", .trash, 2, CGSize(width: 1180, height: 760), false, true),
+                ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false, false),
+                ("trash-selection-agent", .trash, 2, CGSize(width: 1180, height: 760), true, false),
             ]
-            for (name, place, count, size, showsAgent) in cases {
+            for (name, place, rows, size, showsAgent, measures) in cases {
                 let state = WindowState()
                 state.go(place)
                 state.showsAgent = showsAgent
-                try await Self.show("\(name)\(suffix)", MainWindow(library: library, state: state), app: app, size: size, dark: dark) {
-                    let tables = NSApp.windows.filter(\.isVisible).compactMap { $0.contentView.flatMap(Self.table(in:)) }
-                    guard let table = tables.first(where: { $0.numberOfRows == count }) else { return false }
-                    if table.selectedRowIndexes.count != 2 {
-                        table.selectRowIndexes([0, 1], byExtendingSelection: false)
+                let store = AgentStore.of(state)
+                // The title's width before the rows are selected, and after.
+                var plain: CGFloat = 0
+                var chosen: CGFloat = 0
+                try await Self.show("\(name)\(suffix)", MainWindow(library: showsAgent ? agentLibrary : library, state: state), app: showsAgent ? agentApp : app, size: size, dark: dark) {
+                    if showsAgent, store.library?.conversation?.id != 8 || store.library?.isLoading != false {
+                        return false
                     }
-                    return table.selectedRowIndexes.count == 2
+                    let tables = NSApp.windows.filter(\.isVisible).compactMap { $0.contentView.flatMap(Self.table(in:)) }
+                    guard let table = tables.first(where: { $0.numberOfRows == rows }) else { return false }
+                    // The toolbar's title: the last navigation item, after Back and Forward.
+                    let title = table.window?.toolbar?.items.last { $0.isNavigational && $0.view != nil }
+                    let width = title?.view?.frame.width ?? 0
+                    if table.selectedRowIndexes.count != 2 {
+                        guard !measures || width > 0 else { return false }
+                        plain = width
+                        table.selectRowIndexes([0, 1], byExtendingSelection: false)
+                        return false
+                    }
+                    chosen = width
+                    return !measures || chosen > plain
+                }
+                if measures {
+                    #expect(chosen > plain, "\(name): \(chosen) after \(plain)")
                 }
             }
         }

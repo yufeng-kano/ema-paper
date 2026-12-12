@@ -36,7 +36,9 @@ struct TrashView: View {
     }
 
     var body: some View {
-        // As the Files list: secondary headers, rows 30 pt tall, the system's icons.
+        // As the Files list: secondary headers, rows 30 pt tall, the system's icons. Its widths
+        // too: the four minimums fit the list beside the Agent in the default window, and the
+        // ideals the list of the minimum window, Name taking what the others leave.
         Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
             TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 HStack(spacing: 8) {
@@ -48,7 +50,7 @@ struct TrashView: View {
                 }
                 .frame(height: 22)
             }
-            .width(min: 200, ideal: 380)
+            .width(min: 150, ideal: 200)
             TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
                 // The system's folder icon, the Name column's.
                 HStack(spacing: 6) {
@@ -61,7 +63,7 @@ struct TrashView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             }
-            .width(min: 120, ideal: 200)
+            .width(min: 120, ideal: 160, max: 220)
             TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
                 Group {
                     if let items = row.item.items {
@@ -72,13 +74,13 @@ struct TrashView: View {
                 }
                 .foregroundStyle(.secondary)
             }
-            .width(min: 64, ideal: 90)
+            .width(min: 64, ideal: 76, max: 100)
             .alignment(.numeric)
             TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
                 Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
             }
             // Any date in either language, as the Files list's date column.
-            .width(min: 126, ideal: 150)
+            .width(min: 126, ideal: 150, max: 190)
             .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in
