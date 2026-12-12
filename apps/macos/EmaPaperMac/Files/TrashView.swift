@@ -114,8 +114,10 @@ struct TrashView: View {
                 ControlGroup {
                     Button("menu.back", systemImage: "chevron.left") { state.back() }
                         .disabled(!state.canGoBack)
+                        .help(Text("menu.back"))
                     Button("menu.forward", systemImage: "chevron.right") { state.forward() }
                         .disabled(!state.canGoForward)
+                        .help(Text("menu.forward"))
                 }
                 .controlGroupStyle(.navigation)
             }

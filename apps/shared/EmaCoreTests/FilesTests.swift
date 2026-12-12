@@ -508,7 +508,7 @@ enum FilesFixture {
         // The first window is key again: the note still takes back the second's step.
         model.undoManager = first
         model.undoFromNote()
-        for _ in 0..<200 where model.history.undoSteps.count > 1 {
+        for _ in 0..<500 where model.history.undoSteps.count > 1 || !sent.withLock({ $0.contains { $0.path == "/v1/library/undo" } }) {
             try await Task.sleep(for: .milliseconds(10))
         }
         let undone = sent.withLock { $0 }.filter { $0.path == "/v1/library/undo" }.map { String(decoding: $0.body, as: UTF8.self) }

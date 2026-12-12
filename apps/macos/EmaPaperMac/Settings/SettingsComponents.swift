@@ -136,23 +136,6 @@ struct SettingsErrorText: View {
     }
 }
 
-/// Monospaced chips that wrap, on the `chip` colour: the chat agent's tools.
-struct SettingsChips: View {
-    let names: [String]
-
-    var body: some View {
-        SettingsFlowLayout(spacing: 6) {
-            ForEach(names, id: \.self) { name in
-                Text(verbatim: name)
-                    .font(.system(size: 11).monospaced())
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Color.chip, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            }
-        }
-    }
-}
-
 /// Lays its views out in rows, wrapping at the width it is given.
 struct SettingsFlowLayout: Layout {
     var spacing: CGFloat = 6

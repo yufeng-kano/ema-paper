@@ -162,7 +162,7 @@ import Testing
         return (app, library, asked)
     }
 
-    /// The main window on a document: the sidebar, the toolbar and the Document pane.
+    /// The main window on a document: the sidebar put away, the toolbar and the Document pane.
     @Test @MainActor func document() async throws {
         for dark in [false, true] {
             let (app, library, _) = try await Self.signedIn()

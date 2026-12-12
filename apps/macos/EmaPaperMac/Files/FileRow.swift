@@ -81,24 +81,6 @@ struct FileRow: Identifiable {
         guard let type = fileType(document) else { return false }
         return type.conforms(to: .pdf) || type.conforms(to: .image)
     }
-
-    static func symbol(of document: Library.Document) -> String {
-        switch document.kind {
-        case "image": return "photo"
-        case "pdf": return "doc.richtext"
-        case "file":
-            guard let type = fileType(document) else { return "doc" }
-            return if type.conforms(to: .pdf) { "doc.richtext" }
-                else if type.conforms(to: .image) { "photo" }
-                else if type.conforms(to: .movie) { "film" }
-                else if type.conforms(to: .audio) { "waveform" }
-                else if type.conforms(to: .archive) { "doc.zipper" }
-                else if type.conforms(to: .spreadsheet) { "tablecells" }
-                else if type.conforms(to: .presentation) { "rectangle.on.rectangle" }
-                else { "doc" }
-        default: return "doc.text"
-        }
-    }
 }
 
 /// A row's icon: the system's icon for its type at 16 pt, as Finder's list draws it — the

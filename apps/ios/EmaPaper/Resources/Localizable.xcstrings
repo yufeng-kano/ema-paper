@@ -1344,7 +1344,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "已復原，%@會留在記憶裡。"
+            "value": "已還原，%@會留在記憶裡。"
           }
         }
       }
@@ -1360,7 +1360,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "已復原，%@改回原本的內容。"
+            "value": "已還原，%@改回原本的內容。"
           }
         }
       }
@@ -1392,7 +1392,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "復原"
+            "value": "還原"
           }
         }
       }
@@ -1408,7 +1408,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "已復原，%@不會存到記憶。"
+            "value": "已還原，%@不會存到記憶。"
           }
         }
       }
@@ -1605,7 +1605,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "復原"
+            "value": "還原"
           }
         }
       }
@@ -1621,7 +1621,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "已復原"
+            "value": "已還原"
           }
         }
       }
@@ -3870,7 +3870,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "復原"
+            "value": "還原"
           }
         }
       }
@@ -3918,7 +3918,7 @@
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "復原"
+            "value": "還原"
           }
         }
       }

@@ -211,8 +211,10 @@ struct FilesView: View {
             ControlGroup {
                 Button("menu.back", systemImage: "chevron.left") { state.back() }
                     .disabled(!state.canGoBack)
+                    .help(Text("menu.back"))
                 Button("menu.forward", systemImage: "chevron.right") { state.forward() }
                     .disabled(!state.canGoForward)
+                    .help(Text("menu.forward"))
             }
             .controlGroupStyle(.navigation)
         }
@@ -241,8 +243,9 @@ struct FilesView: View {
                 .help(Text("menu.upload"))
         }
         ToolbarItem(placement: .primaryAction) {
-            // As wide as a document's find field: the minimum window keeps every item.
-            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"), width: 200)
+            // As wide as a document's find field, narrower beside the Agent: the minimum
+            // window keeps every item, the column's own two giving way first.
+            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"), width: state.showsAgent ? 160 : 200)
         }
         // Each group its own glass: neighbours share one otherwise.
         ToolbarSpacer(.fixed)

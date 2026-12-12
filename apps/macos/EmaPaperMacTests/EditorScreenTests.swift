@@ -733,14 +733,18 @@ import Testing
         // Typing outside the open block is refused.
         #expect(!controller.textView(controller.textView, shouldChangeTextIn: NSRange(location: 0, length: 0), replacementString: "x"))
         controller.textView.insertText("very ", replacementRange: NSRange(location: before.location + 7, length: 0))
-        try await Task.sleep(for: .milliseconds(400))
+        // The edit reaches the model on its own, after the editor's pause: waited for, not
+        // timed, as a loaded machine runs late.
+        for _ in 0..<160 where !model.text(.document).contains("Masked very image modeling") {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(model.text(.document).contains("Masked very image modeling needs a tokenizer"))
         Self.update(controller, model)
         #expect(controller.editorRange?.length == before.length + 5)
         #expect(controller.textView.string.contains("Masked very image modeling"))
 
         controller.finishEditing(select: true)
-        for _ in 0..<40 where model.editing != nil || saved.withLock({ $0.isEmpty }) {
+        for _ in 0..<160 where model.editing != nil || model.selection?.first != paragraph || saved.withLock({ $0.isEmpty }) {
             try await Task.sleep(for: .milliseconds(25))
         }
         Self.update(controller, model)
@@ -823,7 +827,7 @@ import Testing
         let original = model.text(.document)
         let quote = try #require(model.placed.first { $0.block.src.hasPrefix("> A tokenizer") }).at
         controller.act { await model.delete(.document, first: quote, last: quote) }
-        for _ in 0..<40 where model.text(.document) == original {
+        for _ in 0..<160 where model.text(.document) == original {
             try await Task.sleep(for: .milliseconds(25))
         }
         try await Task.sleep(for: .milliseconds(50))
@@ -831,7 +835,7 @@ import Testing
         let undo = try #require(window.undoManager)
         #expect(undo.canUndo)
         undo.undo()
-        for _ in 0..<40 where model.text(.document) != original {
+        for _ in 0..<160 where model.text(.document) != original {
             try await Task.sleep(for: .milliseconds(25))
         }
         #expect(model.text(.document) == original)
