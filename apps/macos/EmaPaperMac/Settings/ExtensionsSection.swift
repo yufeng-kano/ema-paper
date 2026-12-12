@@ -363,8 +363,8 @@ struct SettingsSkillEditor: View {
             .formStyle(.grouped)
             // As tall as its content up to a cap, past which it scrolls: the sheet hangs under
             // the Settings window's toolbar, and its foot must stay on a laptop's screen. The
-            // cap stands above the form at its tallest, the name rule's line shown (about
-            // 600 pt), so typing a name never brings a scroller; the sheet is then about 700 pt.
+            // cap stands above the form with the name rule's line shown (about 600 pt), so that
+            // line brings no scroller; the sheet is then about 700 pt.
             .frame(maxHeight: 640)
             Divider()
             SettingsEditorFoot(

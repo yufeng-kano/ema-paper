@@ -282,13 +282,13 @@ import Testing
                 try await Self.until { visible() > 0 && document() > visible() + 1 }
                 #expect(document() > visible() + 1)
             case "summarize-pages":
-                try await Self.until { nameShown() && visible() > 0 }
+                try await Self.until { nameShown() && document() > 0 && document() <= visible() + 1 }
                 valid = document()
                 #expect(valid > 0)
                 #expect(document() <= visible() + 1)
             default:
                 // The rule's line under the name makes the form taller, and it still fits.
-                try await Self.until { nameShown() && document() >= valid + 10 }
+                try await Self.until { nameShown() && document() >= valid + 10 && document() <= visible() + 1 }
                 #expect(document() >= valid + 10)
                 #expect(document() <= visible() + 1)
             }
