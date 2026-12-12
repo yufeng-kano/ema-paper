@@ -2504,6 +2504,38 @@
         }
       }
     },
+    "document.gone.hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "It may be in Recently Deleted, or deleted for good."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "它可能在「最近刪除」裡，或已經永久刪除。"
+          }
+        }
+      }
+    },
+    "document.gone.show_trash": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Recently Deleted"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往「最近刪除」"
+          }
+        }
+      }
+    },
     "document.pane": {
       "extractionState": "manual",
       "localizations": {
@@ -5194,18 +5226,34 @@
         }
       }
     },
-    "originals.find.field": {
+    "originals.failure.title": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Find in File"
+            "value": "The original can’t be loaded"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "在檔案中搜尋"
+            "value": "無法載入原檔"
+          }
+        }
+      }
+    },
+    "originals.find.field": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Find in original…"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在原檔中尋找…"
           }
         }
       }
@@ -5466,18 +5514,18 @@
         }
       }
     },
-    "originals.parse_failed": {
+    "originals.parse_failed.hint": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The conversion did not finish. The original can still be read and exported."
+            "value": "The original can still be read and exported."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "轉換沒有完成。原檔仍然可以閱讀和匯出。"
+            "value": "原檔仍然可以閱讀和匯出。"
           }
         }
       }

@@ -35,14 +35,23 @@ struct OriginalPane: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 // A failed parse opens on its original (docs/ios-originals.md § Loading and
-                // failure): a quiet line under the title row, a hairline under it.
+                // failure): a line under the title row, a hairline under it. The status in
+                // red with its word, as the Files list's chip has it, then what still works
+                // in the secondary colour (docs/mac.md § Design, *Colour*).
                 if model.document.status == "failed" {
-                    Label("originals.parse_failed", systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .frame(height: 30)
+                    HStack(spacing: 6) {
+                        Label("document.failed", systemImage: "exclamationmark.circle.fill")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.red)
+                        Text("originals.parse_failed.hint")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .frame(height: 30)
+                    .accessibilityElement(children: .combine)
                     Divider()
                 }
             }
@@ -68,7 +77,9 @@ struct OriginalPane: View {
             case .loading(let fraction):
                 DownloadProgress(fraction: fraction) { loader.cancel() }
             case .failed(let failure):
-                FailureSheet(failure: failure, title: Text("original.unavailable")) {
+                // The file gone has no original to show; any other failure is the download's,
+                // which Retry may yet bring once the reader is signed in.
+                FailureSheet(failure: failure, title: failure == .gone ? Text("original.unavailable") : Text("originals.failure.title")) {
                     loader.reset()
                     Task { await loader.load() }
                 }
