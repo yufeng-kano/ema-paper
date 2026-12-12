@@ -49,6 +49,9 @@ final class PDFContainerView: NSView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         divider.boxType = .separator
+        // A separator box hugs 1 pt high: as the leading line it must not set the height.
+        divider.setContentHuggingPriority(.defaultLow, for: .vertical)
+        divider.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         for view in [thumbnails, divider, pdfView] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
@@ -153,6 +156,12 @@ struct PDFKitView: NSViewRepresentable {
 
     static func dismantleNSView(_ container: PDFContainerView, coordinator: Coordinator) {
         coordinator.detach()
+    }
+
+    /// Fills what it is offered. Left to AppKit, the container fitted the divider's 1 pt: the
+    /// pages were a line across the pane.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: PDFContainerView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
     }
 
     @MainActor

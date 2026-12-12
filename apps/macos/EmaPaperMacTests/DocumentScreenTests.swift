@@ -227,6 +227,9 @@ import Testing
         let window = Self.host(DocumentScreen(documentID: 13, library: library, models: models).environment(state), app: app, pane: "original")
         defer { window.close() }
         try await Self.wait { controller.pdfReady && controller.zoomScale != nil }
+        // The pages fill the pane: AppKit alone fitted the view 1 pt high.
+        let pdfView = try #require(SeamsFixTests.view(OriginalPDFView.self, in: window.contentView))
+        try await Self.wait { pdfView.frame.height > 400 }
         var wentBack = false
         controller.reveal(page: 2, box: [100, 100, 400, 900], back: OriginalController.Back(label: "Back") { wentBack = true })
         try await Self.wait { controller.pendingReveal == nil }

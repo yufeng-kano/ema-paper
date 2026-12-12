@@ -104,4 +104,9 @@ struct QuickLookView: NSViewRepresentable {
     static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
         view.close()
     }
+
+    /// Fills what it is offered, as the PDF view does.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: QLPreviewView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
 }
