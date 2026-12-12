@@ -89,6 +89,8 @@ import Testing
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
             let (app, seen) = Self.app()
+            // Signed in, the account not read yet: Theme waits for it and says so.
+            try await ScreenTests.show("settings-general-loading\(suffix)", SettingsGeneralPane(), app: app, size: CGSize(width: 680, height: 360), dark: dark) { true }
             await app.loadMe()
             let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
             try await ScreenTests.show("settings-general\(suffix)", SettingsGeneralPane(), app: app, size: CGSize(width: 680, height: 330), dark: dark) { true }
@@ -210,36 +212,59 @@ import Testing
         Self.expectOnlyReads(seen)
     }
 
-    /// The notices are the Mac app's own: SwiftMath, iosMath and SwiftMath's math fonts, each
-    /// with its licence text, and nothing of the web app's or the iOS app's.
+    /// The notices are the Mac app's own: SwiftMath, iosMath and SwiftMath's math fonts under
+    /// their two licences, each with its licence text, and nothing of the web app's or the iOS
+    /// app's. Sections are named by package or licence alone: the app's own words are the
+    /// catalog's.
     @Test @MainActor func noticesAreTheMacApps() {
         let sections = SettingsNoticesSheet.sections
-        #expect(sections.map(\.title) == ["SwiftMath 1.8.0", "iosMath", "Math fonts under the SIL Open Font License 1.1", "Math fonts under the GUST Font License"])
-        #expect(sections.allSatisfy { !$0.about.isEmpty && ($0.text.contains("Permission") || $0.text.contains("GUST Font License")) })
+        #expect(sections.map(\.title) == ["SwiftMath 1.8.0", "iosMath", "SIL Open Font License 1.1", "GUST Font License"])
+        #expect(sections.allSatisfy { $0.text.contains("Permission") || $0.text.contains("GUST Font License") })
         for section in sections {
-            #expect(!["apps/", "docs/", "pdfjs"].contains { section.about.contains($0) || section.text.contains($0) }, "\(section.title)")
+            #expect(!["apps/", "docs/", "pdfjs"].contains { section.text.contains($0) }, "\(section.title)")
         }
     }
 
-    /// The whole window on the account menu's *Usage*: the request is taken and cleared. A
-    /// test window cannot be a Settings scene, whose tabs are its toolbar's buttons: in the
-    /// window's `.preference` toolbar the tab view draws them as one segmented control.
+    /// Mounts the Settings window in a window of its own until `ready`, and a little after
+    /// for its reads to start, without a PNG: a test window is not a Settings scene, whose
+    /// tabs are its toolbar's buttons, and draws them as the app never does (docs/mac.md
+    /// § Tests). Its panes are drawn on their own.
+    @MainActor static func mount(_ app: AppModel, until ready: () -> Bool) async throws {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 400), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.contentViewController = NSHostingController(rootView: SettingsWindow().environment(app))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        for _ in 0..<100 where !ready() {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(ready())
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// The window on the account menu's *Usage*: the request is taken and cleared, and the
+    /// Usage pane reads the billing.
     @Test @MainActor func theWindowOpensOnTheRequestedTab() async throws {
         let (app, seen) = Self.app()
         await app.loadMe()
         SettingsTab.requested = .usage
-        try await ScreenTests.show("settings-window", SettingsWindow(), app: app, size: CGSize(width: 680, height: 700), toolbarStyle: .preference) {
+        try await Self.mount(app) {
             SettingsTab.requested == nil && seen.withLock { $0.contains("GET /api/billing") }
         }
         #expect(SettingsTab.requested == nil)
         Self.expectOnlyReads(seen)
     }
 
-    /// Signed out, the window makes no store and reads nothing.
+    /// Signed out, the window makes no store and reads nothing; General says why Theme is
+    /// disabled.
     @Test @MainActor func signedOutSendsNothing() async throws {
         let (app, seen) = Self.app()
         await app.signOut()
-        try await ScreenTests.show("settings-signed-out", SettingsWindow(), app: app, size: CGSize(width: 680, height: 360), toolbarStyle: .preference) { true }
+        try await Self.mount(app) { true }
         #expect(seen.withLock { $0.allSatisfy { !$0.hasPrefix("GET") } })
+        for dark in [false, true] {
+            try await ScreenTests.show("settings-signed-out\(dark ? "-dark" : "")", SettingsGeneralPane(), app: app, size: CGSize(width: 680, height: 360), dark: dark) { true }
+        }
     }
 }

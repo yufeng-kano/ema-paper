@@ -7,8 +7,9 @@ struct SettingsGeneralPane: View {
     @Environment(\.openURL) private var openURL
     @AppStorage(ReaderMargins.storageKey) private var margins = ReaderMargins.standard.rawValue
 
-    /// The account the theme is kept for: the one `.settingsAppearance()` reads.
-    private var userID: Int? { app.me?.user.id ?? app.cachedUserID }
+    /// The account the theme is kept for, the one `.settingsAppearance()` reads: none while
+    /// signed out, or before the account is known.
+    private var userID: Int? { app.isSignedIn ? app.me?.user.id ?? app.cachedUserID : nil }
 
     /// The language the app shows, in that language's own name.
     private var languageName: String {
@@ -19,7 +20,8 @@ struct SettingsGeneralPane: View {
     var body: some View {
         Form {
             Section {
-                // Signed out, or before the account is known, the theme is the system's.
+                // Signed out, or before the account is known, the theme is the system's and
+                // the group's foot says why.
                 LabeledContent("settings.theme") {
                     Picker("settings.theme", selection: Binding(
                         get: { AppearanceSettings.shared.theme(for: userID) },
@@ -60,9 +62,12 @@ struct SettingsGeneralPane: View {
                     .settingsHeader()
             } footer: {
                 VStack(alignment: .leading, spacing: 3) {
-                    // The theme is the account's: signed out it is the system's, and says why.
+                    // On the condition that disables Theme: signed out, or signed in while
+                    // the account is not read yet (or could not be).
                     if !app.isSignedIn {
                         Text("settings.theme.signed_out")
+                    } else if userID == nil {
+                        Text("settings.theme.loading")
                     }
                     Text("settings.language.footer_mac")
                 }

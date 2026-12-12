@@ -123,32 +123,27 @@ struct SettingsAccountPane: View {
 
 /// The notices of what the Mac app bundles from others (`ThirdPartyNotices.txt`: SwiftMath,
 /// iosMath and SwiftMath's math fonts), whose licences ask that their text go with every
-/// copy. Each section's title and what ships are in the system font; the notices and licence
-/// texts keep their own line breaks in a monospaced face.
+/// copy. The file holds no words of the app's: each section is named by the package or the
+/// licence, in the system font, and its notices and licence texts keep their own line breaks
+/// in a monospaced face.
 struct SettingsNoticesSheet: View {
     @Environment(\.dismiss) private var dismiss
 
-    /// The file's sections: a line starting `# ` opens one and names it, a line starting `> `
-    /// says what ships, and the lines after are its notices and licence texts.
-    static let sections: [(title: String, about: String, text: String)] = {
+    /// The file's sections: a line starting `# ` opens one and names it, and the lines after
+    /// are its notices and licence texts.
+    static let sections: [(title: String, text: String)] = {
         guard let url = Bundle.main.url(forResource: "ThirdPartyNotices", withExtension: "txt"),
               let file = try? String(contentsOf: url, encoding: .utf8)
         else { return [] }
-        var sections: [(title: String, about: [String], text: [String])] = []
+        var sections: [(title: String, text: [String])] = []
         for line in file.components(separatedBy: "\n") {
             if line.hasPrefix("# ") {
-                sections.append((String(line.dropFirst(2)), [], []))
-            } else if sections.isEmpty {
-                continue
-            } else if line.hasPrefix("> ") {
-                sections[sections.count - 1].about.append(String(line.dropFirst(2)))
-            } else {
+                sections.append((String(line.dropFirst(2)), []))
+            } else if !sections.isEmpty {
                 sections[sections.count - 1].text.append(line)
             }
         }
-        return sections.map {
-            ($0.title, $0.about.joined(separator: "\n"), $0.text.joined(separator: "\n").trimmingCharacters(in: .newlines))
-        }
+        return sections.map { ($0.title, $0.text.joined(separator: "\n").trimmingCharacters(in: .newlines)) }
     }()
 
     var body: some View {
@@ -167,12 +162,7 @@ struct SettingsNoticesSheet: View {
                         Text(verbatim: section.title)
                             .font(.system(size: 13, weight: .semibold))
                             .padding(.top, 24)
-                        Text(verbatim: section.about)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 3)
-                            .padding(.bottom, 10)
+                            .padding(.bottom, 8)
                         // The texts are wrapped at 90 columns at most, which fit the sheet:
                         // they are not wrapped again.
                         Text(verbatim: section.text)

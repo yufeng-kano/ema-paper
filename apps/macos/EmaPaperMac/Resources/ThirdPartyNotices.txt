@@ -1,6 +1,4 @@
 # SwiftMath 1.8.0
-> Compiled into the app, it typesets the math of documents and of the Agent's answers.
-> https://github.com/mgriebling/SwiftMath
 
 MIT License
 
@@ -25,7 +23,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 # iosMath
-> SwiftMath is a Swift port of iosMath, whose notice SwiftMath ships with its math fonts.
 
 The MIT License (MIT)
 
@@ -49,8 +46,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-# Math fonts under the SIL Open Font License 1.1
-> SwiftMath's math fonts, which the app ships. Each notice is the one its font file states; the licence text is the one SwiftMath ships with them.
+# SIL Open Font License 1.1
 
 Asana Math, Version 000.958
 Copyright (c) 2007-2019, Apostolos Syropoulos (<asyropoulos@yahoo.com),
@@ -204,8 +200,7 @@ LIABILITY, INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIA
 WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF THE USE OR
 INABILITY TO USE THE FONT SOFTWARE OR FROM OTHER DEALINGS IN THE FONT SOFTWARE.
 
-# Math fonts under the GUST Font License
-> Two more of SwiftMath's math fonts. Each notice is the one its font file states; the licence text is the one SwiftMath ships with them.
+# GUST Font License
 
 Latin Modern Math, Version 1.959
 Copyright 2012--2014 for Latin Modern Math OTF by B. Jackowski, P. Strzelczyk

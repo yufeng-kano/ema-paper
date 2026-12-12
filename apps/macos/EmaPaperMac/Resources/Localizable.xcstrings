@@ -9057,6 +9057,22 @@
         }
       }
     },
+    "settings.theme.loading": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The theme can be changed once your account has loaded."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳戶資料載入後即可變更主題。"
+          }
+        }
+      }
+    },
     "settings.theme.signed_out": {
       "localizations": {
         "en": {

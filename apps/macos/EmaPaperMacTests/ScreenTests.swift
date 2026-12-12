@@ -76,9 +76,8 @@ import Testing
     }
 
     /// Shows `view` in a titled window of its own, waits until `ready`, and writes the PNG of
-    /// the whole window, its toolbar included. The Settings window takes the `.preference`
-    /// toolbar style its scene gives it.
-    @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, toolbarStyle: NSWindow.ToolbarStyle = .unified, until ready: () -> Bool) async throws {
+    /// the whole window, its toolbar included.
+    @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: () -> Bool) async throws {
         let controller = NSHostingController(rootView: AnyView(view.environment(app)))
         controller.sceneBridgingOptions = [.toolbars, .title]
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -88,7 +87,7 @@ import Testing
         window.tabbingMode = .disallowed
         window.contentViewController = controller
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.toolbarStyle = toolbarStyle
+        window.toolbarStyle = .unified
         window.setContentSize(size)
         window.center()
         let environment = ProcessInfo.processInfo.environment
