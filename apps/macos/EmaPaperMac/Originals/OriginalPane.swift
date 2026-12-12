@@ -78,7 +78,7 @@ struct OriginalPane: View {
                 DownloadProgress(fraction: fraction) { loader.cancel() }
             case .failed(let failure):
                 // The file gone has no original to show; any other failure is the download's,
-                // which Retry may yet bring.
+                // which Retry may yet bring once the reader is signed in.
                 FailureSheet(failure: failure, title: failure == .gone ? Text("original.unavailable") : Text("originals.failure.title")) {
                     loader.reset()
                     Task { await loader.load() }

@@ -140,7 +140,7 @@ Each screen has the web's behaviour. Its contract is the web's section, and the 
   - A picture that failed is asked for again once the file is read or saved anew with no block open, not at the saves made at each pause in the typing.
 - **Original** — [ios-originals.md](./ios-originals.md) and media-viewer.md: PDFKit's `PDFView` with thumbnails, find and the jump from a block; the image view; `AVPlayerView`; text; Quick Look for the rest.
   - A failed parse's line over its original (ios-originals.md § Loading and failure) is its status and then what still works: *The conversion failed* in red with its glyph, as the Files list's chip has it, then *The original can still be read and exported.* in the secondary colour.
-  - A download that failed is titled *The original can't be loaded*, its cause and Retry under it; *The original is not available* is kept for a file gone and a parse whose original was not kept.
+  - A PDF or an image whose download failed is titled *The original can't be loaded*, its cause under it, and Retry unless the reader is signed out; *The original is not available* is kept for a file gone and a parse whose original was not kept. Text, audio, video and a file with no preview keep their own titles.
 - **Agent** — web.md § The agent panel and [ios-agent.md](./ios-agent.md).
 - **Settings** — web.md § The settings dialog and [ios-settings.md](./ios-settings.md), without purchase.
 - **Sign in** — the window's content alone, without the sidebar: the mark, the name, a sentence, and Sign in with Apple and Sign in with Google centred in a column 320 pt wide.

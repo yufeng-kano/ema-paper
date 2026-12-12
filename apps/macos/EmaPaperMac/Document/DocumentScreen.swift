@@ -77,8 +77,9 @@ enum DocumentPane: String, CaseIterable, Identifiable {
 }
 
 /// The document itself, once its row is known; its empty state once the library no longer
-/// holds it. The toolbar is drawn here, not by the window: the open document's, else Back
-/// and Forward alone (docs/mac.md § Windows and menus, *A document*).
+/// holds it. The toolbar is drawn here, not by the window: the open document's; else Back
+/// and Forward, and in the gone state the name last known after them (docs/mac.md § Windows
+/// and menus, *A document*). A document's own window has no Back and Forward.
 struct DocumentView: View {
     let documentID: Int
     let library: LibraryModel
