@@ -20,7 +20,11 @@ import Testing
 
     /// The column for `state` in a window of its own, which the test closes.
     @MainActor static func host(_ library: LibraryModel, _ state: WindowState, app: AppModel) -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: AgentScreenTests.column(library, state).environment(app)))
+        let controller = NSHostingController(rootView: AgentScreenTests.column(library, state).environment(app))
+        // The column's toolbar items stay out of this bare window, which these tests do not
+        // look at: `aClosedWindowsStoreGoes` keeps them, in a window like the app's.
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.setContentSize(CGSize(width: 380, height: 760))
@@ -279,8 +283,15 @@ import Testing
 
     // MARK: The store's lifetime
 
-    /// A closed window's state, its store and its models go: nothing the store holds keeps
-    /// the window's state alive.
+    /// A closed window's state, its store and its models go once its toolbar has: nothing
+    /// else, the store and the column's items included, keeps the window's state alive. The
+    /// column stands in a window like the app's, its items in the window's toolbar.
+    ///
+    /// A window made by hand that takes any toolbar item from SwiftUI, a lone Text too, keeps
+    /// its toolbar, and the toolbar its content, past its closing: closed alone, it freed
+    /// nothing; with its content emptied first the models went, the window stayed. The test
+    /// drops the toolbar once the window is closed. Whether a scene's window lets its toolbar
+    /// go on its own is the system's, which this test does not see (docs/mac.md § Tests).
     @Test @MainActor func aClosedWindowsStoreGoes() async throws {
         let (app, library) = try await Self.signedIn()
         weak var closedState: WindowState?
@@ -289,11 +300,22 @@ import Testing
             let state = WindowState()
             state.go(.document(22))
             let store = AgentStore.of(state)
-            let window = Self.host(library, state, app: app)
+            let controller = NSHostingController(rootView: AnyView(AgentScreenTests.column(library, state).environment(app)))
+            controller.sceneBridgingOptions = [.toolbars, .title]
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 380, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.tabbingMode = .disallowed
+            window.contentViewController = controller
+            window.toolbarStyle = .unified
+            window.orderFrontRegardless()
             try await Self.wait { store.document?.isLoading == false && store.document?.models.isEmpty == false }
+            // The column's two items stand in the window's toolbar.
+            #expect(window.toolbar?.items.contains { $0.label == String(localized: "agent.new") } == true)
             closedState = state
             closedModel = store.document
-            Self.close(window)
+            window.close()
+            window.toolbar = nil
+            window.contentViewController = nil
         }
         try await Self.wait {
             _ = AgentStore.of(WindowState())

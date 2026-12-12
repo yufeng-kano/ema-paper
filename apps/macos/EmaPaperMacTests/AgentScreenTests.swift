@@ -117,6 +117,11 @@ import Testing
             case "/api/me": return .json(me)
             case "/v1/library": return .json(ScreenTests.library)
             case "/v1/library/trash": return .json(ScreenTests.trash)
+            // Document 21 beside its conversation.
+            case "/v1/library/documents/21": return .json(DocumentScreenTests.row(21))
+            case "/v1/library/documents/21/doc.md", "/v1/library/documents/21/notes.md":
+                let body = path.hasSuffix("doc.md") ? DocumentScreenTests.markdown : DocumentScreenTests.notes
+                return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": "\"\(path.hasSuffix("doc.md") ? "d21" : "n21")\""], body: Data(body.utf8))
             case "/api/library/conversations": return .json(libraryList)
             case "/api/library/documents/21/conversations":
                 return .json(#"{"conversations": [{"id": 7, "title": "第 2 節重點整理", "model": "m-1", "updated_at": "2026-12-10T16:05:00Z"}]}"#)
@@ -148,10 +153,14 @@ import Testing
         )
     }
 
-    /// The column alone, at the width it opens at beside the list.
+    /// The column alone, shown, at the width it opens at beside the list. Its window has no
+    /// title, as every window of the app's has none in its toolbar: the column's items take
+    /// the toolbar.
     @MainActor static func column(_ library: LibraryModel, _ state: WindowState) -> some View {
-        AgentColumn(library: library, state: state)
+        state.showsAgent = true
+        return AgentColumn(library: library, state: state)
             .frame(width: 380, height: 760)
+            .toolbar(removing: .title)
     }
 
     /// Opens every step group and the write's diff, as a reader would to read them.
@@ -222,6 +231,50 @@ import Testing
         }
     }
 
+    /// A sent message edited in place: Cancel and Save keep the room the hover controls keep
+    /// under a message, apart from the steps that follow.
+    @Test @MainActor func editingAMessage() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            let store = AgentStore.of(state)
+            try await ScreenTests.show("agent-edit\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                guard let model = store.library, model.conversation?.id == 8, model.lastEventID == 2, !model.isLoading else { return false }
+                if model.editingMessageID == nil {
+                    for case .user(let message) in model.items.map(\.kind) {
+                        model.beginEdit(message)
+                    }
+                }
+                return true
+            }
+            #expect(store.library?.editingMessageID != nil)
+        }
+    }
+
+    /// The library's conversation in the column at its narrowest, 320 pt, with the context
+    /// past 70 %: the foot keeps the icons, the effort, the ring and Send inside the field;
+    /// the model's name and the chip give way.
+    @Test @MainActor func libraryThreadAtMinimumWidth() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let state = WindowState()
+        state.go(.folder(3))
+        state.showsAgent = true
+        let store = AgentStore.of(state)
+        let column = AgentColumn(library: library, state: state)
+            .frame(width: 320, height: 760)
+            .toolbar(removing: .title)
+        try await ScreenTests.show("agent-library-narrow", column, app: app, size: CGSize(width: 320, height: 760)) {
+            store.library?.conversation?.id == 8 && store.library?.lastEventID == 2 && store.library?.isLoading == false
+        }
+    }
+
     /// A document with no conversation opens on the draft: the empty state and the composer
     /// with its fixed *This document* chip.
     @Test @MainActor func emptyDraft() async throws {
@@ -260,8 +313,77 @@ import Testing
         }
     }
 
-    /// The Files window with the Agent column open beside the list.
+    /// The Files window with the Agent column open beside the list: the column's title and
+    /// *New Conversation* in the window's toolbar, over it.
     @Test @MainActor func filesWithAgent() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            state.showsAgent = true
+            let store = AgentStore.of(state)
+            try await ScreenTests.show("agent-files\(dark ? "-dark" : "")", MainWindow(library: library, state: state), app: app, dark: dark) {
+                store.library?.conversation?.id == 8 && store.library?.isLoading == false
+            }
+        }
+    }
+
+    /// A document in the main window with the Agent column open: the document's toolbar,
+    /// then the column's items over it.
+    @Test @MainActor func documentWithAgent() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            state.go(.document(21))
+            state.showsAgent = true
+            let store = AgentStore.of(state)
+            let window = MainWindow(library: library, state: state).defaultAppStorage(DocumentScreenTests.settings(pane: "document"))
+            try await ScreenTests.show("agent-document-main\(dark ? "-dark" : "")", window, app: app, dark: dark) {
+                store.document?.conversation?.id == 7 && store.document?.isLoading == false
+            }
+        }
+    }
+
+    /// A document's own window with the Agent column open, laid out as `DocumentWindow` lays
+    /// it, on a window state the test holds.
+    @Test @MainActor func documentWindowWithAgent() async throws {
+        for dark in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let models = try DocumentScreenTests.models(21, app: app, library: library)
+            let state = WindowState()
+            state.go(.document(21))
+            state.isDocumentWindow = true
+            state.showsAgent = true
+            let store = AgentStore.of(state)
+            let window = DocumentView(documentID: 21, library: library, state: state, models: models)
+                .inspector(isPresented: Bindable(state).showsAgent) {
+                    AgentColumn(library: library, state: state)
+                        .inspectorColumnWidth(min: 320, ideal: 380, max: 560)
+                }
+                .environment(state)
+                .defaultAppStorage(DocumentScreenTests.settings(pane: "document"))
+            try await ScreenTests.show("agent-own-window\(dark ? "-dark" : "")", window, app: app, dark: dark) {
+                models.editor.isLoaded && store.document?.conversation?.id == 7 && store.document?.isLoading == false
+            }
+        }
+    }
+
+    /// The Files window at its minimum size with the Agent column open: the Files toolbar's
+    /// own items stay, the search field and the Agent toggle included; the column's title
+    /// and *New Conversation* are the ones that give way to the toolbar's overflow, where
+    /// the title is *Conversations* and opens the list from the column. Closed, the column
+    /// leaves no item in the toolbar.
+    @Test @MainActor func filesWithAgentAtMinimumSize() async throws {
         let app = Self.app()
         let library = try #require(app.library)
         await app.loadMe()
@@ -270,9 +392,66 @@ import Testing
         state.go(.folder(3))
         state.showsAgent = true
         let store = AgentStore.of(state)
-        try await ScreenTests.show("agent-files", MainWindow(library: library, state: state), app: app) {
-            store.library?.conversation?.id == 8 && store.library?.isLoading == false
+        let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1400, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        NSWindow.allowsAutomaticWindowTabbing = false
+        window.tabbingMode = .disallowed
+        window.contentViewController = controller
+        window.toolbarStyle = .unified
+        window.setContentSize(CGSize(width: 1400, height: 760))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        for _ in 0..<100 where store.library?.conversation?.id != 8 {
+            try await Task.sleep(for: .milliseconds(50))
         }
+        try await Task.sleep(for: .milliseconds(1500))
+        let toolbar = try #require(window.toolbar)
+        // The search field's item holds AppKit's field.
+        func holdsSearchField(_ view: NSView) -> Bool {
+            view is NSSearchField || view.subviews.contains(where: holdsSearchField)
+        }
+        let own = ["files.new_document", "files.new_folder", "menu.upload", "agent.title"].map { String(localized: String.LocalizationValue($0)) }
+        // Wide, the column's two items stand in the toolbar too.
+        #expect((toolbar.visibleItems ?? []).contains { $0.label == String(localized: "agent.new") })
+        window.setContentSize(CGSize(width: 900, height: 600))
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(1000))
+        let visible = toolbar.visibleItems ?? []
+        for label in own {
+            #expect(visible.contains { $0.label == label }, "\(label)")
+        }
+        #expect(visible.contains { $0.view.map(holdsSearchField) == true })
+        // The column's two items are the ones in the overflow, each a menu item that acts:
+        // *Conversations*, never the open conversation's title, and New Conversation.
+        let overflow = toolbar.items.filter { $0.view != nil && !visible.contains($0) }
+        #expect(overflow.count == 2)
+        for item in overflow {
+            #expect(item.menuFormRepresentation?.isEnabled == true)
+        }
+        let titles = overflow.compactMap { $0.menuFormRepresentation?.title }
+        #expect(Set(titles) == [String(localized: "agent.threads"), String(localized: "agent.new")])
+        // Chosen there, *Conversations* opens the list, from the column: the title has no view
+        // in the toolbar to stand under.
+        let conversations = try #require(overflow.first { $0.menuFormRepresentation?.title == String(localized: "agent.threads") }?.menuFormRepresentation)
+        let action = try #require(conversations.action)
+        #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
+        for _ in 0..<40 where !NSApp.windows.contains(where: { $0.className.contains("Popover") && $0.isVisible }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        let popover = try #require(NSApp.windows.first { $0.className.contains("Popover") && $0.isVisible })
+        #expect(popover.frame.intersects(window.frame))
+        // Chosen again, it closes the list.
+        #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
+        for _ in 0..<40 where popover.isVisible {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(!popover.isVisible)
+        // Closed, the column takes its items with it; the inspector keeps its content.
+        state.showsAgent = false
+        try await Task.sleep(for: .milliseconds(1000))
+        #expect(!toolbar.items.contains { $0.label == String(localized: "agent.new") })
     }
 
     // MARK: What the column does with the window

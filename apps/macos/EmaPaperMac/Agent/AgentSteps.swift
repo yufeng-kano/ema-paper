@@ -91,7 +91,7 @@ private struct AgentNoteRow: View {
                 HStack(spacing: 6) {
                     Image(systemName: "lightbulb").frame(width: 15)
                     Text("agent.thought")
-                    Text(verbatim: text).lineLimit(1).foregroundStyle(.tertiary)
+                    Text(verbatim: text).lineLimit(1)
                     Spacer(minLength: 0)
                 }
                 .font(.system(size: 12))
@@ -137,7 +137,8 @@ private struct AgentToolStep: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering = $0 && hasDetail }
-                // A library step's Undo, once the turn has ended.
+                // A library step's Undo, once the turn has ended, before the mark: every
+                // step's mark stands in one column at the trailing edge, Undo or not.
                 if let record = tool.library, context.scope.isLibrary {
                     if model.undone.contains(tool.id) {
                         Text("agent.undone").font(.system(size: 11)).foregroundStyle(.secondary)
@@ -148,6 +149,7 @@ private struct AgentToolStep: View {
                             .disabled(context.isLive || model.undoPending.contains(tool.id))
                     }
                 }
+                mark
             }
             if let error = model.undoErrors[tool.id] {
                 Text(verbatim: error).font(.system(size: 11)).foregroundStyle(.red)
@@ -177,28 +179,34 @@ private struct AgentToolStep: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
+            // What the reader needs to know (where the items went, which lines were read) in
+            // the secondary colour: the tertiary is for the marks and chevrons alone.
             if !after.isEmpty {
-                Text(verbatim: after).foregroundStyle(.tertiary).lineLimit(1)
+                Text(verbatim: after).lineLimit(1)
             }
             if let added = tool.added, added > 0 {
                 Text(verbatim: "+\(added)").font(.system(size: 10).monospaced()).foregroundStyle(.tint)
             }
             Spacer(minLength: 4)
-            if cardState?.reverted == true {
-                Text("agent.reverted").font(.system(size: 10))
-            } else {
-                switch tool.status {
-                case .pending: ProgressView().controlSize(.mini)
-                case .ok: Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary).accessibilityLabel(Text("agent.step.ok"))
-                case .error: Image(systemName: "xmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.red).accessibilityLabel(Text("agent.step.failed"))
-                case .none: EmptyView()
-                }
-            }
         }
         .font(.system(size: 12))
         .foregroundStyle(hovering ? .primary : .secondary)
         .padding(.vertical, 2)
         .contentShape(Rectangle())
+    }
+
+    /// The step's state at the row's trailing edge.
+    @ViewBuilder private var mark: some View {
+        if cardState?.reverted == true {
+            Text("agent.reverted").font(.system(size: 10)).foregroundStyle(.secondary)
+        } else {
+            switch tool.status {
+            case .pending: ProgressView().controlSize(.mini)
+            case .ok: Image(systemName: "checkmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.tertiary).accessibilityLabel(Text("agent.step.ok"))
+            case .error: Image(systemName: "xmark").font(.system(size: 10, weight: .medium)).foregroundStyle(.red).accessibilityLabel(Text("agent.step.failed"))
+            case .none: EmptyView()
+            }
+        }
     }
 
     @ViewBuilder private var detail: some View {

@@ -9,8 +9,9 @@ import Testing
 /// The view hierarchy cannot draw the sidebar and the toolbar's glass, which the window
 /// server composes: with `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front
 /// that long after its PNG, and `<name>.window` beside it holds its window number for
-/// `screencapture -l`. It is made key, taking the keyboard from the app in front, only with
-/// `TEST_RUNNER_EMA_SNAPSHOT_ACTIVATE=1`.
+/// `screencapture -l`; the window then stays until that file is taken away, the capture's
+/// sign that it is done. It is made key, taking the keyboard from the app in front, only
+/// with `TEST_RUNNER_EMA_SNAPSHOT_ACTIVATE=1`.
 @Suite(.serialized) struct ScreenTests {
     static let me = """
         {"user": {"id": 7, "email": "reader@example.invalid", "name": "Local Developer", "picture": null},
@@ -122,8 +123,15 @@ import Testing
                 try await Task.sleep(for: .milliseconds(50))
             }
             window.displayIfNeeded()
-            try String(window.windowNumber).write(to: URL(filePath: folder).appending(path: "\(name).window"), atomically: true, encoding: .utf8)
+            let marker = URL(filePath: folder).appending(path: "\(name).window")
+            try String(window.windowNumber).write(to: marker, atomically: true, encoding: .utf8)
             try await Task.sleep(for: .seconds(hold))
+            // The capture of the composed window takes the marker away once it is written. Under
+            // load it comes late, and it must still find this state, not the test's next one:
+            // the window waits for it, at most 30 s when no capture runs.
+            for _ in 0..<300 where FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) {
+                try await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 

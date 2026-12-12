@@ -45,7 +45,7 @@ struct StepLabels {
         case .retry: "arrow.counterclockwise"
         case .browse: "folder"
         case .folder: "folder.badge.plus"
-        case .move: "folder.badge.gearshape"
+        case .move: "arrow.forward.folder"
         case .duplicate: "plus.square.on.square"
         case .trash: "trash"
         case .putBack: "arrow.uturn.backward"
