@@ -33,18 +33,18 @@
         }
       }
     },
-    "account.acknowledgements.open": {
+    "account.acknowledgements.show": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Acknowledgements…"
+            "value": "Show…"
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "第三方授權…"
+            "value": "顯示…"
           }
         }
       }
@@ -6978,6 +6978,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "內建"
+          }
+        }
+      }
+    },
+    "settings.extension.builtin.edited": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in · Edited"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建 · 已修改"
+          }
+        }
+      }
+    },
+    "settings.extension.custom": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自訂"
+          }
+        }
+      }
+    },
+    "settings.extension.edit %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit %@"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯 %@"
           }
         }
       }

@@ -247,6 +247,40 @@ import Testing
         try await Self.until { (Self.formHeight(window) ?? 0) > closed }
         #expect((Self.formHeight(window) ?? 0) > closed)
     }
+
+    /// A sheet hangs under the Settings window's toolbar: the subagent editor, taller than a
+    /// laptop's screen leaves it, stops at its form's cap and scrolls there, while the skill
+    /// editor, under the cap, is as tall as its content.
+    @Test @MainActor func theSubagentEditorScrollsUnderItsCap() async throws {
+        let (app, _) = SettingsScreenTests.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        await store.extensions.load()
+        let subagent = try #require(store.extensions.subagents.first)
+        let skill = try #require(store.extensions.skills.first)
+        for (editor, scrolls) in [
+            (AnyView(SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: 20000)), true),
+            (AnyView(SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: 20000)), false),
+        ] {
+            let sheet = NSHostingView(rootView: editor.environment(app))
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: sheet.fittingSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.tabbingMode = .disallowed
+            window.contentView = sheet
+            window.orderFrontRegardless()
+            defer { window.close() }
+            // The form is the outermost scroll view; the editors' own are inside it.
+            let form = { Self.views(window).lazy.compactMap { $0 as? NSScrollView }.first }
+            let laidOut = { (form()?.documentView?.frame.height ?? 0) > 0 && (form()?.contentView.bounds.height ?? 0) > 0 }
+            let passes = { (form()?.documentView?.frame.height ?? 0) > (form()?.contentView.bounds.height ?? 0) + 1 }
+            try await Self.until { laidOut() && passes() == scrolls }
+            #expect(laidOut())
+            #expect(passes() == scrolls)
+            #expect(try #require(form()).frame.height <= 560)
+            #expect(sheet.fittingSize.height <= 700)
+        }
+    }
 }
 
 /// Which of `Tabs`' two tabs shows.

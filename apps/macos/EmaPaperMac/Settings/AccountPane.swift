@@ -14,21 +14,29 @@ struct SettingsAccountPane: View {
         Form {
             Section {
                 if let me = app.me {
-                    // The initial on a chip, as the sidebar's account row draws it.
+                    // The initial on a chip, as the sidebar's account row draws it. An account
+                    // with no name, as Sign in with Apple often leaves one, shows its address
+                    // alone, as the web does: once, not as a name and again under it.
                     HStack(spacing: 12) {
-                        let name = me.user.name?.isEmpty == false ? me.user.name! : me.user.email
-                        Text(verbatim: String(name.prefix(1)).uppercased())
+                        let name = me.user.name.flatMap { $0.isEmpty ? nil : $0 }
+                        Text(verbatim: String((name ?? me.user.email).prefix(1)).uppercased())
                             .font(.system(size: 15, weight: .semibold))
                             .frame(width: 36, height: 36)
                             .background(Color.chip, in: Circle())
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: name)
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(verbatim: me.user.email)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
+                            if let name {
+                                Text(verbatim: name)
+                                    .font(.system(size: 13, weight: .semibold))
+                                Text(verbatim: me.user.email)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            } else {
+                                Text(verbatim: me.user.email)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .textSelection(.enabled)
+                            }
                         }
                         Spacer()
                         signOutButton
@@ -62,13 +70,11 @@ struct SettingsAccountPane: View {
             Section {
                 webRow("account.privacy", path: "privacy")
                 webRow("account.terms", path: "terms")
-                // An ellipsis and no glyph: it opens a sheet, not another app.
-                Button { showsNotices = true } label: {
-                    Text("account.acknowledgements.open")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                // A push button at the row's right, as System Settings opens a sheet from a
+                // row: no glyph, which would say it leaves the app or goes deeper.
+                LabeledContent("account.acknowledgements") {
+                    Button("account.acknowledgements.show") { showsNotices = true }
                 }
-                .buttonStyle(.plain)
             } header: {
                 Text("account.legal")
                     .settingsHeader()

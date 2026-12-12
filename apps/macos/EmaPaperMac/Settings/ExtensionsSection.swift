@@ -91,8 +91,8 @@ struct SettingsExtensionsSections: View {
                         Image(systemName: "pencil")
                     }
                     .buttonStyle(.borderless)
-                    .help(Text("settings.memory.edit"))
-                    .accessibilityLabel(Text("settings.memory.edit"))
+                    .help(Text("settings.extension.edit \(skill.name)"))
+                    .accessibilityLabel(Text("settings.extension.edit \(skill.name)"))
                 }
                 .toggleStyle(.checkbox)
                 .padding(.vertical, 2)
@@ -133,8 +133,8 @@ struct SettingsExtensionsSections: View {
                         Image(systemName: "pencil")
                     }
                     .buttonStyle(.borderless)
-                    .help(Text("settings.memory.edit"))
-                    .accessibilityLabel(Text("settings.memory.edit"))
+                    .help(Text("settings.extension.edit \(subagent.name)"))
+                    .accessibilityLabel(Text("settings.extension.edit \(subagent.name)"))
                 }
                 .padding(.vertical, 2)
             }
@@ -186,33 +186,72 @@ private struct SettingsExtensionHeading: View {
     }
 }
 
-/// An editor's foot: *Restore Default* on a built-in, *Delete* on one of the reader's own,
-/// then *Cancel* and *Save*.
+/// An editor's title, and beside it what the skill or subagent is, as the prompt sheet says
+/// its own state: *Built-in*, *Built-in · Edited* or *Custom*. A new one (`builtin` nil) says
+/// nothing.
+private struct SettingsExtensionTitle: View {
+    let title: Text
+    let builtin: Bool?
+    let modified: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            title
+            if let builtin {
+                Group {
+                    if !builtin {
+                        Text("settings.extension.custom")
+                    } else if modified {
+                        Text("settings.extension.builtin.edited")
+                    } else {
+                        Text("settings.extension.builtin")
+                    }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                // A long name is cut short, never the state.
+                .fixedSize()
+            }
+        }
+        .settingsSheetTitle()
+    }
+}
+
+/// An editor's foot: a refused save or delete, then *Restore Default* on a built-in,
+/// *Delete* on one of the reader's own, *Cancel* and *Save*, the sheet's default button. The
+/// error stands here, not in the form, which may be scrolled away from it.
 private struct SettingsEditorFoot: View {
     let builtin: Bool
     let isNew: Bool
     let isDefault: Bool
     let deleteTitle: LocalizedStringKey
     let canSave: Bool
+    let error: String?
     let restore: () -> Void
     let delete: () -> Void
     let save: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        HStack {
-            if builtin {
-                Button("settings.agent.prompt.restore", action: restore)
-                    .disabled(isDefault)
-            } else if !isNew {
-                SettingsDestructiveButton(title: deleteTitle, action: delete)
+        VStack(alignment: .leading, spacing: 10) {
+            if let error {
+                SettingsErrorText(message: error)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
-            Button("action.cancel") { dismiss() }
-                .keyboardShortcut(.cancelAction)
-            Button("action.save", action: save)
-                .buttonStyle(.borderedProminent)
-                .disabled(!canSave)
+            HStack {
+                if builtin {
+                    Button("settings.agent.prompt.restore", action: restore)
+                        .disabled(isDefault)
+                } else if !isNew {
+                    SettingsDestructiveButton(title: deleteTitle, action: delete)
+                }
+                Spacer()
+                Button("action.cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("action.save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
+            }
         }
         .settingsSheetFoot()
     }
@@ -253,8 +292,10 @@ struct SettingsSkillEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            (skill.map { Text("settings.skill.title \($0.name)") } ?? Text("settings.skill.new"))
-                .settingsSheetTitle()
+            SettingsExtensionTitle(
+                title: skill.map { Text("settings.skill.title \($0.name)") } ?? Text("settings.skill.new"),
+                builtin: skill?.builtin, modified: skill?.modified ?? false
+            )
             Form {
                 Section {
                     if builtin {
@@ -317,19 +358,17 @@ struct SettingsSkillEditor: View {
                 } header: {
                     Text("settings.skill.body")
                         .settingsHeader()
-                } footer: {
-                    SettingsErrorText(message: error)
                 }
             }
             .formStyle(.grouped)
-            // The sheet is as tall as the form, but a window's height is whole points: the
-            // form may be a fraction of a point taller than its frame, which is no reason to
-            // show a scroller. The editors keep theirs (`settingsEditorBox`).
-            .scrollIndicators(.never)
+            // As tall as its content up to a cap, past which it scrolls: the sheet hangs under
+            // the Settings window's toolbar, and its foot must stay on a laptop's screen.
+            .frame(maxHeight: 560)
             Divider()
             SettingsEditorFoot(
                 builtin: builtin, isNew: skill == nil, isDefault: isDefault, deleteTitle: "settings.skill.delete",
-                canSave: !isSaving && nameIsValid && !isUnchanged && !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isOver
+                canSave: !isSaving && nameIsValid && !isUnchanged && !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isOver,
+                error: error
             ) {
                 if let values = skill?.default {
                     description = values.description
@@ -344,7 +383,7 @@ struct SettingsSkillEditor: View {
                 save()
             }
         }
-        // As tall as its content: the sheet never scrolls, only the editors do.
+        // As tall as its content, up to the form's cap.
         .frame(width: 560)
         .fixedSize(horizontal: false, vertical: true)
         .interactiveDismissDisabled(isSaving)
@@ -430,8 +469,10 @@ struct SettingsSubagentEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            (subagent.map { Text("settings.subagent.title \($0.name)") } ?? Text("settings.subagent.new"))
-                .settingsSheetTitle()
+            SettingsExtensionTitle(
+                title: subagent.map { Text("settings.subagent.title \($0.name)") } ?? Text("settings.subagent.new"),
+                builtin: subagent?.builtin, modified: subagent?.modified ?? false
+            )
             Form {
                 Section {
                     if builtin {
@@ -512,8 +553,7 @@ struct SettingsSubagentEditor: View {
                             .font(.system(size: 12).monospaced())
                             .autocorrectionDisabled()
                             .settingsEditorBox(placeholder: nil, isEmpty: prompt.isEmpty, height: 120)
-                        HStack(alignment: .top) {
-                            SettingsErrorText(message: error)
+                        HStack {
                             Spacer()
                             SettingsCharCount(count: settingsLength(prompt), max: maxChars)
                         }
@@ -524,13 +564,13 @@ struct SettingsSubagentEditor: View {
                 }
             }
             .formStyle(.grouped)
-            // No scroller for the fraction of a point the form may pass its sheet, as in the
-            // skill editor.
-            .scrollIndicators(.never)
+            // The skill editor's cap: this form passes it, and scrolls.
+            .frame(maxHeight: 560)
             Divider()
             SettingsEditorFoot(
                 builtin: builtin, isNew: subagent == nil, isDefault: isDefault, deleteTitle: "settings.subagent.delete",
-                canSave: !isSaving && nameIsValid && !isUnchanged && !chosenTools.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isOver
+                canSave: !isSaving && nameIsValid && !isUnchanged && !chosenTools.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isOver,
+                error: error
             ) {
                 if let values = subagent?.default {
                     description = values.description
@@ -545,7 +585,7 @@ struct SettingsSubagentEditor: View {
                 save()
             }
         }
-        // As tall as its content: the sheet never scrolls, only the editors do.
+        // As tall as its content, up to the form's cap.
         .frame(width: 560)
         .fixedSize(horizontal: false, vertical: true)
         .interactiveDismissDisabled(isSaving)
