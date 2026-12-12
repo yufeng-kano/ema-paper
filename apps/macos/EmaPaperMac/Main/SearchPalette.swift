@@ -12,7 +12,7 @@ struct SearchPalette: View {
     @State private var selected = 0
     @State private var focusRequests = 0
 
-    private enum Hit: Identifiable {
+    enum Hit: Identifiable, Equatable {
         case folder(Library.Folder)
         case document(Library.Document)
 
@@ -24,10 +24,11 @@ struct SearchPalette: View {
         }
     }
 
-    private var hits: [Hit] {
+    /// The rows for `query`; the `recent` documents still in the library when it is empty.
+    static func hits(for query: String, in library: LibraryModel, recent: [Int]) -> [Hit] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else {
-            return app.recentDocuments.compactMap { library.document($0) }.map(Hit.document)
+            return recent.compactMap { library.document($0) }.map(Hit.document)
         }
         let folders = (library.library?.folders ?? [])
             .filter { $0.name.localizedStandardContains(query) }
@@ -39,7 +40,7 @@ struct SearchPalette: View {
     }
 
     var body: some View {
-        let hits = hits
+        let hits = Self.hits(for: query, in: library, recent: app.recentDocuments)
         ZStack(alignment: .top) {
             Color.black.opacity(0.08)
                 .ignoresSafeArea()

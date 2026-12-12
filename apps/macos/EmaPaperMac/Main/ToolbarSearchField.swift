@@ -45,7 +45,8 @@ struct ToolbarSearchField: NSViewRepresentable {
         field.placeholderString = prompt
         if context.coordinator.focusRequests != focusRequests {
             context.coordinator.focusRequests = focusRequests
-            field.window?.makeFirstResponder(field)
+            // A field just made is not in its window yet: the caret goes in on the next turn.
+            Task { field.window?.makeFirstResponder(field) }
         }
     }
 
