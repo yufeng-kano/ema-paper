@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The library's search palette, ⌘K and the sidebar's Search row (docs/mac.md § Windows and
+/// The library's search palette, ⌘K and Go › Search Library… (docs/mac.md § Windows and
 /// menus, *Search*): the folders and documents whose name holds the query, folders first,
 /// at most 50; with the query empty, the recent documents. The arrows move, Return opens,
-/// Escape or a click outside closes.
+/// Escape, a click outside or any move of the window closes.
 struct SearchPalette: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
@@ -24,11 +24,11 @@ struct SearchPalette: View {
         }
     }
 
-    /// The rows for `query`; the `recent` documents still in the library when it is empty.
-    static func hits(for query: String, in library: LibraryModel, recent: [Int]) -> [Hit] {
+    /// The rows for `query`; the `recent` documents when it is empty.
+    static func hits(for query: String, in library: LibraryModel, recent: [Library.Document]) -> [Hit] {
         let query = query.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else {
-            return recent.compactMap { library.document($0) }.map(Hit.document)
+            return recent.map(Hit.document)
         }
         let folders = (library.library?.folders ?? [])
             .filter { $0.name.localizedStandardContains(query) }
@@ -40,7 +40,7 @@ struct SearchPalette: View {
     }
 
     var body: some View {
-        let hits = Self.hits(for: query, in: library, recent: app.recentDocuments)
+        let hits = Self.hits(for: query, in: library, recent: app.recentInLibrary)
         ZStack(alignment: .top) {
             Color.black.opacity(0.08)
                 .ignoresSafeArea()
@@ -108,21 +108,20 @@ struct SearchPalette: View {
         .onExitCommand { state.showsSearch = false }
     }
 
+    /// A row as the Files list draws its name: the system's icon for its type, then the name;
+    /// the folder it is in at the right.
     private func row(_ hit: Hit) -> some View {
-        let (symbol, name, place): (String, String, String) = switch hit {
-        case .folder(let folder): ("folder", folder.name, parentPath(folder.path))
-        case .document(let document): (FileRow.symbol(of: document), document.name, parentPath(document.path))
+        let (row, path): (FileRow, String) = switch hit {
+        case .folder(let folder): (FileRow(folder: folder), folder.path)
+        case .document(let document): (FileRow(document: document), document.path)
         }
-        return HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .font(.system(size: 15))
-                .foregroundStyle(.secondary)
-                .frame(width: 20)
-            Text(verbatim: name)
+        return HStack(spacing: 8) {
+            FileIcon(row: row)
+            Text(verbatim: row.name)
                 .font(.system(size: 13))
                 .lineLimit(1)
             Spacer(minLength: 12)
-            Text(verbatim: place)
+            Text(verbatim: parentPath(path))
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -139,8 +138,8 @@ struct SearchPalette: View {
         return String(path[..<slash])
     }
 
+    /// The move closes the palette (`WindowState.go`).
     private func open(_ hit: Hit) {
-        state.showsSearch = false
         switch hit {
         case .folder(let folder): state.go(.folder(folder.id))
         case .document(let document): state.go(.document(document.id))
