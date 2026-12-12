@@ -124,7 +124,9 @@ struct TrashView: View {
                         .foregroundStyle(.primary)
                     Text("files.items \(rows.count)")
                     if let days = retentionDays {
-                        Text(verbatim: "·").foregroundStyle(.tertiary)
+                        Text(verbatim: "·")
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
                         Text("trash.retention_short \(days)")
                     }
                 }

@@ -77,6 +77,7 @@ struct ParseSheetView: View {
                     .font(.system(size: 13))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(document.name)
             }
             .padding(.top, 12)
             VStack(alignment: .leading, spacing: 6) {

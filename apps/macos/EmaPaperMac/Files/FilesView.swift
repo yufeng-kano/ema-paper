@@ -26,6 +26,8 @@ struct FilesView: View {
     /// A sheet the reader asked for before agreeing to the AI notice, opened once the notice
     /// has closed.
     @State private var parseAfterConsent: ParseSheet?
+    /// The list's width, which bounds the title row's path below.
+    @State private var width: CGFloat = 0
 
     private var rows: [FileRow] {
         let folders = library.folders(in: folderID).map(FileRow.init(folder:))
@@ -53,6 +55,7 @@ struct FilesView: View {
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle(title)
         // The title row's path says where the window is, with its links and its menu.
         .toolbar(removing: .title)
@@ -171,7 +174,8 @@ struct FilesView: View {
                 }
             }
         }
-        // Every row 30 pt tall, whatever its symbol or chip.
+        // A 22 pt cell, which the table's own padding makes a 30 pt row, whatever its symbol
+        // or chip.
         .frame(height: 22)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -205,7 +209,12 @@ struct FilesView: View {
             .controlGroupStyle(.navigation)
         }
         .sharedBackgroundVisibility(.hidden)
-        // The title row (docs/mac.md § Design): the path, its ⋯ menu and the count.
+        // The title row (docs/mac.md § Design): the path, its ⋯ menu and the count. The
+        // toolbar gives an item its ideal width and moves what does not fit into its
+        // overflow, so the path is held to what the list's width leaves: 370 pt go to Back and
+        // Forward, the 220 pt search field, the Agent toggle and the gaps, only 110 pt when
+        // the Agent column holds the last two. A long folder name truncates instead of
+        // pushing them out, down to 160 pt.
         ToolbarItem(placement: .navigation) {
             PathTitle(library: library, folderID: folderID, count: rows.count) {
                 Button("files.new_document") { newDocument() }
@@ -214,6 +223,7 @@ struct FilesView: View {
                 Divider()
                 Button("menu.refresh") { Task { await library.load() } }
             }
+            .frame(maxWidth: max(160, width - (state.showsAgent ? 110 : 370)), alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible)
@@ -507,12 +517,15 @@ struct PathTitle<Actions: View>: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
+                    // A name the title row truncates shows whole in its help tag.
+                    let name = library.folder(id)?.name ?? ""
                     if index == chain.count - 1 {
-                        Text(verbatim: library.folder(id)?.name ?? "")
+                        Text(verbatim: name).help(name)
                     } else {
-                        Button { state.go(.folder(id)) } label: { Text(verbatim: library.folder(id)?.name ?? "") }
+                        Button { state.go(.folder(id)) } label: { Text(verbatim: name) }
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
+                            .help(name)
                     }
                 }
             }
