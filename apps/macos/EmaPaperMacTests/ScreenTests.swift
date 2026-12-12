@@ -142,6 +142,28 @@ import Testing
         await library.loadTrash()
         try await Self.show("trash", MainWindow(library: library, state: trash), app: app) { !library.trash.isEmpty }
         try await Self.show("trash-dark", MainWindow(library: library, state: trash), app: app, dark: true) { !library.trash.isEmpty }
+        // The empty folder, a search that finds nothing, the foot's note, the parse sheet and
+        // the empty Trash, light and dark.
+        let failed = try #require(library.document(15))
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let empty = WindowState()
+            empty.go(.folder(4))
+            try await Self.show("folder-empty\(suffix)", MainWindow(library: library, state: empty), app: app, dark: dark) { library.library != nil }
+            let search = WindowState()
+            search.go(.folder(3))
+            search.search = "量子"
+            library.show("已將 2 個項目移到垃圾桶", undoable: true)
+            try await Self.show("folder-search\(suffix)", MainWindow(library: library, state: search), app: app, dark: dark) { library.note != nil }
+            try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 420, height: 240), dark: dark) { true }
+            let emptied = SeamsFixTests.app { request in
+                request.url!.path() == "/v1/library/trash" ? .json(#"{"trash": []}"#) : nil
+            }
+            let emptiedLibrary = try #require(emptied.library)
+            await emptied.loadMe()
+            await emptiedLibrary.load()
+            try await Self.show("trash-empty\(suffix)", MainWindow(library: emptiedLibrary, state: trash), app: emptied, dark: dark) { emptiedLibrary.library != nil }
+        }
     }
 
     /// The sidebar on its own: inside the split view its glass is composed by the window

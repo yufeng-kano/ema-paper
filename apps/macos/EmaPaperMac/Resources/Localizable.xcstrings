@@ -4234,6 +4234,23 @@
         }
       }
     },
+    "files.search_empty %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing in this folder has “%@” in its name."
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這個資料夾裡沒有名稱含「%@」的項目。"
+          }
+        }
+      }
+    },
     "files.size": {
       "localizations": {
         "en": {

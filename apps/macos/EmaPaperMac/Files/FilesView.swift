@@ -2,9 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// One folder of the library (docs/mac.md § Screens, *Files*; web.md § Files — the library):
-/// the path as a large title with the count, then the rows in a `Table` with Name, Kind,
-/// Size and Date Added. Rows sort by any column, select as Finder's do, rename in place,
-/// and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
+/// the path with the count in the title row, then the rows in a quiet `Table` with Name,
+/// Kind, Size and Date Added. Rows sort by any column, select as Finder's do, rename in
+/// place, and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
 struct FilesView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -89,20 +89,22 @@ struct FilesView: View {
 
     private var table: some View {
         Table(of: FileRow.self, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("files.name", value: \.name, comparator: .localizedStandard) { row in
+            // The headers in the secondary colour, as the rows' other columns (docs/mac.md
+            // § Design, *Type*).
+            TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 nameCell(row)
             }
             .width(min: 220, ideal: 420)
-            TableColumn("files.kind", value: \.kind, comparator: .localizedStandard) { row in
+            TableColumn(Text("files.kind").foregroundStyle(.secondary), value: \.kind, comparator: .localizedStandard) { row in
                 Text(verbatim: row.kind).foregroundStyle(.secondary)
             }
             .width(min: 90, ideal: 140)
-            TableColumn("files.size", value: \.sizeKey) { row in
+            TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
                 Text(verbatim: row.sizeText).foregroundStyle(.secondary)
             }
             .width(min: 64, ideal: 90)
             .alignment(.numeric)
-            TableColumn("files.date_added", value: \.dateKey) { row in
+            TableColumn(Text("files.date_added").foregroundStyle(.secondary), value: \.dateKey) { row in
                 Text(verbatim: row.dateText).foregroundStyle(.secondary)
             }
             .width(min: 120, ideal: 150)
@@ -142,13 +144,9 @@ struct FilesView: View {
         .overlay {
             if rows.isEmpty, library.library != nil {
                 if state.search.isEmpty {
-                    ContentUnavailableView {
-                        Label(folderID == nil ? "files.empty" : "files.empty_folder", systemImage: "folder")
-                    } description: {
-                        Text("files.empty.hint")
-                    }
+                    EmptyState(symbol: "folder", title: Text(folderID == nil ? "files.empty" : "files.empty_folder"), message: Text("files.empty.hint"))
                 } else {
-                    ContentUnavailableView.search(text: state.search)
+                    EmptyState(symbol: "magnifyingglass", title: Text("search.no_results"), message: Text("files.search_empty \(state.search)"))
                 }
             } else if library.library == nil, library.error == nil {
                 ProgressView()
@@ -158,7 +156,7 @@ struct FilesView: View {
 
     @ViewBuilder
     private func nameCell(_ row: FileRow) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             FileIcon(row: row)
             if renaming == row.id {
                 TextField("", text: $renameText, selection: $renameSelection)
@@ -173,6 +171,8 @@ struct FilesView: View {
                 }
             }
         }
+        // Every row 30 pt tall, whatever its symbol or chip.
+        .frame(height: 22)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .dropDestination(for: LibraryDrop.self) { drops, _ in
@@ -538,6 +538,31 @@ struct PathTitle<Actions: View>: View {
     }
 }
 
+/// An empty list, centred: a quiet symbol, the title at 17 pt semibold and a secondary line
+/// (docs/mac.md § Design, *Type*). The empty folder's, the search's and the Trash's.
+struct EmptyState: View {
+    let symbol: String
+    let title: Text
+    let message: Text
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.tertiary)
+                .padding(.bottom, 6)
+            title
+                .font(.system(size: 17, weight: .semibold))
+            message
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: 320)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The status note, the error and the uploads on their way, under the rows of a folder and
 /// of the Trash.
 struct FilesFooter: View {
@@ -561,11 +586,13 @@ struct FilesFooter: View {
                         .lineLimit(2)
                         Button("action.dismiss") { library.error = nil }
                             .buttonStyle(.link)
+                            .foregroundStyle(.tint)
                     } else if let note = library.note {
                         Text(verbatim: note.text)
                         if note.undoable {
                             Button("action.undo") { library.undoFromNote() }
                                 .buttonStyle(.link)
+                                .foregroundStyle(.tint)
                         }
                     }
                     Spacer()
