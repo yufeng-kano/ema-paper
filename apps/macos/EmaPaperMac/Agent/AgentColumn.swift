@@ -40,7 +40,8 @@ final class AgentStore {
 
 /// The Agent beside the Files list or the document (docs/mac.md § Windows and menus,
 /// § Screens, *Agent*; docs/ios-agent.md): on Files the library's conversations, sent with
-/// the open folder, on a document the document's.
+/// the open folder, on a document the document's. It stands on the content's white, apart
+/// from it by the inspector's hairline (docs/mac.md § Design, *Layout*).
 struct AgentColumn: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
@@ -83,9 +84,11 @@ struct AgentColumn: View {
                     .id(ObjectIdentifier(model))
             } else {
                 ProgressView()
+                    .controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .background(Color(nsColor: .textBackgroundColor))
         .task(id: wanted) { await take(wanted) }
         // A folder change held back by an attachment goes through once it is sent or removed.
         .onChange(of: libraryHeld) { _, held in
@@ -215,6 +218,8 @@ struct AgentPanel: View {
     /// Bumped to bring the thread to its end and follow it again.
     @State private var followRequest = 0
     @State private var dropTargeted = false
+    /// The thread is scrolled away from its top: the head's hairline shows.
+    @State private var threadScrolled = false
 
     private var locale: String { Bundle.main.preferredLocalizations.first ?? "en" }
 
@@ -226,9 +231,14 @@ struct AgentPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             head
+            // A hairline only while the thread runs on under the head, as a window's title bar
+            // does: a short thread leaves the head one with the column.
+            Divider()
+                .opacity(threadScrolled ? 1 : 0)
             AgentThreadView(
                 model: model,
                 followRequest: followRequest,
+                scrolled: $threadScrolled,
                 locale: locale,
                 afterConsent: afterConsent
             )
@@ -311,23 +321,27 @@ struct AgentPanel: View {
 
     // MARK: The head
 
-    /// The title with a chevron that opens the conversation list, *New Conversation* and
-    /// the button that closes the column.
+    /// One slim row, as the window's title row (docs/mac.md § Design, *The title row*): the
+    /// title at 13 pt semibold with a chevron that opens the conversation list, then
+    /// *New Conversation* and the button that closes the column as bare icons at the right.
     private var head: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 2) {
             Button {
                 showsList.toggle()
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Text(verbatim: title)
                         .font(.system(size: 13, weight: .semibold))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 6)
+                .frame(height: 24)
                 .contentShape(Rectangle())
+                .rowHover(selected: showsList)
             }
             .buttonStyle(.plain)
             .help(Text("agent.threads"))
@@ -344,16 +358,17 @@ struct AgentPanel: View {
                 }
             }
             Spacer(minLength: 8)
+            // The style on the two icons alone: the list's popover keeps its own buttons.
             Button("agent.new", systemImage: "square.and.pencil") { startNew() }
+                .buttonStyle(AgentIconButtonStyle())
                 .help(Text("agent.new"))
             Button("action.close", systemImage: "sidebar.trailing") { state.showsAgent = false }
+                .buttonStyle(AgentIconButtonStyle())
                 .help(Text("action.close"))
         }
-        .labelStyle(.iconOnly)
-        .buttonStyle(.borderless)
-        .padding(.leading, 16)
+        .padding(.leading, 10)
         .padding(.trailing, 10)
-        .frame(height: 38)
+        .frame(height: 40)
     }
 
     /// While files are dragged over the column: a dashed accent outline over all of it,
@@ -476,5 +491,25 @@ struct AgentPanel: View {
         case .document(let id): .document(id)
         case nil: nil
         }
+    }
+}
+
+/// A bare icon button of the column: the symbol alone in the secondary colour, the row's
+/// hover behind it and the pressed fill while held (docs/mac.md § Design, *Rows*, *Hover
+/// and pointer*). The title keeps the button's label for VoiceOver.
+struct AgentIconButtonStyle: ButtonStyle {
+    /// The square it fills: 24 pt in the head and the composer, smaller under a message.
+    var size: CGFloat = 24
+    var symbolSize: CGFloat = 13
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .labelStyle(.iconOnly)
+            .font(.system(size: symbolSize))
+            .foregroundStyle(isEnabled ? .secondary : .quaternary)
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
+            .rowHover(selected: configuration.isPressed)
     }
 }
