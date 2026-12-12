@@ -384,6 +384,16 @@ import Testing
         #expect(library.error == nil)
     }
 
+    /// The count past the tiles agrees with its number in English: one page left reads
+    /// "1 more page".
+    @Test func theCountPastTheTilesIsSingularForOnePage() throws {
+        let en = try #require(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let format = en.localizedString(forKey: "files.retry.more %lld", value: nil, table: nil)
+        let english = Locale(identifier: "en")
+        #expect(String(format: format, locale: english, 1) == "1 more page")
+        #expect(String(format: format, locale: english, 2) == "2 more pages")
+    }
+
     /// A folder with a long name, its window shrunk to the minimum size: the name truncates in
     /// the toolbar's path and no toolbar item moves into the overflow, the search field and
     /// the Agent toggle included (docs/mac.md § Windows and menus, *The Files toolbar*).
