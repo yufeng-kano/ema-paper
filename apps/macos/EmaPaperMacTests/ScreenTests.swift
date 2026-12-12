@@ -32,7 +32,7 @@ import Testing
            {"id": 12, "folder_id": null, "name": "期末報告構想.md", "path": "期末報告構想.md", "kind": "markdown", "status": null,
             "media_type": "text/markdown", "page_count": null, "size_bytes": 186, "storage_bytes": 186, "created_at": "2026-12-10T16:00:00Z"},
            {"id": 13, "folder_id": null, "name": "Attention Is All You Need.pdf", "path": "Attention Is All You Need.pdf", "kind": "pdf", "status": "succeeded",
-            "media_type": "application/pdf", "page_count": 15, "size_bytes": 2215244, "storage_bytes": 2215244, "created_at": "2026-12-09T08:00:00Z"},
+            "media_type": "application/pdf", "page_count": 15, "size_bytes": 2215244, "storage_bytes": 2215244, "created_at": "2025-12-09T08:00:00Z"},
            {"id": 14, "folder_id": null, "name": "BERT.pdf", "path": "BERT.pdf", "kind": "pdf", "status": "running",
             "media_type": "application/pdf", "page_count": 16, "pages_done": 6, "size_bytes": 775166, "storage_bytes": 775166, "created_at": "2026-12-10T15:58:00Z"},
            {"id": 15, "folder_id": null, "name": "白板照片.png", "path": "白板照片.png", "kind": "image", "status": "failed",
@@ -80,6 +80,10 @@ import Testing
     @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: () -> Bool) async throws {
         let controller = NSHostingController(rootView: AnyView(view.environment(app)))
         controller.sceneBridgingOptions = [.toolbars, .title]
+        // The first layout at the window's size: given the controller, a window first shrinks
+        // to the controller's view, 1 pt wide, and a table laid out that narrow keeps columns
+        // wider than the list it then shows in.
+        controller.view.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         // A Mac set to prefer tabs would join the test windows into one tabbed window.
@@ -161,7 +165,7 @@ import Testing
             search.search = "量子"
             library.show("已將 2 個項目移到垃圾桶", undoable: true)
             try await Self.show("folder-search\(suffix)", MainWindow(library: library, state: search), app: app, dark: dark) { library.note != nil }
-            try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 420, height: 240), dark: dark) { true }
+            try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 460, height: 260), dark: dark) { true }
             let emptied = SeamsFixTests.app { request in
                 request.url!.path() == "/v1/library/trash" ? .json(#"{"trash": []}"#) : nil
             }
@@ -202,6 +206,56 @@ import Testing
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(1000))
         #expect(toolbar.visibleItems?.count == wide)
+    }
+
+    /// The Files table in the default window: with the Agent open its four columns fit the
+    /// list, with no sideways scroll; without it Name takes the width the others leave; and
+    /// either way the date column holds the widest date of this year and of an earlier one
+    /// (docs/mac.md § Screens, *Files*).
+    @Test @MainActor func columnsFitTheList() async throws {
+        // The widest dates of a year: May 30 at 10:48 in English, October 30 at 10:48 in Chinese.
+        let year = Calendar.current.component(.year, from: .now)
+        let dates = [year, year - 1].flatMap { year in
+            [5, 10].map { Calendar.current.date(from: DateComponents(year: year, month: $0, day: 30, hour: 10, minute: 48))! }
+        }
+        let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let widest = dates.map { (FileRow.dateText($0) as NSString).size(withAttributes: [.font: font]).width }.max()!
+        for showsAgent in [false, true] {
+            let app = Self.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.showsAgent = showsAgent
+            let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
+            controller.sceneBridgingOptions = [.toolbars, .title]
+            controller.view.frame = CGRect(x: 0, y: 0, width: 1180, height: 760)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            NSWindow.allowsAutomaticWindowTabbing = false
+            window.tabbingMode = .disallowed
+            window.contentViewController = controller
+            window.toolbarStyle = .unified
+            window.setContentSize(CGSize(width: 1180, height: 760))
+            window.orderFrontRegardless()
+            defer { window.close() }
+            try await Task.sleep(for: .milliseconds(1500))
+            // The Files table is the window's one table of several columns; the sidebar is one.
+            func table(in view: NSView) -> NSTableView? {
+                if let table = view as? NSTableView, table.numberOfColumns > 1 { return table }
+                return view.subviews.lazy.compactMap(table(in:)).first
+            }
+            let content = try #require(window.contentView)
+            let files = try #require(table(in: content))
+            let scroll = try #require(files.enclosingScrollView)
+            let list = scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
+            #expect(files.frame.width <= list + 0.5)
+            #expect(files.tableColumns[3].width >= widest)
+            if !showsAgent {
+                // Name past its ideal of 200 pt.
+                #expect(files.tableColumns[0].width > 200)
+            }
+        }
     }
 
     /// The sidebar on its own: inside the split view its glass is composed by the window

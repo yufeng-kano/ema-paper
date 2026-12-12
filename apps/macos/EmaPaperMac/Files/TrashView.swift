@@ -36,71 +36,74 @@ struct TrashView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // As the Files list: secondary headers, rows 30 pt tall, the system's icons.
-            Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
-                TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
-                    HStack(spacing: 8) {
-                        Image(nsImage: NSWorkspace.shared.icon(for: row.type))
-                            .resizable()
-                            .frame(width: 16, height: 16)
-                            .accessibilityHidden(true)
-                        Text(verbatim: row.name).lineLimit(1).help(row.name)
-                    }
-                    .frame(height: 22)
+        // As the Files list: secondary headers, rows 30 pt tall, the system's icons.
+        Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
+                HStack(spacing: 8) {
+                    Image(nsImage: NSWorkspace.shared.icon(for: row.type))
+                        .resizable()
+                        .frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                    Text(verbatim: row.name).lineLimit(1).help(row.name)
                 }
-                .width(min: 200, ideal: 380)
-                TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
-                    HStack(spacing: 5) {
-                        Image(systemName: "folder")
-                            .font(.system(size: 12))
-                            .accessibilityHidden(true)
-                        Text(verbatim: row.location)
-                    }
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-                .width(min: 120, ideal: 200)
-                TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
-                    Group {
-                        if let items = row.item.items {
-                            Text("files.items \(items)")
-                        } else {
-                            Text(verbatim: row.item.storageBytes.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "")
-                        }
-                    }
-                    .foregroundStyle(.secondary)
-                }
-                .width(min: 64, ideal: 90)
-                .alignment(.numeric)
-                TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
-                    Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
-                }
-                .width(min: 120, ideal: 150)
-                .alignment(.trailing)
-            } rows: {
-                ForEach(rows) { row in
-                    TableRow(row)
-                }
+                .frame(height: 22)
             }
-            .tableStyle(.inset(alternatesRowBackgrounds: false))
-            .contextMenu(forSelectionType: LibraryItem.self) { keys in
-                let items = library.trash.filter { keys.contains($0.key) }
-                if !items.isEmpty {
-                    Button("trash.put_back") { Task { await library.putBack(items) } }
-                    Divider()
-                    Button("trash.delete_now") { confirming = .delete(items) }
+            .width(min: 200, ideal: 380)
+            TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
+                // The system's folder icon, the Name column's.
+                HStack(spacing: 6) {
+                    Image(nsImage: NSWorkspace.shared.icon(for: .folder))
+                        .resizable()
+                        .frame(width: 16, height: 16)
+                        .accessibilityHidden(true)
+                    Text(verbatim: row.location)
                 }
-            } primaryAction: { _ in
-                library.note = LibraryModel.Note(text: String(localized: "files.note.in_trash"), undoable: false)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
             }
-            .overlay {
-                if rows.isEmpty {
-                    EmptyState(symbol: "trash", title: Text("trash.empty"), message: Text("trash.empty.hint"))
+            .width(min: 120, ideal: 200)
+            TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
+                Group {
+                    if let items = row.item.items {
+                        Text("files.items \(items)")
+                    } else {
+                        Text(verbatim: row.item.storageBytes.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "")
+                    }
                 }
+                .foregroundStyle(.secondary)
             }
-            // The note says what Put Back, the deletes and a double click did, as the
-            // folder's foot does.
+            .width(min: 64, ideal: 90)
+            .alignment(.numeric)
+            TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
+                Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
+            }
+            // Any date in either language, as the Files list's date column.
+            .width(min: 126, ideal: 150)
+            .alignment(.trailing)
+        } rows: {
+            ForEach(rows) { row in
+                TableRow(row)
+            }
+        }
+        .tableStyle(.inset(alternatesRowBackgrounds: false))
+        .contextMenu(forSelectionType: LibraryItem.self) { keys in
+            let items = library.trash.filter { keys.contains($0.key) }
+            if !items.isEmpty {
+                Button("trash.put_back") { Task { await library.putBack(items) } }
+                Divider()
+                Button("trash.delete_now") { confirming = .delete(items) }
+            }
+        } primaryAction: { _ in
+            library.note = LibraryModel.Note(text: String(localized: "files.note.in_trash"), undoable: false)
+        }
+        .overlay {
+            if rows.isEmpty {
+                EmptyState(symbol: "trash", title: Text("trash.empty"), message: Text("trash.empty.hint"))
+            }
+        }
+        // The note says what Put Back, the deletes and a double click did, as the folder's
+        // foot does, on the table's own background.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))

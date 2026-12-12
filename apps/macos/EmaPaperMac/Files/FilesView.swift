@@ -50,8 +50,9 @@ struct FilesView: View {
     private static let libraryItemsType = NSPasteboard.PasteboardType(UTType.emaLibraryItems.identifier)
 
     var body: some View {
-        VStack(spacing: 0) {
-            table
+        table
+        // The status note on the table's own background, which the window tints in dark mode.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
@@ -93,24 +94,28 @@ struct FilesView: View {
     private var table: some View {
         Table(of: FileRow.self, selection: $selection, sortOrder: $sortOrder) {
             // The headers in the secondary colour, as the rows' other columns (docs/mac.md
-            // § Design, *Type*).
+            // § Design, *Type*). The four minimums fit the list beside the Agent in the default
+            // window, 564 pt, and hold an English kind and any date in either language. They are
+            // the one width every layout keeps: past them, a table first laid out at its size
+            // gives the rest to Name, and one resized since spreads it over every column up to
+            // its maximum.
             TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 nameCell(row)
             }
-            .width(min: 220, ideal: 420)
+            .width(min: 150, ideal: 200)
             TableColumn(Text("files.kind").foregroundStyle(.secondary), value: \.kind, comparator: .localizedStandard) { row in
                 Text(verbatim: row.kind).foregroundStyle(.secondary)
             }
-            .width(min: 90, ideal: 140)
+            .width(min: 130, ideal: 140, max: 170)
             TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
                 Text(verbatim: row.sizeText).foregroundStyle(.secondary)
             }
-            .width(min: 64, ideal: 90)
+            .width(min: 60, ideal: 76, max: 100)
             .alignment(.numeric)
             TableColumn(Text("files.date_added").foregroundStyle(.secondary), value: \.dateKey) { row in
                 Text(verbatim: row.dateText).foregroundStyle(.secondary)
             }
-            .width(min: 120, ideal: 150)
+            .width(min: 126, ideal: 170, max: 190)
             .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in
@@ -197,9 +202,9 @@ struct FilesView: View {
 
     // MARK: The toolbar
 
-    /// The Files toolbar (docs/mac.md § Windows and menus): Back and Forward and the path in
-    /// the system's glass, then New Document and New Folder as one group, Upload… with the
-    /// accent, the search field and the Agent toggle.
+    /// The Files toolbar (docs/mac.md § Windows and menus): Back and Forward in the system's
+    /// glass, the path bare as the toolbar's title, then New Document and New Folder as one
+    /// group, Upload… with its title and the accent, the search field and the Agent toggle.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
@@ -218,23 +223,26 @@ struct FilesView: View {
         // the minimum window's width leaves.
         ToolbarItem(placement: .navigation) {
             PathTitle(library: library, folderID: folderID, count: rows.count)
-                .frame(maxWidth: max(110, width - (state.showsAgent ? 250 : 570)), alignment: .leading)
+                .frame(maxWidth: max(110, width - (state.showsAgent ? 300 : 620)), alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible)
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("files.new_document", systemImage: "doc.badge.plus") { newDocument() }
+            Button("files.new_document", systemImage: "square.and.pencil") { newDocument() }
                 .help(Text("files.new_document"))
             Button("files.new_folder", systemImage: "folder.badge.plus") { newFolder() }
                 .help(Text("files.new_folder"))
         }
         ToolbarItem(placement: .primaryAction) {
-            Button("menu.upload", systemImage: "arrow.up") { importing = true }
+            // Titled, the one control that says Upload: an arrow alone reads as a Send.
+            Button("menu.upload", systemImage: "arrow.up.doc") { importing = true }
+                .labelStyle(.titleAndIcon)
                 .buttonStyle(.glassProminent)
                 .help(Text("menu.upload"))
         }
         ToolbarItem(placement: .primaryAction) {
-            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"))
+            // As wide as a document's find field: the minimum window keeps every item.
+            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"), width: 200)
         }
         // Each group its own glass: neighbours share one otherwise.
         ToolbarSpacer(.fixed)

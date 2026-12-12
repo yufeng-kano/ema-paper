@@ -61,41 +61,38 @@ struct ParseSheetView: View {
         }
     }
 
-    /// The title at 13 pt semibold, the document as a row with its symbol, the notes in
-    /// secondary text, then the buttons (docs/mac.md § Design, *Type*).
+    /// Laid out as the AI notice that may come before it: the title at 17 pt semibold, the
+    /// document as a row with the Files list's icon for it, the notes at 13 pt, then the
+    /// buttons, 460 pt wide (docs/mac.md § Design, *Type*).
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
             HStack(spacing: 8) {
-                Image(systemName: FileRow.symbol(of: document))
-                    .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
+                FileIcon(row: FileRow(document: document))
                 Text(verbatim: document.name)
-                    .font(.system(size: 13))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(document.name)
             }
-            .padding(.top, 12)
-            VStack(alignment: .leading, spacing: 6) {
+            .font(.system(size: 13))
+            .padding(.top, 10)
+            VStack(alignment: .leading, spacing: 10) {
                 Text(note)
                 if case .retry = sheet {
                     Text("files.retry.charge")
                 }
             }
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 13))
+            .lineSpacing(2)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 10)
             if let error = library.error {
                 Text(verbatim: error)
-                    .font(.system(size: 12))
+                    .font(.system(size: 13))
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
             }
             HStack {
                 Spacer()
@@ -105,10 +102,10 @@ struct ParseSheetView: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(sending)
             }
-            .padding(.top, 18)
+            .padding(.top, 20)
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(width: 460)
     }
 
     private func send() {
