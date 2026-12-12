@@ -23,8 +23,8 @@ struct ToolbarSearchField: NSViewRepresentable {
     /// Escape, when set; else it clears the field.
     var onCancel: (() -> Void)?
 
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
+    func makeNSView(context: Context) -> Field {
+        let field = Field()
         field.delegate = context.coordinator
         // The clear button changes the text without a text change notification: the action
         // reads it then.
@@ -37,7 +37,7 @@ struct ToolbarSearchField: NSViewRepresentable {
         return field
     }
 
-    func updateNSView(_ field: NSSearchField, context: Context) {
+    func updateNSView(_ field: Field, context: Context) {
         context.coordinator.parent = self
         if field.stringValue != text {
             field.stringValue = text
@@ -45,8 +45,26 @@ struct ToolbarSearchField: NSViewRepresentable {
         field.placeholderString = prompt
         if context.coordinator.focusRequests != focusRequests {
             context.coordinator.focusRequests = focusRequests
-            // A field just made is not in its window yet: the caret goes in on the next turn.
-            Task { field.window?.makeFirstResponder(field) }
+            if let window = field.window {
+                Task { window.makeFirstResponder(field) }
+            } else {
+                // A field just made is not in its window yet, and may not be on the next turn
+                // either: the caret goes in when it lands there.
+                field.wantsCaret = true
+            }
+        }
+    }
+
+    final class Field: NSSearchField {
+        /// The caret goes in once the field is in a window.
+        var wantsCaret = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if wantsCaret, let window {
+                wantsCaret = false
+                Task { window.makeFirstResponder(self) }
+            }
         }
     }
 

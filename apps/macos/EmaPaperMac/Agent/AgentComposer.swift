@@ -82,8 +82,8 @@ struct AgentComposer: View {
             .padding(.top, 10)
             .padding(.bottom, 6)
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // An edge and no shadow: nothing at rest casts one (web.md § Design system).
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.separator))
-            .shadow(color: .black.opacity(0.04), radius: 8, y: 2)
         }
         .padding(.horizontal, 10)
         .padding(.top, 4)

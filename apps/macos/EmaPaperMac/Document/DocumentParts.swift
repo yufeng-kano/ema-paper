@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Back and Forward at the head of a document's title row, bare as the Files title row has
-/// them (docs/mac.md § Design, *The title row*). A document's own window has no history of
-/// its own to walk and leaves them out.
+/// Back and Forward at the head of a document's toolbar, in the system's glass as the Files
+/// toolbar has them (docs/mac.md § Windows and menus). A document's own window has no
+/// history of its own to walk and leaves them out.
 struct DocumentHistory: ToolbarContent {
     let state: WindowState
 
@@ -17,40 +17,25 @@ struct DocumentHistory: ToolbarContent {
                 }
                 .controlGroupStyle(.navigation)
             }
-            .sharedBackgroundVisibility(.hidden)
         }
     }
 }
 
-/// The document's title in its title row (docs/mac.md § Design, *The title row*): the name
-/// at 13 pt semibold, More as its ⋯ menu beside it, then *Not saved* in the secondary colour
-/// while a save fails or the copy is not yet editable (docs/web.md § Result viewer, *The
-/// header*). A long name gives way in its middle past 220 pt, keeping the extension and the
-/// pane switch's room in a window of the usual size; its tooltip is the whole name.
-struct DocumentTitle<Actions: View>: View {
+/// The document's title in its toolbar (docs/mac.md § Windows and menus, *A document*): the
+/// name at 13 pt semibold, then *Not saved* in the secondary colour while a save fails or
+/// the copy is not yet editable (docs/web.md § Result viewer, *The header*). A long name
+/// gives way in its middle past 260 pt, keeping the extension and the pane switch's room in
+/// a window of the usual size; its tooltip is the whole name.
+struct DocumentTitle: View {
     let name: String
     let isNotSaved: Bool
-    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Text(verbatim: name)
                 .truncationMode(.middle)
-                .frame(maxWidth: 220, alignment: .leading)
+                .frame(maxWidth: 260, alignment: .leading)
                 .help(Text(verbatim: name))
-            Menu(content: actions) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel(Text("originals.more"))
-            .help(Text("originals.more"))
             if isNotSaved {
                 Text("editor.not_saved")
                     .font(.system(size: 12, weight: .regular))
@@ -62,7 +47,6 @@ struct DocumentTitle<Actions: View>: View {
         .padding(.leading, 4)
         // Room before the pane switch, which follows it.
         .padding(.trailing, 6)
-        // At its own width wherever it stands: a short name keeps the ⋯ beside it.
         .fixedSize()
     }
 }

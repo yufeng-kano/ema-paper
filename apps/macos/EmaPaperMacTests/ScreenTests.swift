@@ -173,8 +173,8 @@ import Testing
     }
 
     /// A folder with a long name, its window shrunk to the minimum size: the name truncates in
-    /// the title row and no toolbar item moves into the overflow, the search field and the
-    /// Agent toggle included (docs/mac.md § Design, *The title row*).
+    /// the toolbar's path and no toolbar item moves into the overflow, the search field and
+    /// the Agent toggle included (docs/mac.md § Windows and menus, *The Files toolbar*).
     @Test @MainActor func longFolderAtMinimumSize() async throws {
         let long = Self.library.replacing(#""name": "課程講義""#, with: #""name": "一個名稱很長很長的資料夾，長得放不進最小視窗的標題列""#)
         let app = SeamsFixTests.app(library: Locked(long))

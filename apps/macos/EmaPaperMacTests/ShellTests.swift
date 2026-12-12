@@ -66,24 +66,20 @@ import Testing
         #expect(!state.showsSearch)
     }
 
-    /// The sidebar lists a document once it was opened, under *Recent*.
-    @Test func theSidebarListsTheDocumentsOpened() async throws {
+    /// The documents opened are File › Open Recent and the search palette's empty state, the
+    /// ones still in the library, the last opened first.
+    @Test func thePaletteListsTheDocumentsOpened() async throws {
         let app = ScreenTests.app()
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
-        let window = SeamsFixTests.host(Sidebar(library: library, state: WindowState()).frame(width: 236, height: 560), app: app)
-        defer { window.close() }
-        var rows = 0
-        try await SeamsFixTests.wait {
-            rows = SeamsFixTests.view(NSOutlineView.self, in: window.contentView)?.numberOfRows ?? 0
-            return rows > 0
-        }
         app.noteOpened(13)
         app.noteOpened(99)
-        // The header and the one document still in the library.
-        try await SeamsFixTests.wait { SeamsFixTests.view(NSOutlineView.self, in: window.contentView)?.numberOfRows == rows + 2 }
-        #expect(SeamsFixTests.view(NSOutlineView.self, in: window.contentView)?.numberOfRows == rows + 2)
+        app.noteOpened(11)
+        let ids = SearchPalette.hits(for: "", in: library, recent: app.recentDocuments).compactMap { hit in
+            if case .document(let document) = hit { document.id } else { nil }
+        }
+        #expect(ids == [11, 13])
     }
 
     private static func searchFields(in view: NSView?) -> [NSSearchField] {

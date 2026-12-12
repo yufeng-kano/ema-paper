@@ -30,7 +30,7 @@ struct EmaPaperMacApp: App {
         }
         .defaultSize(width: 1180, height: 760)
         .windowToolbarStyle(.unified)
-        .commands { MacCommands() }
+        .commands { MacCommands(app: model) }
 
         // *Open in New Window*: a document in a window of its own (docs/mac.md § Windows and
         // menus).

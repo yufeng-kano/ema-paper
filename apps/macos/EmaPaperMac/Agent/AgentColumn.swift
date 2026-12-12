@@ -321,7 +321,7 @@ struct AgentPanel: View {
 
     // MARK: The head
 
-    /// One slim row, as the window's title row (docs/mac.md § Design, *The title row*): the
+    /// One slim row, as the web's panel head (docs/web.md § The agent panel, *The head*): the
     /// title at 13 pt semibold with a chevron that opens the conversation list, then
     /// *New Conversation* and the button that closes the column as bare icons at the right.
     private var head: some View {

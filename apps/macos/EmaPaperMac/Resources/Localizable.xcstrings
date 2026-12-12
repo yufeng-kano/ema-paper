@@ -4626,6 +4626,23 @@
         }
       }
     },
+    "menu.open_recent": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Recent"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近開啟"
+          }
+        }
+      }
+    },
     "menu.refresh": {
       "localizations": {
         "en": {
@@ -9598,23 +9615,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "最近開啟"
-          }
-        }
-      }
-    },
-    "sidebar.search": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜尋"
           }
         }
       }

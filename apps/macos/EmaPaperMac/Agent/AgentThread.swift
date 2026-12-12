@@ -177,7 +177,7 @@ struct AgentThreadRow: View {
 
 // MARK: The reader's message
 
-/// The reader's message: what went with it above, the text in a soft `Bubble` at the right,
+/// The reader's message: what went with it above, the text in a neutral `Bubble` at the right,
 /// its chips under it, and on hover Copy, Edit and the versions pager (docs/mac.md § Windows
 /// and menus, *The Agent*; docs/ios-agent.md § Editing a sent message).
 private struct AgentUserMessage: View {

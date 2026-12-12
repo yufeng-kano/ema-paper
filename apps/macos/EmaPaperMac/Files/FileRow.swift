@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -99,22 +100,30 @@ struct FileRow: Identifiable {
     }
 }
 
-/// A row's icon: a folder's or a document's type at 15 pt in the secondary colour, or a
-/// spinner while it converts (docs/mac.md § Design, *Rows*).
+/// A row's icon: the system's icon for its type at 16 pt, as Finder's list draws it — the
+/// folder, a PDF, an image, a Markdown document, any other file's own (docs/mac.md § Design,
+/// *The Files list*). A parse on its way says so in its chip after the name.
 struct FileIcon: View {
     let row: FileRow
 
-    var body: some View {
-        Group {
-            if let document = row.document, document.isParsing {
-                ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: row.document.map(FileRow.symbol(of:)) ?? "folder")
-            }
+    /// The type whose icon the row shows: a parse by what it was made from, a Markdown
+    /// document as one, a kept file by its own type.
+    static func type(of document: Library.Document) -> UTType {
+        let named = UTType(filenameExtension: (document.name as NSString).pathExtension)
+        switch document.kind {
+        case "pdf": return .pdf
+        case "image": return named.flatMap { $0.conforms(to: .image) ? $0 : nil } ?? .image
+        case "markdown": return UTType(filenameExtension: "md") ?? .plainText
+        case "file": return FileRow.fileType(document) ?? .data
+        default: return .text
         }
-        .font(.system(size: 15))
-        .foregroundStyle(.secondary)
-        .frame(width: 20)
+    }
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(for: row.document.map(Self.type(of:)) ?? .folder))
+            .resizable()
+            .frame(width: 16, height: 16)
+            .accessibilityHidden(true)
     }
 }
 
@@ -125,14 +134,14 @@ struct ParseState: View {
 
     var body: some View {
         switch document.status {
-        case "queued": StateChip(text: Text("files.state.queued"))
+        case "queued": StateChip(text: Text("files.state.queued"), working: true)
         case "running":
             if let progress = document.progress, progress.done < progress.total {
-                StateChip(text: Text("files.state.progress \(progress.done) \(progress.total)"))
+                StateChip(text: Text("files.state.progress \(progress.done) \(progress.total)"), working: true)
             } else if document.checking == true || document.progress != nil {
-                StateChip(text: Text("files.state.checking"))
+                StateChip(text: Text("files.state.checking"), working: true)
             } else {
-                StateChip(text: Text("files.state.running"))
+                StateChip(text: Text("files.state.running"), working: true)
             }
         case "failed":
             if let pages = document.failedPages, pages > 0 {
@@ -145,7 +154,7 @@ struct ParseState: View {
                 if reconvert.status == "failed" {
                     StateChip(text: Text("files.state.reconvert_failed"), failed: true)
                 } else {
-                    StateChip(text: Text("files.state.reconverting"))
+                    StateChip(text: Text("files.state.reconverting"), working: true)
                 }
             }
         }
@@ -158,13 +167,20 @@ private struct StateChip: View {
     @Environment(\.backgroundProminence) private var prominence
     let text: Text
     var failed = false
+    /// A parse on its way: queued, converting, checking, re-converting.
+    var working = false
 
     var body: some View {
         let onAccent = prominence == .increased
-        HStack(spacing: 3) {
+        HStack(spacing: 4) {
             if failed {
                 Image(systemName: "exclamationmark.circle.fill")
                     .accessibilityHidden(true)
+            } else if working {
+                ProgressView()
+                    .controlSize(.mini)
+                    .scaleEffect(0.8)
+                    .frame(width: 10, height: 10)
             }
             text
         }

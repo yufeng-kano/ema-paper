@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// One folder of the library (docs/mac.md § Screens, *Files*; web.md § Files — the library):
-/// the path with the count in the title row, then the rows in a quiet `Table` with Name,
+/// the path with the count in the toolbar, then the rows in a quiet `Table` with Name,
 /// Kind, Size and Date Added. Rows sort by any column, select as Finder's do, rename in
 /// place, and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
 struct FilesView: View {
@@ -26,7 +26,7 @@ struct FilesView: View {
     /// A sheet the reader asked for before agreeing to the AI notice, opened once the notice
     /// has closed.
     @State private var parseAfterConsent: ParseSheet?
-    /// The list's width, which bounds the title row's path below.
+    /// The list's width, which bounds the toolbar's path below.
     @State private var width: CGFloat = 0
 
     private var rows: [FileRow] {
@@ -57,7 +57,7 @@ struct FilesView: View {
         .background(Color(nsColor: .textBackgroundColor))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .navigationTitle(title)
-        // The title row's path says where the window is, with its links and its menu.
+        // The toolbar's path says where the window is, with its links.
         .toolbar(removing: .title)
         .toolbar { toolbar }
         // Files alone, as iOS and a Finder drop take them: a package is a folder the upload
@@ -197,6 +197,9 @@ struct FilesView: View {
 
     // MARK: The toolbar
 
+    /// The Files toolbar (docs/mac.md § Windows and menus): Back and Forward and the path in
+    /// the system's glass, then New Document and New Folder as one group, Upload… with the
+    /// accent, the search field and the Agent toggle.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         ToolbarItemGroup(placement: .navigation) {
@@ -208,33 +211,39 @@ struct FilesView: View {
             }
             .controlGroupStyle(.navigation)
         }
-        .sharedBackgroundVisibility(.hidden)
-        // The title row (docs/mac.md § Design): the path, its ⋯ menu and the count. The
-        // toolbar gives an item its ideal width and moves what does not fit into its
-        // overflow, so the path is held to what the list's width leaves: 370 pt go to Back and
-        // Forward, the 220 pt search field, the Agent toggle and the gaps, only 110 pt when
-        // the Agent column holds the last two. A long folder name truncates instead of
-        // pushing them out, down to 160 pt.
+        // The path is the toolbar's title, not a control: no glass behind it. The toolbar
+        // gives an item its ideal width and moves what does not fit into its overflow, so
+        // the path is held to what the list's width leaves the items at the right; a long
+        // folder name truncates instead of pushing them out, down to 110 pt: what a list of
+        // the minimum window's width leaves.
         ToolbarItem(placement: .navigation) {
-            PathTitle(library: library, folderID: folderID, count: rows.count) {
-                Button("files.new_document") { newDocument() }
-                Button("files.new_folder") { newFolder() }
-                Button("menu.upload") { importing = true }
-                Divider()
-                Button("menu.refresh") { Task { await library.load() } }
-            }
-            .frame(maxWidth: max(160, width - (state.showsAgent ? 110 : 370)), alignment: .leading)
+            PathTitle(library: library, folderID: folderID, count: rows.count)
+                .frame(maxWidth: max(110, width - (state.showsAgent ? 250 : 570)), alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible)
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("files.new_document", systemImage: "doc.badge.plus") { newDocument() }
+                .help(Text("files.new_document"))
+            Button("files.new_folder", systemImage: "folder.badge.plus") { newFolder() }
+                .help(Text("files.new_folder"))
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button("menu.upload", systemImage: "arrow.up") { importing = true }
+                .buttonStyle(.glassProminent)
+                .help(Text("menu.upload"))
+        }
         ToolbarItem(placement: .primaryAction) {
             ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"))
         }
+        // Each group its own glass: neighbours share one otherwise.
+        ToolbarSpacer(.fixed)
         ToolbarItem(placement: .primaryAction) {
-            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
-                .help(Text("agent.title"))
+            Toggle(isOn: Bindable(state).showsAgent) {
+                Label("agent.title", systemImage: "bubble.left")
+            }
+            .help(Text("agent.title"))
         }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     // MARK: Menus
@@ -244,11 +253,14 @@ struct FilesView: View {
         if items.isEmpty {
             Button("files.new_document") { newDocument() }
             Button("files.new_folder") { newFolder() }
+            Button("menu.upload") { importing = true }
             if !library.clipboardItems.isEmpty {
                 Divider()
                 Button("files.paste \(library.clipboardItems.count)") { paste() }
                 Button("files.move_here_count \(library.clipboardItems.count)") { Task { await library.moveHere(into: folderID) } }
             }
+            Divider()
+            Button("menu.refresh") { Task { await library.load() } }
         } else {
             let ordered = rows.map(\.id).filter(items.contains)
             if items.count == 1, let item = items.first {
@@ -495,14 +507,13 @@ struct FilesView: View {
     }
 }
 
-/// The title row's title: the folder's path, each ancestor a link, the ⋯ menu of the
-/// folder's actions, then the count (docs/mac.md § Design, *The title row*).
-struct PathTitle<Actions: View>: View {
+/// The Files toolbar's title: the folder's path from *All Files*, each ancestor a link, then
+/// the count (docs/mac.md § Windows and menus, *The Files toolbar*).
+struct PathTitle: View {
     @Environment(WindowState.self) private var state
     let library: LibraryModel
     let folderID: Int?
     let count: Int
-    @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         let chain = FilesNavigation.chain(to: folderID, in: library)
@@ -517,7 +528,7 @@ struct PathTitle<Actions: View>: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.tertiary)
-                    // A name the title row truncates shows whole in its help tag.
+                    // A name the toolbar truncates shows whole in its help tag.
                     let name = library.folder(id)?.name ?? ""
                     if index == chain.count - 1 {
                         Text(verbatim: name).help(name)
@@ -529,21 +540,10 @@ struct PathTitle<Actions: View>: View {
                     }
                 }
             }
-            Menu(content: actions) {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel(Text("files.actions"))
             Text("files.items \(count)")
                 .font(.system(size: 12, weight: .regular))
                 .foregroundStyle(.secondary)
+                .padding(.leading, 2)
         }
         .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)

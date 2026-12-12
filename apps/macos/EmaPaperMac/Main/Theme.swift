@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The warm-neutral colour sets of docs/mac.md § Design, each with dark and
-/// increased-contrast variants in the asset catalog.
+/// The colour sets of docs/mac.md § Design, *Colour*: the web's neutral grays, each with
+/// dark and increased-contrast variants in the asset catalog.
 extension Color {
     /// A row under the pointer.
     static let rowHover = Color("RowHover")
@@ -10,7 +10,7 @@ extension Color {
     static let rowSelected = Color("RowSelected")
     /// The reader's own message in the Agent.
     static let bubble = Color("Bubble")
-    /// A chip: an attachment, the composer's scope, a tag.
+    /// A chip: an attachment, the composer's scope, a tag, a parse's state.
     static let chip = Color("Chip")
 }
 

@@ -3,6 +3,8 @@ import SwiftUI
 /// The menu bar (docs/mac.md § Windows and menus): the system's menus with the app's items,
 /// sent to the focused window. An item that does not apply now is disabled.
 struct MacCommands: Commands {
+    /// Nil while the app only hosts its unit tests.
+    let app: AppModel?
     @FocusedValue(\.windowState) private var state
     @FocusedValue(\.filesCommands) private var files
     @FocusedValue(\.documentCommands) private var document
@@ -30,6 +32,21 @@ struct MacCommands: Commands {
                 .disabled(state == nil)
             Button("menu.open_new_window") { files?.openInNewWindow?() }
                 .disabled(files?.openInNewWindow == nil)
+            // The documents last opened (docs/mac.md § Windows and menus): in the main window
+            // in front, else each in a window of its own.
+            let recent = app?.recentDocuments.compactMap { app?.library?.document($0) } ?? []
+            Menu("menu.open_recent") {
+                ForEach(recent) { document in
+                    Button(document.name) {
+                        if let state {
+                            state.go(.document(document.id))
+                        } else {
+                            openWindow(id: "document", value: document.id)
+                        }
+                    }
+                }
+            }
+            .disabled(recent.isEmpty)
         }
         CommandGroup(replacing: .importExport) {
             Button("menu.export_original") { document?.exportOriginal?() }

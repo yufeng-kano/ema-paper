@@ -210,7 +210,7 @@ import Testing
             models.editor.topBlock = outline.last?.at
             let parts = HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 16) {
-                    DocumentTitle(name: models.document.document.name, isNotSaved: true) {}
+                    DocumentTitle(name: models.document.document.name, isNotSaved: true)
                     OutlineList(editor: models.editor, hooks: EditorHooks()) {}
                         .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
                 }

@@ -1,20 +1,13 @@
 import SwiftUI
 
-/// The source list (docs/mac.md § Windows and menus): the action rows, the library with the
-/// folder tree, Recently Deleted, the recent documents, and the account row at its foot. Its
-/// folders and the Trash take rows dropped on them, and files from Finder; a drag held over
-/// a folder opens it.
+/// The source list (docs/mac.md § Design, *Places, then work*; § Windows and menus): the
+/// library's places alone — All Files with the folder tree, then Recently Deleted — and the
+/// account row at its foot. Its folders and the Trash take rows dropped on them, and files
+/// from Finder; a drag held over a folder opens it.
 struct Sidebar: View {
     @Environment(AppModel.self) private var app
     let library: LibraryModel
     let state: WindowState
-    @State private var importing = false
-
-    /// Where a new document or an upload from the action rows goes: the open folder, else
-    /// All Files.
-    private var folderHere: Int? {
-        if case .folder(let id) = state.place { id } else { nil }
-    }
 
     var body: some View {
         List(selection: Binding(
@@ -28,15 +21,6 @@ struct Sidebar: View {
                 }
             }
         )) {
-            Section {
-                SidebarAction(title: "files.new_document", symbol: "square.and.pencil") {
-                    let folder = folderHere
-                    state.go(.folder(folder))
-                    Task { _ = await library.newDocument(in: folder) }
-                }
-                SidebarAction(title: "menu.upload", symbol: "square.and.arrow.up") { importing = true }
-                SidebarAction(title: "sidebar.search", symbol: "magnifyingglass") { state.showsSearch = true }
-            }
             Section("sidebar.library") {
                 Label("files.all_files", systemImage: "folder")
                     .tag(SidebarItem.folder(nil))
@@ -65,25 +49,10 @@ struct Sidebar: View {
                         return true
                     }
             }
-            let recent = app.recentDocuments.compactMap { library.document($0) }
-            if !recent.isEmpty {
-                Section("sidebar.recent") {
-                    ForEach(recent) { document in
-                        Label(document.name, systemImage: FileRow.symbol(of: document))
-                            .lineLimit(1)
-                            .help(document.path)
-                            .tag(SidebarItem.document(document.id))
-                    }
-                }
-            }
         }
         .listStyle(.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             AccountRow()
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result else { return }
-            state.upload(PickedFile.copies(of: urls), into: folderHere, app: app, library: library)
         }
     }
 
@@ -107,25 +76,9 @@ struct Sidebar: View {
     }
 }
 
-/// An action row at the sidebar's top: it acts, and selects nothing.
-private struct SidebarAction: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-/// The account row at the sidebar's foot: the avatar, the name and the plan, whose menu
+/// The account row at the sidebar's foot, the web's: the avatar and the name, whose menu
 /// holds the address, Usage, Settings… and Sign Out (docs/mac.md § Windows and menus). No
-/// *Upgrade*: the app offers no purchase.
+/// plan, which is Usage's, and no *Upgrade*: the app offers no purchase.
 private struct AccountRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
@@ -161,20 +114,12 @@ private struct AccountRow: View {
         } label: {
             HStack(spacing: 9) {
                 avatar
-                HStack(spacing: 0) {
-                    Text(verbatim: name)
-                        .font(.system(size: 13, weight: .medium))
-                        .truncationMode(.tail)
-                    if let plan = app.me?.plan {
-                        Text(verbatim: " · " + (plan == "free" ? String(localized: "settings.usage.free") : plan.localizedCapitalized))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize()
-                    }
-                }
-                .lineLimit(1)
-                // All the row the avatar and the chevron leave, the name cut short last.
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Text(verbatim: name)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    // All the row the avatar and the chevron leave.
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)

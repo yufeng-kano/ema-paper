@@ -1,9 +1,11 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Recently Deleted (docs/mac.md § Screens; web.md § Files — the library, the Trash): the
-/// title row with the count and how long an item is kept, then Name, Original Location, Size
+/// toolbar's title with the count and how long an item is kept, then Name, Original Location, Size
 /// and Date Trashed in a table styled as the Files list. Put Back and Delete Immediately on
-/// the rows, Empty Trash at the title row's right.
+/// the rows, Empty Trash at the toolbar's right.
 struct TrashView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -35,14 +37,14 @@ struct TrashView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // As the Files list: secondary headers, rows 30 pt tall, 15 pt secondary symbols.
+            // As the Files list: secondary headers, rows 30 pt tall, the system's icons.
             Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
                 TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                     HStack(spacing: 8) {
-                        Image(systemName: row.item.kind == "folder" ? "folder" : "doc.text")
-                            .font(.system(size: 15))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 20)
+                        Image(nsImage: NSWorkspace.shared.icon(for: row.type))
+                            .resizable()
+                            .frame(width: 16, height: 16)
+                            .accessibilityHidden(true)
                         Text(verbatim: row.name).lineLimit(1).help(row.name)
                     }
                     .frame(height: 22)
@@ -114,9 +116,8 @@ struct TrashView: View {
                 }
                 .controlGroupStyle(.navigation)
             }
-            .sharedBackgroundVisibility(.hidden)
-            // The title row (docs/mac.md § Design): the title, then the count and how long an
-            // item is kept, as a folder's path and count stand.
+            // The toolbar's title (docs/mac.md § Windows and menus): the title, then the count
+            // and how long an item is kept, as a folder's path and count stand.
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 8) {
                     Text("trash.title")
@@ -141,7 +142,13 @@ struct TrashView: View {
                 Button("trash.empty_trash", role: .destructive) { confirming = .empty }
                     .disabled(library.trash.isEmpty)
             }
-            .sharedBackgroundVisibility(.hidden)
+            ToolbarSpacer(.fixed)
+            ToolbarItem(placement: .primaryAction) {
+                Toggle(isOn: Bindable(state).showsAgent) {
+                    Label("agent.title", systemImage: "bubble.left")
+                }
+                .help(Text("agent.title"))
+            }
         }
         .confirmationDialog(confirmTitle, isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), presenting: confirming) { confirm in
             Button("trash.delete_for_good", role: .destructive) {
@@ -176,6 +183,16 @@ struct TrashRow: Identifiable {
     var name: String { item.name }
     var trashedAt: Date { item.trashedAt }
     var sizeKey: Int { item.storageBytes ?? item.items ?? -1 }
+
+    /// The type whose icon the row shows, as the Files list's (`FileIcon`).
+    var type: UTType {
+        switch item.kind {
+        case "folder": .folder
+        case "pdf": .pdf
+        case "markdown": UTType(filenameExtension: "md") ?? .plainText
+        default: UTType(filenameExtension: (item.name as NSString).pathExtension) ?? .data
+        }
+    }
 
     /// Where Put Back returns it: the path without its own name, *All Files* at the top.
     var location: String {

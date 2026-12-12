@@ -4,9 +4,8 @@ import SwiftUI
 
 /// An open document (docs/mac.md § Windows and menus, *A document*; § Screens, *Document*
 /// and *Original*): the pane switch between *Document*, *Notes* and *Original*, the notes
-/// beside the document, and the title row — Back and Forward, the name with More as its ⋯
-/// menu, the switch, the original's zoom, Outline, Notes Beside or the thumbnails, Find and
-/// the Agent. The editor's view is the editor's own (`EditorView`); this screen hands it its
+/// beside the document, and the toolbar — Back and Forward, the name, the switch, the
+/// original's zoom, Outline, Notes Beside or the thumbnails and the Agent, More and Find. The editor's view is the editor's own (`EditorView`); this screen hands it its
 /// hooks and owns the toolbar's find field, the outline and the panes.
 struct OpenDocumentView: View {
     let model: DocumentModel
@@ -135,7 +134,7 @@ struct OpenDocumentView: View {
     private var screen: some View {
         paneContent
             .safeAreaInset(edge: .top, spacing: 0) { exportDownload }
-            // The window's title names it in the Window menu; the title row draws its own.
+            // The window's title names it in the Window menu; the toolbar draws its own.
             .navigationTitle(model.document.name)
             .toolbar { toolbar }
             .fileExporter(
@@ -320,21 +319,22 @@ struct OpenDocumentView: View {
 
     // MARK: The toolbar
 
-    /// The title row (docs/mac.md § Design, *The title row*; § Windows and menus, *A
-    /// document*): every item bare but the pane switch's segments and the find field.
+    /// The toolbar (docs/mac.md § Windows and menus, *A document*): Back and Forward, the
+    /// name and the pane switch at the left; at the right the original's zoom, the side
+    /// toggles as one group, More and the find field, each in the system's glass.
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         DocumentHistory(state: state)
-        // The name with its ⋯, find and the Agent are the last to leave a narrow row; the
-        // items that go before them stay at hand in the toolbar's overflow menu.
+        // The name, More, find and the Agent are the last to leave a narrow toolbar; the
+        // items that go before them stay at hand in its overflow menu.
         if #available(macOS 26.1, *) {
             titleItem.visibilityPriority(.high)
         } else {
             titleItem
         }
-        // The switch follows the name, small, keeping its segments' track. It stays put
-        // there as the items at the right come and go with the pane and the find query:
-        // centred, the toolbar slid it aside whenever they crowded it.
+        // The switch follows the name. It stays put there as the items at the right come and
+        // go with the pane and the find query: centred, the toolbar slid it aside whenever
+        // they crowded it.
         if panes.count > 1 {
             ToolbarItem(placement: .navigation) {
                 Picker("document.pane", selection: Binding(get: { current ?? .document }, set: { show($0) })) {
@@ -342,13 +342,12 @@ struct OpenDocumentView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .controlSize(.small)
                 .fixedSize()
             }
         }
         ToolbarSpacer(.flexible)
-        // The zoom as one group, divided as Back and Forward are: a narrow row sends it to
-        // the overflow menu whole, as a Zoom submenu, not − alone left behind.
+        // The zoom as one group, divided as Back and Forward are: a narrow toolbar sends it
+        // to the overflow menu whole, as a Zoom submenu, not − alone left behind.
         if zooms {
             ToolbarItem(placement: .primaryAction) {
                 ControlGroup {
@@ -362,60 +361,74 @@ struct OpenDocumentView: View {
                 }
                 .controlGroupStyle(.navigation)
             }
-            .sharedBackgroundVisibility(.hidden)
+            ToolbarSpacer(.fixed)
         }
-        if current == .document, editor.outline.count >= 2 {
-            ToolbarItem(placement: .primaryAction) {
+        // Each group its own glass, apart by a fixed space: neighbours share one otherwise.
+        if #available(macOS 26.1, *) {
+            sideToggles.visibilityPriority(.high)
+            ToolbarSpacer(.fixed)
+            moreItem.visibilityPriority(.high)
+            ToolbarSpacer(.fixed)
+            findItems.visibilityPriority(.high)
+        } else {
+            sideToggles
+            ToolbarSpacer(.fixed)
+            moreItem
+            ToolbarSpacer(.fixed)
+            findItems
+        }
+    }
+
+    /// The name, without glass: the toolbar's title, not a control.
+    private var titleItem: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            DocumentTitle(name: model.document.name, isNotSaved: isNotSaved)
+        }
+        .sharedBackgroundVisibility(.hidden)
+    }
+
+    /// What stands beside the document, as one group: the outline, the notes beside it (the
+    /// thumbnails on a PDF original) and the Agent (docs/web.md § Result viewer, *The
+    /// header*: one capsule of toggles).
+    private var sideToggles: some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            if current == .document, editor.outline.count >= 2 {
                 Button("editor.outline", systemImage: "list.bullet.indent") { showsOutline = true }
                     .help(Text("editor.outline"))
                     .popover(isPresented: $showsOutline, arrowEdge: .bottom) {
                         OutlineList(editor: editor, hooks: hooks) { showsOutline = false }
                     }
             }
-            .sharedBackgroundVisibility(.hidden)
-        }
-        if current == .document, panes.contains(.notes) {
-            ToolbarItem(placement: .primaryAction) {
+            if current == .document, panes.contains(.notes) {
                 Toggle(isOn: $notesBeside) {
                     Label("editor.notes.beside", systemImage: "sidebar.leading")
                 }
                 .help(Text("editor.notes.beside"))
             }
-            .sharedBackgroundVisibility(.hidden)
-        }
-        if current == .original, isPDF, controller.pdfReady {
-            ToolbarItem(placement: .primaryAction) {
+            if current == .original, isPDF, controller.pdfReady {
                 Toggle(isOn: Binding(get: { controller.showsThumbnails ?? true }, set: { controller.showsThumbnails = $0 })) {
                     Label("originals.thumbnails", systemImage: "sidebar.squares.leading")
                 }
                 .help(Text("originals.thumbnails"))
             }
-            .sharedBackgroundVisibility(.hidden)
-        }
-        if #available(macOS 26.1, *) {
-            findItems.visibilityPriority(.high)
-            agentToggle.visibilityPriority(.high)
-        } else {
-            findItems
-            agentToggle
+            Toggle(isOn: Bindable(state).showsAgent) {
+                Label("agent.title", systemImage: "bubble.left")
+            }
+            .help(Text("agent.title"))
         }
     }
 
-    /// The name with More as its ⋯ menu (`DocumentTitle`).
-    private var titleItem: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            DocumentTitle(name: model.document.name, isNotSaved: isNotSaved) { moreItems }
-        }
-        .sharedBackgroundVisibility(.hidden)
-    }
-
-    /// The Agent's toggle, bare at the row's end as in the Files title row.
-    private var agentToggle: some ToolbarContent {
+    /// More (docs/ios-originals.md § The More menu), built when it opens.
+    private var moreItem: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button("agent.title", systemImage: "bubble.left") { state.showsAgent.toggle() }
-                .help(Text("agent.title"))
+            Menu {
+                moreItems
+            } label: {
+                Label("originals.more", systemImage: "ellipsis")
+            }
+            .menuIndicator(.hidden)
+            .help(Text("originals.more"))
         }
-        .sharedBackgroundVisibility(.hidden)
     }
 
     /// Find: while a query is in, the counter and its steps before the field, which stays put
@@ -436,7 +449,6 @@ struct OpenDocumentView: View {
                     .disabled(!canStepFind)
                     .help(Text("editor.find.next"))
             }
-            .sharedBackgroundVisibility(.hidden)
         }
         if current == .document {
             ToolbarItem(placement: .primaryAction) {

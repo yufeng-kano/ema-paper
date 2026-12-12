@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A document in the main window's content (docs/mac.md § Windows and menus, *A document*).
-/// Its title row's Back and Forward, which walk the window's history around it, are drawn by
+/// Its toolbar's Back and Forward, which walk the window's history around it, are drawn by
 /// the document's view, with the rest of the row.
 struct DocumentScreen: View {
     @Environment(WindowState.self) private var state
@@ -77,8 +77,8 @@ enum DocumentPane: String, CaseIterable, Identifiable {
 }
 
 /// The document itself, once its row is known; its empty state once the library no longer
-/// holds it. The title row is drawn here, not by the window: the open document's name with
-/// its ⋯ menu, else Back and Forward alone (docs/mac.md § Design, *The title row*).
+/// holds it. The toolbar is drawn here, not by the window: the open document's, else Back
+/// and Forward alone (docs/mac.md § Windows and menus, *A document*).
 struct DocumentView: View {
     let documentID: Int
     let library: LibraryModel
