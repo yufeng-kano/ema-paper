@@ -113,7 +113,14 @@ The Mac app is a library of papers that are read: a file converted to a document
 - **Settings** is the app's `Settings` scene (⌘,), the system's settings window with a toolbar tab per section: General, Preferences, Account, Usage, Agent, API Keys, MCP.
   - Each tab is a grouped form 680 pt wide. The account menu's Usage and Settings… open Usage and General, in an open window too; ⌘, opens the tab last shown, which is not kept across launches.
   - *Language* opens System Settings › Language & Region, which sets a Mac app's language.
-  - The Agent tab switches *Parse · Chat*. Its prompts, the context, memories, skills and subagents are edited in sheets; the instructions and the memory file inline with Cancel and Save, as on the web.
+  - The Agent tab switches *Parse · Chat*. Its prompts, the context, memories, skills and subagents are edited in sheets; the instructions and the memory file inline with Cancel and Save, as on the web. Where it parts from the web:
+    - Parse's model and the coordinate format the pipeline asks it for are two labelled rows; the web shows the format under the model on hover. With no fallback model, *Failed pages* drops its line about the fallback.
+    - Tools are read-only rows: each tool's name, then its id monospaced in the secondary colour, as the subagent editor names them; the web draws mono chips.
+    - Add Memory, New Skill and New Subagent are bordered buttons at the foot of their groups, not in the headers.
+    - The memory search is AppKit's search field. A pinned memory's pin stands after its kind, in the secondary colour, so every memory's text starts at the same edge.
+    - An editor's count stands at the right directly under its box; its Cancel and Save, where it has them, on the row below. The check's instructions apply from the next conversion, the chat agent's from the next turn.
+    - A prompt's tokens and the skill's `$ARGUMENTS` are small bordered buttons with a plus.
+    - The sheets are as tall as their content: only their editors scroll. *What the Agent Receives* grows as its rows open, up to a height past which its list scrolls. A built-in skill's or subagent's name is plain text, not a disabled field, and every editor's Save, the memory editor's too, waits for a change.
   - Usage has a Refresh button; the other tabs read again when opened. A key is revoked, and a memory acted on, by its button or its context menu.
   - Signed out, the tabs that read the account say *Sign in to see these settings.* and send nothing.
 - **The menu bar** (`.commands`):

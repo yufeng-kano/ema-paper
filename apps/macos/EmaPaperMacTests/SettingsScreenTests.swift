@@ -148,16 +148,11 @@ import Testing
             }
             let lower = Form {
                 SettingsMemoryFileSection(model: store.agents)
-                Section {
-                    SettingsChips(names: store.agents.agent("chat")?.tools ?? [])
-                } header: {
-                    Text("settings.agent.tools")
-                        .settingsHeader()
-                }
+                SettingsToolsSection(tools: store.agents.agent("chat")?.tools ?? [])
                 SettingsExtensionsSections(model: store.extensions, agents: store.agents, promptMaxChars: app.me?.limits.promptMaxChars)
             }
             .formStyle(.grouped)
-            try await ScreenTests.show("settings-agent-chat-lower\(suffix)", lower, app: app, size: CGSize(width: 680, height: 820), dark: dark) {
+            try await ScreenTests.show("settings-agent-chat-lower\(suffix)", lower, app: app, size: CGSize(width: 680, height: 920), dark: dark) {
                 store.agents.memoryFile != nil
             }
             // A stored model the catalog lacks would be listed first; this one names none.
@@ -185,12 +180,12 @@ import Testing
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
             try await ScreenTests.show("settings-prompt\(suffix)", SettingsPromptSheet(model: store.agents, agentName: "parse", maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 640, height: 520), dark: dark) { true }
-            try await ScreenTests.show("settings-context\(suffix)", SettingsContextSheet(model: store.agents), app: app, size: CGSize(width: 560, height: 520), dark: dark) {
+            try await ScreenTests.show("settings-context\(suffix)", SettingsContextSheet(model: store.agents), app: app, size: CGSize(width: 560, height: 350), dark: dark) {
                 store.agents.context != nil
             }
-            try await ScreenTests.show("settings-memory-editor\(suffix)", SettingsMemoryEditor(model: store.memories, editing: .existing(term), maxChars: limits?.memoryMaxChars), app: app, size: CGSize(width: 480, height: 360), dark: dark) { true }
-            try await ScreenTests.show("settings-skill-editor\(suffix)", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 640), dark: dark) { true }
-            try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
+            try await ScreenTests.show("settings-memory-editor\(suffix)", SettingsMemoryEditor(model: store.memories, editing: .existing(term), maxChars: limits?.memoryMaxChars), app: app, size: CGSize(width: 480, height: 390), dark: dark) { true }
+            try await ScreenTests.show("settings-skill-editor\(suffix)", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 690), dark: dark) { true }
+            try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 800), dark: dark) { true }
             try await ScreenTests.show("settings-delete-account\(suffix)", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: dark) { true }
             try await ScreenTests.show("ai-consent\(suffix)", AIConsentSheet {}, app: app, size: CGSize(width: 460, height: 380), dark: dark) { true }
             try await ScreenTests.show("settings-notices\(suffix)", SettingsNoticesSheet(), app: app, size: CGSize(width: 620, height: 520), dark: dark) { true }
@@ -199,7 +194,7 @@ import Testing
         // Read only: the editor's *view only* note and bash greyed out with its own note.
         var readOnly = subagent
         readOnly.writes = false
-        try await ScreenTests.show("settings-subagent-editor-read-only", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: readOnly, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680)) { true }
+        try await ScreenTests.show("settings-subagent-editor-read-only", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: readOnly, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 800)) { true }
         Self.expectOnlyReads(seen)
     }
 

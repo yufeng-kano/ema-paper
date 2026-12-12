@@ -33,6 +33,8 @@ extension View {
     /// draws its editors, with a placeholder while empty.
     func settingsEditorBox(placeholder: LocalizedStringKey?, isEmpty: Bool, height: CGFloat) -> some View {
         scrollContentBackground(.hidden)
+            // Its scroller as the system shows it, even in a sheet whose form hides its own.
+            .scrollIndicators(.automatic)
             .padding(.horizontal, 4)
             .padding(.vertical, 6)
             .frame(height: height)
@@ -92,19 +94,24 @@ struct SettingsPromptSheet: View {
             }
             .settingsSheetTitle()
             VStack(alignment: .leading, spacing: 12) {
+                // Each token a small bordered button with a plus, as the skill editor's
+                // $ARGUMENTS: an action, never drawn as a static chip.
                 if let tokens = entry?.promptTokens, !tokens.isEmpty {
                     HStack(spacing: 6) {
-                        Text("settings.agent.prompt.tokens")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
                         ForEach(tokens, id: \.self) { token in
                             Button {
                                 settingsInsertToken(token, into: &text, selection: &selection)
                             } label: {
-                                Text(verbatim: token)
-                                    .font(.system(size: 11).monospaced())
+                                Label {
+                                    Text(verbatim: token)
+                                        .font(.system(size: 11).monospaced())
+                                } icon: {
+                                    Image(systemName: "plus")
+                                }
                             }
+                            .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .help(Text("settings.agent.prompt.insert \(token)"))
                             .accessibilityLabel(Text("settings.agent.prompt.insert \(token)"))
                         }
                     }
@@ -227,7 +234,8 @@ struct SettingsInstructionsRows: View {
             languagePicker("settings.agent.translate_language", selection: $translateLanguage)
         }
         HStack {
-            Text("settings.agent.applies_next")
+            // The chat agent's take effect at the next turn, the check's at the next conversion.
+            Text(isChat ? LocalizedStringKey("settings.agent.applies_next") : LocalizedStringKey("settings.agent.check.applies_next"))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             Spacer()
@@ -272,7 +280,8 @@ struct SettingsInstructionsRows: View {
 }
 
 /// *What the Agent Receives*: `GET /api/agents/chat/context` in the order a turn sends it,
-/// each part with its size, opening onto its text.
+/// each part with its size, opening onto its text. The sheet is as tall as its rows, growing
+/// as they open, up to a height past which the list scrolls.
 struct SettingsContextSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: AgentSettingsModel
@@ -304,6 +313,7 @@ struct SettingsContextSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .frame(maxHeight: 560)
             Divider()
             HStack {
                 Spacer()
@@ -312,7 +322,8 @@ struct SettingsContextSheet: View {
             }
             .settingsSheetFoot()
         }
-        .frame(width: 560, height: 520)
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
         .task { await model.loadContext(locale: locale) }
     }
 
@@ -349,8 +360,9 @@ struct SettingsContextSheet: View {
     }
 }
 
-/// *Memory file*: `memory.md` in a monospaced editor with a count against its own cap,
-/// *Cancel* and *Save*. A 409 says a turn is running. The file is not cached.
+/// *Memory file*: `memory.md` in a monospaced editor with a count against its own cap under
+/// it, then *Cancel* and *Save* on the row below, as the instructions have them. A 409 says a
+/// turn is running. The file is not cached.
 struct SettingsMemoryFileSection: View {
     let model: AgentSettingsModel
     @State private var text = ""
@@ -370,16 +382,23 @@ struct SettingsMemoryFileSection: View {
                     .controlSize(.small)
                     .frame(maxWidth: .infinity)
             } else {
-                TextEditor(text: $text)
-                    .font(.system(size: 12).monospaced())
-                    .autocorrectionDisabled()
-                    .settingsEditorBox(placeholder: "settings.memory_file.placeholder", isEmpty: text.isEmpty, height: 140)
-                    .disabled(base == nil)
+                VStack(alignment: .leading, spacing: 6) {
+                    TextEditor(text: $text)
+                        .font(.system(size: 12).monospaced())
+                        .autocorrectionDisabled()
+                        .settingsEditorBox(placeholder: "settings.memory_file.placeholder", isEmpty: text.isEmpty, height: 140)
+                        .disabled(base == nil)
+                    HStack {
+                        Spacer()
+                        SettingsCharCount(count: settingsLength(text), max: model.memoryFile?.maxChars)
+                    }
+                }
+                .padding(.vertical, 2)
             }
+            // The read hangs on this row, which is always there.
             HStack {
                 SettingsErrorText(message: model.memoryFileError)
                 Spacer()
-                SettingsCharCount(count: settingsLength(text), max: model.memoryFile?.maxChars)
                 Button("action.cancel") { text = base ?? "" }
                     .disabled(text == (base ?? ""))
                 // Bordered, as the instructions' Save.
