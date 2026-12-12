@@ -29,8 +29,12 @@ extension NSAttributedString.Key {
 @MainActor
 enum ProseRenderer {
     static let citeScheme = "emapaper-cite"
+    /// The room inline code keeps on either side for its chip.
+    static let codeRoom: CGFloat = 4
 
-    static func attributed(_ lines: [ProseLine], type: ReaderType, dark: Bool) -> NSMutableAttributedString {
+    /// `roomForCode` false keeps no room beside inline code, for text drawn as a whole
+    /// string (a table cell), where no chip is drawn under it.
+    static func attributed(_ lines: [ProseLine], type: ReaderType, dark: Bool, roomForCode: Bool = true) -> NSMutableAttributedString {
         let out = NSMutableAttributedString()
         for (index, line) in lines.enumerated() {
             let lineAttributes: [NSAttributedString.Key: Any] = [.emaLine: line.style.encoded]
@@ -47,7 +51,7 @@ enum ProseRenderer {
                 out.append(piece(run, lineAttributes))
             }
         }
-        restyle(out, type: type, dark: dark)
+        restyle(out, type: type, dark: dark, roomForCode: roomForCode)
         return out
     }
 
@@ -92,7 +96,8 @@ enum ProseRenderer {
     /// Fonts, paragraph styles and formula pictures from the text's own attributes: run
     /// after every edit, so a typed character takes its line's and its marks' look. Only
     /// `range` (whole lines) is touched; its last line takes the gap between blocks.
-    static func restyle(_ text: NSMutableAttributedString, type: ReaderType, dark: Bool, range: NSRange? = nil) {
+    /// `roomForCode` as in `attributed`.
+    static func restyle(_ text: NSMutableAttributedString, type: ReaderType, dark: Bool, range: NSRange? = nil, roomForCode: Bool = true) {
         let string = text.string as NSString
         let whole = range ?? NSRange(location: 0, length: string.length)
         var paragraphs: [(range: NSRange, enclosing: NSRange, style: LineStyle)] = []
@@ -124,6 +129,11 @@ enum ProseRenderer {
                 style.firstLineHeadIndent = max(line.quoted ? type.quoteIndent : 0, indent - markerWidth)
             } else {
                 style.firstLineHeadIndent = indent
+            }
+            // Inline code opening the line keeps its room before it in the indent: no
+            // character before it can take the kern.
+            if roomForCode, paragraph.range.length > 0, InlineMarks(rawValue: text.attribute(.emaMarks, at: paragraph.range.location, effectiveRange: nil) as? Int ?? 0).contains(.code) {
+                style.firstLineHeadIndent += codeRoom
             }
             style.headIndent = indent
             style.lineBreakStrategy = .standard
@@ -161,14 +171,13 @@ enum ProseRenderer {
                 } else {
                     text.removeAttribute(.baselineOffset, range: run)
                 }
-                if marks.contains(.code) {
-                    updates[.backgroundColor] = NSColor.quaternaryLabelColor.withAlphaComponent(0.12)
-                } else if isCite {
-                    updates[.backgroundColor] = NSColor.controlAccentColor.withAlphaComponent(0.1)
-                } else {
-                    text.removeAttribute(.backgroundColor, range: run)
-                }
+                // Inline code's chip is drawn under the text (`EditorController`), a section
+                // link is the accent alone: neither is a run's square fill.
+                text.removeAttribute(.backgroundColor, range: run)
                 text.addAttributes(updates, range: run)
+                if marks.contains(.italic), !marks.contains(.code), attributes[.emaMath] == nil {
+                    slantUncovered(text, run: run, italic: font)
+                }
                 if attributes[.emaMarker] != nil {
                     text.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: run)
                     text.addAttribute(.font, value: NSFont.monospacedDigitSystemFont(ofSize: type.body, weight: .regular), range: run)
@@ -177,8 +186,43 @@ enum ProseRenderer {
                     text.addAttribute(.attachment, value: mathAttachment(tex, size: font.pointSize * 1.06, dark: dark), range: run)
                 }
             }
+            // Inline code's room on either side, which its chip fills: the web's
+            // `padding: 0 var(--space-1)`.
+            guard roomForCode else { continue }
+            var code: [NSRange] = []
+            text.enumerateAttribute(.emaMarks, in: range) { value, run, _ in
+                if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { code.append(run) }
+            }
+            for run in code {
+                text.addAttribute(.kern, value: codeRoom, range: NSRange(location: NSMaxRange(run) - 1, length: 1))
+                if run.location > range.location {
+                    text.addAttribute(.kern, value: codeRoom, range: NSRange(location: run.location - 1, length: 1))
+                }
+            }
         }
         text.endEditing()
+    }
+
+    /// Emphasis in a script the system italic does not cover (CJK falls back to PingFang,
+    /// which has no italic face) takes its own face slanted, as a browser synthesises an
+    /// oblique, at about the system italic's 12°.
+    private static func slantUncovered(_ text: NSMutableAttributedString, run: NSRange, italic: NSFont) {
+        let covered = italic.coveredCharacterSet
+        var uncovered: [NSRange] = []
+        (text.string as NSString).enumerateSubstrings(in: run, options: .byComposedCharacterSequences) { character, range, _, _ in
+            guard let scalar = character?.unicodeScalars.first, !covered.contains(scalar), !CharacterSet.whitespacesAndNewlines.contains(scalar) else { return }
+            if let last = uncovered.last, NSMaxRange(last) == range.location {
+                uncovered[uncovered.count - 1].length += range.length
+            } else {
+                uncovered.append(range)
+            }
+        }
+        var slant = CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)
+        for range in uncovered {
+            let piece = (text.string as NSString).substring(with: range)
+            let face = CTFontCreateForString(italic, piece as CFString, CFRange(location: 0, length: range.length))
+            text.addAttribute(.font, value: CTFontCreateCopyWithAttributes(face, italic.pointSize, &slant, nil) as NSFont, range: range)
+        }
     }
 
     private static func color(_ line: LineStyle, type: ReaderType) -> NSColor {

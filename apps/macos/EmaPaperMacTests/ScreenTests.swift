@@ -117,6 +117,11 @@ import Testing
         frame.cacheDisplay(in: bounds, to: bitmap)
         try #require(bitmap.representation(using: .png, properties: [:])).write(to: png)
         if hold > 0 {
+            // The script captures the window by its number: on screen, opaque and drawn first.
+            for _ in 0..<40 where !(window.isVisible && window.alphaValue == 1 && window.occlusionState.contains(.visible)) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            window.displayIfNeeded()
             try String(window.windowNumber).write(to: URL(filePath: folder).appending(path: "\(name).window"), atomically: true, encoding: .utf8)
             try await Task.sleep(for: .seconds(hold))
         }

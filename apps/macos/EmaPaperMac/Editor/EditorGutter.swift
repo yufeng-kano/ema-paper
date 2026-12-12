@@ -174,8 +174,8 @@ final class GutterButton: NSView, NSDraggingSource {
         [.move, .copy]
     }
 
-    /// A drag that landed nowhere carries no blocks any more. Taken after the drop's own
-    /// task, which reads the blocks first.
+    /// A drag that ended carries no blocks any more. A drop on the text read them as it
+    /// landed (`EditorTextView.performDragOperation`).
     nonisolated func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         MainActor.assumeIsolated {
             let model = (superview as? EditorTextView)?.controller?.model

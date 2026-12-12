@@ -52,7 +52,7 @@ import Testing
         Masked image modeling needs a tokenizer that captures the semantics of a patch; a fixed \
         tokenizer trained offline cannot adapt to the domain the student is pre-trained on.
 
-        我們發現線上 tokenizer 能讓遮罩影像建模學到更有語意的特徵，並在 ImageNet-1K 的線性評估上提升 1.3 個百分點。
+        我們發現線上 tokenizer 能讓*遮罩影像建模*學到更有語意的特徵，並在 ImageNet-1K 的線性評估上提升 1.3 個百分點。
 
         ### Limitations
 
@@ -79,6 +79,20 @@ import Testing
         > Linear probing improves by 1.3 points.
 
         [Results](#results)
+        """
+
+    /// Inline code where its room is tight: opening a paragraph, starting a line it wraps
+    /// onto, wrapping itself, between CJK characters, and one letter long.
+    static let code = """
+        `torch.compile` speeds up training when the graph is static, as in `DINO`.
+
+        The tokenizer is shared with the teacher network and is loaded from `ibot.models.VisionTransformerWithHead.fromPretrained` before training.
+
+        A long span wraps: `torch.compile(model, mode="max-autotune", fullgraph=True, dynamic=False, backend="inductor", options={"epilogue_fusion": True})` and the text goes on.
+
+        我們沿用`DINO`的教師網路。
+
+        `x` opens this line, 沿用`y`的 sits in CJK and `z` in Latin.
         """
 
     /// A picture the figure route answers with: a framed diagram in two inks.
@@ -206,7 +220,7 @@ import Testing
     }
 
     /// The notes as a pane of their own, at the reading sizes, and beside the document, in
-    /// the column's.
+    /// the column's at its left (docs/mac.md § Windows and menus).
     @Test @MainActor func notes() async throws {
         for dark in [false, true] {
             let app = Self.app()
@@ -219,11 +233,13 @@ import Testing
         let app = Self.app()
         let model = Self.model(app)
         let beside = HStack(spacing: 0) {
-            EditorView(model: model, file: .document)
-            Divider()
             EditorView(model: model, file: .notes).frame(width: 340)
+            Divider()
+            EditorView(model: model, file: .document)
         }
-        try await ScreenTests.show("editor-beside", beside, app: app, size: CGSize(width: 1280, height: 800)) { model.isLoaded }
+        for dark in [false, true] {
+            try await ScreenTests.show("editor-beside\(dark ? "-dark" : "")", beside, app: app, size: CGSize(width: 1280, height: 800), dark: dark) { model.isLoaded }
+        }
         #expect(!model.markers.isEmpty)
         #expect(model.editing == nil)
     }
@@ -239,16 +255,32 @@ import Testing
         defaults.set(ReaderMargins.wide.rawValue, forKey: ReaderMargins.storageKey)
         model.findQuery = "masked"
         let view = EditorView(model: model, file: .document).defaultAppStorage(defaults)
-        try await ScreenTests.show("editor-wide-find", view, app: app, size: CGSize(width: 1440, height: 900)) { model.isLoaded && !model.hits.isEmpty }
+        for dark in [false, true] {
+            try await ScreenTests.show("editor-wide-find\(dark ? "-dark" : "")", view, app: app, size: CGSize(width: 1440, height: 900), dark: dark) { model.isLoaded && !model.hits.isEmpty }
+        }
+    }
+
+    /// Inline code where its room is tight (`code`), its find hits marked: each chip round
+    /// its glyphs and inside the column, each hit's box on its word.
+    @Test @MainActor func inlineCode() async throws {
+        for dark in [false, true] {
+            let app = Self.app(document: Self.code)
+            let model = Self.model(app)
+            model.findQuery = "DINO"
+            try await ScreenTests.show("editor-code\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) { model.isLoaded && !model.hits.isEmpty }
+            #expect(model.hits.count == 2)
+        }
     }
 
     /// A text that could not be read: never a blank pane, and a retry.
     @Test @MainActor func loadFailed() async throws {
-        let app = Self.app(failing: true)
-        let model = Self.model(app)
-        try await ScreenTests.show("editor-load-failed", EditorView(model: model, file: .document), app: app) { model.loadFailure != nil }
-        #expect(!model.isLoaded)
-        #expect(!model.isEditable)
+        for dark in [false, true] {
+            let app = Self.app(failing: true)
+            let model = Self.model(app)
+            try await ScreenTests.show("editor-load-failed\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) { model.loadFailure != nil }
+            #expect(!model.isLoaded)
+            #expect(!model.isEditable)
+        }
     }
 
     /// A notes save the server refused offers both copies; the document, not drawing the
@@ -273,7 +305,9 @@ import Testing
         let conflict = try #require(model.notes.conflict)
         #expect(conflict.theirs == Self.theirNotes)
         #expect(conflict.mine.contains("eq. 2"))
-        try await ScreenTests.show("editor-notes-conflict", NotesConflictSheet(conflict: conflict, model: model), app: app, size: CGSize(width: 680, height: 420)) { true }
+        for dark in [false, true] {
+            try await ScreenTests.show("editor-notes-conflict\(dark ? "-dark" : "")", NotesConflictSheet(conflict: conflict, model: model), app: app, size: CGSize(width: 680, height: 420), dark: dark) { true }
+        }
     }
 
     // MARK: The Mac layer
@@ -466,6 +500,191 @@ import Testing
         let firstLine = try #require(controller.firstLineCenter(index))
         #expect(markers().count == 1)
         #expect(markers().allSatisfy { block.minY <= $0.midY && $0.midY <= block.maxY && abs($0.midY - firstLine) <= 1 })
+    }
+
+    /// Emphasis on CJK, which the system italic does not cover, takes its own face slanted;
+    /// the Latin of the same paragraph keeps its own; the paragraph reads back as its source.
+    @Test @MainActor func cjkEmphasisIsSlanted() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let block = try #require(model.placed.first { $0.block.src.hasPrefix("我們發現") })
+        let range = try #require(controller.range(of: block.at))
+        let storage = try #require(controller.textView.textStorage)
+        let text = storage.string as NSString
+        let emphasis = text.range(of: "遮罩影像建模")
+        let slanted = try #require(storage.attribute(.font, at: emphasis.location, effectiveRange: nil) as? NSFont)
+        #expect(CTFontGetMatrix(slanted).c > 0.15)
+        #expect(slanted.pointSize == ReaderType.document().body)
+        let plain = try #require(storage.attribute(.font, at: text.range(of: "我們發現").location, effectiveRange: nil) as? NSFont)
+        #expect(CTFontGetMatrix(plain).c == 0)
+        let italic = try #require(storage.attribute(.font, at: text.range(of: "online tokenizer").location, effectiveRange: nil) as? NSFont)
+        #expect(italic.fontDescriptor.symbolicTraits.contains(.italic))
+        #expect(CTFontGetMatrix(italic).c == 0)
+        #expect(ProseRenderer.markdown(storage.attributedSubstring(from: range)) == block.block.src)
+    }
+
+    /// A find hit's box sits round its word, from the ascender to the descender about the
+    /// line's own baseline, also on the line an inline formula makes deeper.
+    @Test @MainActor func findHitsSitOnTheirWords() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        model.findQuery = "masked"
+        Self.update(controller, model)
+        let storage = try #require(controller.textView.textStorage)
+        let origin = controller.textView.textContainerOrigin
+        var deeper = 0
+        for hit in model.hits {
+            guard let found = hit.range, let block = controller.range(of: hit.at) else { continue }
+            let range = NSRange(location: block.location + found.location, length: found.length)
+            let font = try #require(storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
+            let box = try #require(controller.glyphRects(range, font: font, pad: 2).first)
+            let location = try #require(controller.location(range.location))
+            let fragment = try #require(controller.layoutManager.textLayoutFragment(for: location))
+            let offset = controller.offset(location) - controller.offset(fragment.rangeInElement.location)
+            let line = try #require(fragment.textLineFragments.first { NSLocationInRange(offset, $0.characterRange) })
+            let top = fragment.layoutFragmentFrame.minY + origin.y + line.typographicBounds.minY
+            let baseline = top + line.glyphOrigin.y
+            #expect(abs(box.minY - (baseline - font.ascender - 2)) < 0.5)
+            #expect(abs(box.maxY - (baseline - font.descender + 2)) < 0.5)
+            if line.typographicBounds.maxY - line.glyphOrigin.y > -font.descender + 4 { deeper += 1 }
+        }
+        #expect(deeper >= 1)
+    }
+
+    /// A find hit's box spans its word's glyphs: not the room a kern keeps after inline code
+    /// or before it, nor the space TextKit puts between CJK and Latin text, which sit
+    /// between two characters' frames.
+    @Test @MainActor func findHitsSpanTheirGlyphs() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document, document: Self.code)
+        defer { window.close() }
+        let storage = try #require(controller.textView.textStorage)
+        let text = storage.string as NSString
+        func boxes(_ query: String) throws -> [(range: NSRange, box: CGRect)] {
+            model.findQuery = query
+            Self.update(controller, model)
+            return try model.hits.compactMap { hit in
+                guard let found = hit.range, let block = controller.range(of: hit.at) else { return nil }
+                let range = NSRange(location: block.location + found.location, length: found.length)
+                let font = try #require(storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
+                let box = try #require(controller.glyphRects(range, font: font, pad: 2).first)
+                let frame = try #require(controller.rects(range, type: .standard).first)
+                #expect(box.minX >= frame.minX - 0.01 && box.maxX <= frame.maxX + 0.01)
+                return (range, box)
+            }
+        }
+        // Within a word or a code span: its glyphs' width, the room beside it left out.
+        var measured = 0
+        for query in ["DINO", "沿用", "static, as in"] {
+            for (range, box) in try boxes(query) {
+                let plain = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: range))
+                plain.removeAttribute(.kern, range: NSRange(location: 0, length: plain.length))
+                #expect(abs(box.width - plain.size().width) < 0.5, "\(query): \(box.width) against \(plain.size().width)")
+                measured += 1
+            }
+        }
+        #expect(measured == 5)
+        // Into or out of a code span: the room between its words kept, its ends at the
+        // outer glyphs, where an unkerned neighbour's edge is exact.
+        let dino = try boxes("DINO")
+        try #require(dino.count == 2)
+        let cjk = try #require(try boxes("用DINO").first)
+        let before = try #require(controller.rects(text.range(of: "沿"), type: .standard).first)
+        #expect(abs(cjk.box.minX - before.maxX) < 0.5)
+        #expect(abs(cjk.box.maxX - dino[1].box.maxX) < 0.5)
+        let latin = try #require(try boxes("DINO.").first)
+        let stop = try #require(controller.rects(NSRange(location: NSMaxRange(latin.range) - 1, length: 1), type: .standard).first)
+        #expect(abs(latin.box.minX - dino[0].box.minX) < 0.5)
+        #expect(abs(latin.box.maxX - stop.maxX) < 0.5)
+    }
+
+    /// Inline code's chip takes the room restyle keeps beside its glyphs, the same on either
+    /// side, and stays in the column where there is none: code opening a paragraph is
+    /// indented by the room, a run starting or continuing a wrapped line is flush with the
+    /// text.
+    @Test @MainActor func inlineCodeChipsStayInTheColumn() async throws {
+        let (_, controller, window) = try await Self.laidOut(.document, document: Self.code)
+        defer { window.close() }
+        let storage = try #require(controller.textView.textStorage)
+        let left = controller.textView.textContainerOrigin.x
+        let room = ProseRenderer.codeRoom
+        var runs: [NSRange] = []
+        storage.enumerateAttribute(.emaMarks, in: NSRange(location: 0, length: storage.length)) { value, run, _ in
+            if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { runs.append(run) }
+        }
+        try #require(runs.count == 8)
+        var chips: [[CGRect]] = []
+        var glyphs: [[CGRect]] = []
+        for run in runs {
+            let font = try #require(storage.attribute(.font, at: run.location, effectiveRange: nil) as? NSFont)
+            glyphs.append(controller.glyphRects(run, font: font, pad: 1))
+            chips.append(controller.chipRects(run, font: font))
+            try #require(chips.last?.count == glyphs.last?.count)
+            for chip in chips.last ?? [] {
+                #expect(chip.minX >= left - 0.5)
+            }
+            #expect(abs((chips.last?.last?.maxX ?? 0) - (glyphs.last?.last?.maxX ?? 0) - room) < 0.5)
+        }
+        // Opening its paragraph: the first line indented by the room, the chip at the column.
+        #expect(abs(glyphs[0][0].minX - (left + room)) < 0.5)
+        #expect(abs(chips[0][0].minX - left) < 0.5)
+        // In the line, and between CJK characters: the room on either side.
+        for index in [1, 4] {
+            #expect(glyphs[index].count == 1)
+            #expect(abs(glyphs[index][0].minX - chips[index][0].minX - room) < 0.5)
+        }
+        // Starting the line it wrapped onto: flush with the text at the column.
+        let before = try #require(controller.rects(NSRange(location: runs[2].location - 1, length: 1), type: .standard).first)
+        let first = try #require(controller.rects(NSRange(location: runs[2].location, length: 1), type: .standard).first)
+        try #require(before.minY < first.minY)
+        #expect(abs(chips[2][0].minX - left) < 0.5)
+        // Wrapping: each line after the first flush with the text at the column; the first
+        // ends at its last glyph, not over the space the line breaks after.
+        try #require(glyphs[3].count > 1)
+        for chip in chips[3].dropFirst() {
+            #expect(abs(chip.minX - left) < 0.5)
+        }
+        let text = storage.string as NSString
+        let breakAfter = try #require((runs[3].location..<NSMaxRange(runs[3])).first { location in
+            let space = controller.rects(NSRange(location: location, length: 1), type: .standard).first
+            let next = controller.rects(NSRange(location: location + 1, length: 1), type: .standard).first
+            return text.character(at: location) == 0x20 && (space?.minY ?? 0) < (next?.minY ?? 0)
+        })
+        let lastGlyph = try #require(controller.rects(NSRange(location: breakAfter - 1, length: 1), type: .standard).first)
+        #expect(chips[3][0].maxX <= lastGlyph.maxX + 0.5)
+        // One letter: opening its paragraph as a longer span does; in Latin with the room on
+        // either side; in CJK between its neighbours' glyphs, overlapping neither.
+        let letter = { (run: Int) in (text.substring(with: runs[run]) as NSString).size(withAttributes: [.font: storage.attribute(.font, at: runs[run].location, effectiveRange: nil) as Any]).width }
+        #expect(abs(glyphs[5][0].minX - (left + room)) < 0.5)
+        #expect(abs(glyphs[5][0].width - letter(5)) < 0.5)
+        #expect(abs(chips[5][0].minX - left) < 0.5)
+        #expect(abs(glyphs[7][0].width - letter(7)) < 0.5)
+        #expect(abs(glyphs[7][0].minX - chips[7][0].minX - room) < 0.5)
+        // Each neighbour's glyph from its frame's edge that no kern moves.
+        let cjkFont = try #require(storage.attribute(.font, at: runs[6].location - 1, effectiveRange: nil) as? NSFont)
+        let yong = try #require(controller.rects(NSRange(location: runs[6].location - 1, length: 1), type: .standard).first)
+        let de = try #require(controller.rects(NSRange(location: NSMaxRange(runs[6]), length: 1), type: .standard).first)
+        #expect(chips[6][0].minX >= yong.minX + ("用" as NSString).size(withAttributes: [.font: cjkFont]).width - 0.5)
+        #expect(chips[6][0].maxX <= de.maxX - ("的" as NSString).size(withAttributes: [.font: cjkFont]).width + 0.5)
+    }
+
+    /// The backlink marker follows its block when the text above it is laid out anew (the
+    /// figure came, the margins' step changed), with no scroll to move it.
+    @Test @MainActor func backlinkMarkerFollowsTheLayout() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document, size: CGSize(width: 1440, height: 1100))
+        defer { window.close() }
+        window.orderFrontRegardless()
+        controller.update(model: model, hooks: EditorHooks(), inputs: EditorInputs(model: model, file: .document, margins: .wide))
+        for _ in 0..<40 where !controller.picturesSettled {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let target = try #require(model.markers.keys.first)
+        let index = try #require(controller.drawnIndex(for: target))
+        let firstLine = try #require(controller.firstLineCenter(index))
+        try #require(firstLine < controller.textView.visibleRect.maxY - 40)
+        let markers = controller.textView.subviews.compactMap { $0 as? GutterButton }.filter { !$0.isHidden && $0.toolTip == String(localized: "editor.menu.see_excerpt") }
+        #expect(markers.count == 1)
+        #expect(markers.allSatisfy { abs($0.frame.midY - firstLine) <= 1 })
     }
 
     /// A jump keeps the way back to where the reader was; scrolling back there later drops it.

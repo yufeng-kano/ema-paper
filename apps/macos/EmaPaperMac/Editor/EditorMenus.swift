@@ -319,15 +319,20 @@ extension EditorController {
     // MARK: Images
 
     /// *Insert Image…*: a file within the account's cap, uploaded and written where it was
-    /// put (docs/ios-editor.md § Editing, *Images*).
+    /// put (docs/ios-editor.md § Editing, *Images*). A place read from a copy the server's
+    /// has replaced since opens no panel: the note says the document changed.
     func pickImage(near at: BlockAt?, after: Bool, since: Int? = nil) {
+        let model = self.model
+        let file = self.file
+        let since = since ?? model.replacements(file)
+        guard model.replacements(file) == since else {
+            model.show(String(localized: "editor.status.changed_underneath", table: "Core"))
+            return
+        }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.png, .jpeg]
         panel.allowsMultipleSelection = false
-        let model = self.model
-        let file = self.file
         let maxBytes = hooks.imageMaxBytes
-        let since = since ?? model.replacements(file)
         let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             let mediaType = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "image/png"

@@ -473,6 +473,52 @@ import Testing
         #expect(model.canUndo)
     }
 
+    /// *Insert Image…* and *Quote in Notes* from a block menu opened before the server's copy
+    /// replaced the document are dropped with the note; the picture's panel never opens.
+    @Test @MainActor func insertImageAndQuoteAfterTheCopyWasReplacedAreDropped() async throws {
+        let serving = Locked("# Title\n\nOne.\n\nTwo.")
+        let app = Self.app(document: "", notes: "", serving: serving)
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let two = try #require(model.placed(.document).first { $0.block.src == "Two." })
+        let menu = controller.blockMenu(two.at)
+        let insert = try #require(menu.items.firstIndex { $0.title == String(localized: "editor.menu.insert_image", bundle: .main) })
+        let quote = try #require(menu.items.firstIndex { $0.title == String(localized: "editor.menu.quote", bundle: .main) })
+
+        serving.withLock { $0 = "# Title\n\nZero.\n\nOne.\n\nTwo." }
+        await model.reload()
+        try #require(model.text(.document) == "# Title\n\nZero.\n\nOne.\n\nTwo.")
+        menu.performActionForItem(at: insert)
+        #expect(window.attachedSheet == nil)
+        #expect(model.status?.text == String(localized: "editor.status.changed_underneath", table: "Core"))
+
+        model.dismissStatus()
+        menu.performActionForItem(at: quote)
+        try await Self.wait { model.status != nil }
+        #expect(model.text(.notes) == "")
+        #expect(model.status?.text == String(localized: "editor.status.changed_underneath", table: "Core"))
+    }
+
+    /// The document replaced while a notes block's menu is open leaves its action be.
+    @Test @MainActor func aNotesBlockActionAfterTheDocumentWasReplacedGoes() async throws {
+        let serving = Locked("# Title\n\nOne.")
+        let app = Self.app(document: "", notes: "Keep.\n\nDrop.", serving: serving)
+        let (model, controller, window) = await Self.laidOut(app, .notes, size: CGSize(width: 340, height: 700))
+        defer { window.close() }
+        let drop = try #require(model.placed(.notes).first { $0.block.src == "Drop." })
+        let menu = controller.blockMenu(drop.at)
+        let delete = try #require(menu.items.firstIndex { $0.title == String(localized: "editor.menu.delete", bundle: .main) })
+
+        serving.withLock { $0 = "# Title\n\nThe agent's." }
+        await model.reload()
+        try #require(model.text(.document) == "# Title\n\nThe agent's.")
+        menu.performActionForItem(at: delete)
+        try await Self.wait { model.text(.notes) != "Keep.\n\nDrop." }
+
+        #expect(model.text(.notes) == "Keep.")
+        #expect(model.canUndo)
+    }
+
     /// An action from the menu of a block below the open one acts on that block, though the
     /// typing that split the open one in two is handed on only as the action closes it.
     @Test @MainActor func anActionBelowAnOpenBlockFindsItsBlockAfterTheWriteBack() async throws {
@@ -493,4 +539,121 @@ import Testing
         #expect(model.text(.document).contains("Split off."))
         #expect(model.text(.document).contains("Masked image modeling needs"))
     }
+
+    /// Inline code's room stays at the code's two ends while the open block is typed in:
+    /// the character typed beside it is restyled, not left with the room it inherited.
+    @Test @MainActor func inlineCodeRoomFollowsTyping() async throws {
+        let app = Self.app(document: "Use `DINO` here.", notes: "")
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let block = try await Self.open(controller, model, at: "Use `DINO` here.")
+        let storage = try #require(controller.textView.textStorage)
+        let dino = (storage.string as NSString).range(of: "DINO", options: [], range: block)
+        controller.textView.insertText("S", replacementRange: NSRange(location: NSMaxRange(dino), length: 0))
+        var code: [NSRange] = []
+        var kerned: [Int] = []
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.emaMarks, in: whole) { value, run, _ in
+            if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { code.append(run) }
+        }
+        storage.enumerateAttribute(.kern, in: whole) { value, run, _ in
+            if (value as? CGFloat ?? 0) != 0 { kerned.append(contentsOf: run.location..<NSMaxRange(run)) }
+        }
+        let run = try #require(code.count == 1 ? code.first : nil)
+        #expect(kerned == [run.location - 1, NSMaxRange(run) - 1])
+    }
+
+    // MARK: Dropping blocks
+
+    /// The handle's drag of the blocks `first` to `last`, as `startDrag` begins it.
+    @MainActor static func drag(_ controller: EditorController, _ model: EditorModel, _ first: BlockAt, _ last: BlockAt) {
+        model.dragging = (controller.file, first, last, model.markdown(controller.file, first: first, last: last))
+        controller.dragSince = model.replacements(controller.file)
+    }
+
+    /// Drops the drag on the lower half of `target`'s block, then ends the drag's session as
+    /// the handle does: a task that clears the drag, queued after the drop's own.
+    @MainActor static func drop(_ controller: EditorController, _ model: EditorModel, after target: BlockAt) throws -> Bool {
+        let frame = try #require(controller.drawnIndex(for: target).flatMap { controller.blockFrame($0) })
+        let drag = try #require(model.dragging)
+        let point = controller.textView.convert(CGPoint(x: frame.midX, y: frame.maxY - 2), to: nil)
+        let dropped = controller.textView.performDragOperation(StubDrop(drag.markdown, at: point))
+        Task { @MainActor in model.dragging = nil }
+        return dropped
+    }
+
+    /// A drop while the open block's typing is still being written back moves the blocks:
+    /// the drag's blocks are taken as it lands, not after the write-back, by which time the
+    /// drag's session has ended and cleared them.
+    @Test @MainActor func aDropWhileTheOpenBlockIsWrittenBackMovesTheBlocks() async throws {
+        let app = Self.app(document: "# Title\n\nOne.\n\nTwo.\n\nThree.", notes: "")
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let title = try #require(model.placed(.document).first { $0.block.src == "# Title" }).at
+        let three = try #require(model.placed(.document).first { $0.block.src == "Three." }).at
+        let one = try await Self.open(controller, model, at: "One.")
+        controller.textView.insertText(" Typed.", replacementRange: NSRange(location: NSMaxRange(one), length: 0))
+        controller.flushEditor()
+        #expect(model.saver(.document).isDirty)
+
+        Self.drag(controller, model, three, three)
+        #expect(try Self.drop(controller, model, after: title))
+        try await Self.wait { model.editing == nil && model.text(.document).hasPrefix("# Title\n\nThree.") }
+
+        #expect(model.text(.document) == "# Title\n\nThree.\n\nOne. Typed.\n\nTwo.")
+        #expect(model.dragging == nil)
+        #expect(model.canUndo)
+    }
+
+    /// A drop after the server's copy replaced the file since the drag began is dropped with
+    /// the note: its blocks were read from the text before.
+    @Test @MainActor func aDropAfterTheCopyWasReplacedIsDropped() async throws {
+        let serving = Locked("# Title\n\nOne.\n\nTwo.")
+        let app = Self.app(document: "", notes: "", serving: serving)
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let title = try #require(model.placed(.document).first { $0.block.src == "# Title" }).at
+        let two = try #require(model.placed(.document).first { $0.block.src == "Two." }).at
+        Self.drag(controller, model, two, two)
+
+        serving.withLock { $0 = "# Title\n\nZero.\n\nOne.\n\nTwo." }
+        await model.reload()
+        try #require(model.text(.document) == "# Title\n\nZero.\n\nOne.\n\nTwo.")
+        EditorScreenTests.update(controller, model)
+        #expect(try Self.drop(controller, model, after: title))
+        try await Self.wait { model.status != nil }
+
+        #expect(model.text(.document) == "# Title\n\nZero.\n\nOne.\n\nTwo.")
+        #expect(model.status?.text == String(localized: "editor.status.changed_underneath", table: "Core"))
+        #expect(model.dragging == nil)
+        #expect(!model.canUndo)
+    }
+}
+
+/// A drop of `text` at a point of a window, as AppKit hands one to the view under it; its
+/// pasteboard is its own.
+@MainActor
+final class StubDrop: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard(name: NSPasteboard.Name("EmaPaperTests.\(UUID().uuidString)"))
+    let draggingLocation: NSPoint
+
+    init(_ text: String, at point: NSPoint) {
+        draggingLocation = point
+        draggingPasteboard.clearContents()
+        draggingPasteboard.setString(text, forType: .string)
+    }
+
+    var draggingDestinationWindow: NSWindow? { nil }
+    var draggingSourceOperationMask: NSDragOperation { .move }
+    var draggedImageLocation: NSPoint { draggingLocation }
+    nonisolated var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingSequenceNumber: Int { 1 }
+    var draggingFormation: NSDraggingFormation = .default
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions = [], for view: NSView?, classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    func resetSpringLoading() {}
 }
