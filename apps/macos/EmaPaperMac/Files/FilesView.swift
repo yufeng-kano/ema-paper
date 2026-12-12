@@ -152,7 +152,7 @@ struct FilesView: View {
         .overlay {
             if rows.isEmpty, library.library != nil {
                 if state.search.isEmpty {
-                    EmptyState(symbol: "folder", title: Text(folderID == nil ? "files.empty" : "files.empty_folder"), message: Text("files.empty.hint"))
+                    EmptyState(symbol: "folder", title: Text(folderID == nil ? "files.empty" : "files.empty_folder"))
                 } else {
                     EmptyState(symbol: "magnifyingglass", title: Text("search.no_results"), message: Text("files.search_empty \(state.search)"))
                 }
@@ -171,7 +171,7 @@ struct FilesView: View {
                     .textFieldStyle(.plain)
                     .focused($renameFocused)
                     .onSubmit(commitRename)
-                    .onExitCommand(perform: cancelRename)
+                    .onExitCommand { renaming = nil }
             } else {
                 Text(verbatim: row.name).lineLimit(1).help(row.name)
                 if let document = row.document {
@@ -224,7 +224,9 @@ struct FilesView: View {
         // folder name truncates instead of pushing them out, down to 110 pt: what a list of
         // the minimum window's width leaves.
         ToolbarItem(placement: .navigation) {
-            PathTitle(library: library, folderID: folderID, count: rows.count)
+            // The selection's rows that show: a search may hide some of them.
+            let shown = rows
+            PathTitle(library: library, folderID: folderID, count: shown.count, selected: shown.count(where: { selection.contains($0.id) }))
                 .frame(maxWidth: max(110, width - (state.showsAgent ? 300 : 620)), alignment: .leading)
         }
         .sharedBackgroundVisibility(.hidden)
@@ -425,10 +427,6 @@ struct FilesView: View {
         }
     }
 
-    private func cancelRename() {
-        renaming = nil
-    }
-
     /// A folder or document just made is selected and named in place, as Finder does. Rows
     /// this folder does not show, another folder's or a search's, are left for the list
     /// that shows them.
@@ -519,55 +517,105 @@ struct FilesView: View {
 }
 
 /// The Files toolbar's title: the folder's path from *All Files*, each ancestor a link, then
-/// the count (docs/mac.md § Windows and menus, *The Files toolbar*).
+/// the count, or with more than one row selected *3 of 12 selected* (docs/mac.md § Windows
+/// and menus, *The Files toolbar*).
 struct PathTitle: View {
     @Environment(WindowState.self) private var state
     let library: LibraryModel
     let folderID: Int?
     let count: Int
+    /// The rows shown that are selected.
+    var selected = 0
 
     var body: some View {
         let chain = FilesNavigation.chain(to: folderID, in: library)
-        HStack(spacing: 6) {
-            if chain.isEmpty {
-                Text("files.all_files")
-            } else {
-                Button { state.go(.folder(nil)) } label: { Text("files.all_files") }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                ForEach(Array(chain.enumerated()), id: \.element) { index, id in
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                    // A name the toolbar truncates shows whole in its help tag.
-                    let name = library.folder(id)?.name ?? ""
-                    if index == chain.count - 1 {
-                        Text(verbatim: name).help(name)
-                    } else {
-                        Button { state.go(.folder(id)) } label: { Text(verbatim: name) }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
-                            .help(name)
+        Group {
+            if selected > 1 {
+                // The selection's count stays whole: where the path and it do not fit, the
+                // ancestors give way, then the folder's own name.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        path(chain)
+                        countText
                     }
+                    HStack(spacing: 6) {
+                        Text(verbatim: chain.last.flatMap { library.folder($0)?.name } ?? String(localized: "files.all_files"))
+                        countText
+                    }
+                    countText
+                }
+            } else {
+                HStack(spacing: 6) {
+                    path(chain)
+                    // Whole before the names, which truncate first and show whole in their help tags.
+                    countText.layoutPriority(1)
                 }
             }
-            Text("files.items \(count)")
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 2)
         }
         .font(.system(size: 13, weight: .semibold))
         .lineLimit(1)
         .padding(.leading, 4)
     }
+
+    @ViewBuilder private func path(_ chain: [Int]) -> some View {
+        if chain.isEmpty {
+            Text("files.all_files")
+        } else {
+            PathLink(title: Text("files.all_files")) { state.go(.folder(nil)) }
+            ForEach(Array(chain.enumerated()), id: \.element) { index, id in
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+                // A name the toolbar truncates shows whole in its help tag.
+                let name = library.folder(id)?.name ?? ""
+                if index == chain.count - 1 {
+                    Text(verbatim: name).help(name)
+                } else {
+                    PathLink(title: Text(verbatim: name)) { state.go(.folder(id)) }
+                        .help(name)
+                }
+            }
+        }
+    }
+
+    private var countText: some View {
+        Group {
+            if selected > 1 {
+                Text("files.selected_count \(selected) \(count)")
+            } else {
+                Text("files.items \(count)")
+            }
+        }
+        .font(.system(size: 12, weight: .regular))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 2)
+    }
 }
 
-/// An empty list, centred: a quiet symbol, the title at 17 pt semibold and a secondary line
-/// (docs/mac.md § Design, *Type*). The empty folder's, the search's and the Trash's.
+/// An ancestor in the path: a link in the secondary colour, the primary under the pointer,
+/// with the pointing hand (docs/mac.md § Design, *Hover and pointer*).
+private struct PathLink: View {
+    let title: Text
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) { title }
+            .buttonStyle(.plain)
+            .foregroundStyle(hovering ? .primary : .secondary)
+            .onHover { hovering = $0 }
+            .pointerStyle(.link)
+    }
+}
+
+/// An empty list, centred: a quiet symbol and the title at 17 pt semibold (docs/mac.md
+/// § Design, *Type*). The empty folder's and the Trash's stop there: a state, not a tutorial
+/// (web.md § Files — the library, *No instructions*). A search that finds nothing adds a
+/// secondary line with the query.
 struct EmptyState: View {
     let symbol: String
     let title: Text
-    let message: Text
+    var message: Text? = nil
 
     var body: some View {
         VStack(spacing: 6) {
@@ -578,9 +626,11 @@ struct EmptyState: View {
                 .accessibilityHidden(true)
             title
                 .font(.system(size: 17, weight: .semibold))
-            message
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+            if let message {
+                message
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 320)

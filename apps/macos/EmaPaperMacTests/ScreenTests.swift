@@ -223,16 +223,21 @@ import Testing
 
     /// The Files table in the default window: with the Agent open its four columns fit the
     /// list, with no sideways scroll; without it Name takes the width the others leave; and
-    /// either way the date column holds the widest date of this year and of an earlier one
-    /// (docs/mac.md § Screens, *Files*).
+    /// either way the date column holds the widest date of this year and of an earlier one, in
+    /// English and in Chinese, whatever the run's own language (docs/mac.md § Screens, *Files*).
     @Test @MainActor func columnsFitTheList() async throws {
-        // The widest dates of a year: May 30 at 10:48 in English, October 30 at 10:48 in Chinese.
+        // Every month of this year and the last, the 30th, morning and evening.
         let year = Calendar.current.component(.year, from: .now)
         let dates = [year, year - 1].flatMap { year in
-            [5, 10].map { Calendar.current.date(from: DateComponents(year: year, month: $0, day: 30, hour: 10, minute: 48))! }
+            (1...12).flatMap { month in
+                [10, 22].map { Calendar.current.date(from: DateComponents(year: year, month: month, day: 30, hour: $0, minute: 48))! }
+            }
         }
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let widest = dates.map { (FileRow.dateText($0) as NSString).size(withAttributes: [.font: font]).width }.max()!
+        let locales = [Locale(identifier: "en_US"), Locale(identifier: "zh_Hant_TW")]
+        let widest = locales.flatMap { locale in
+            dates.map { (FileRow.dateText($0, locale: locale) as NSString).size(withAttributes: [.font: font]).width }
+        }.max()!
         for showsAgent in [false, true] {
             let app = Self.app()
             let library = try #require(app.library)
@@ -254,12 +259,8 @@ import Testing
             defer { window.close() }
             try await Task.sleep(for: .milliseconds(1500))
             // The Files table is the window's one table of several columns; the sidebar is one.
-            func table(in view: NSView) -> NSTableView? {
-                if let table = view as? NSTableView, table.numberOfColumns > 1 { return table }
-                return view.subviews.lazy.compactMap(table(in:)).first
-            }
             let content = try #require(window.contentView)
-            let files = try #require(table(in: content))
+            let files = try #require(Self.table(in: content))
             let scroll = try #require(files.enclosingScrollView)
             let list = scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
             #expect(files.frame.width <= list + 0.5)
@@ -269,6 +270,50 @@ import Testing
                 #expect(files.tableColumns[0].width > 200)
             }
         }
+    }
+
+    /// More than one row selected, in a folder and in the Trash: the toolbar's count reads
+    /// *2 of 3 selected* (docs/mac.md § Windows and menus, *The Files toolbar*), light and dark,
+    /// at the default size, at the minimum size where the count stands alone, and beside the
+    /// Agent where the ancestors give way. The rows are selected as a click selects them,
+    /// through the table. The count is checked in the PNG: a toolbar item's SwiftUI text is
+    /// not in the accessibility tree the test host can read.
+    @Test @MainActor func selectionCounts() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        await library.loadTrash()
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let cases: [(String, WindowState.Place, Int, CGSize, Bool)] = [
+                ("files-selection", .folder(3), 3, CGSize(width: 1180, height: 760), false),
+                ("files-selection-narrow", .folder(3), 3, CGSize(width: 900, height: 600), false),
+                ("files-selection-agent", .folder(3), 3, CGSize(width: 1180, height: 760), true),
+                ("trash-selection", .trash, 2, CGSize(width: 1180, height: 760), false),
+                ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false),
+            ]
+            for (name, place, count, size, showsAgent) in cases {
+                let state = WindowState()
+                state.go(place)
+                state.showsAgent = showsAgent
+                try await Self.show("\(name)\(suffix)", MainWindow(library: library, state: state), app: app, size: size, dark: dark) {
+                    let tables = NSApp.windows.filter(\.isVisible).compactMap { $0.contentView.flatMap(Self.table(in:)) }
+                    guard let table = tables.first(where: { $0.numberOfRows == count }) else { return false }
+                    if table.selectedRowIndexes.count != 2 {
+                        table.selectRowIndexes([0, 1], byExtendingSelection: false)
+                    }
+                    return table.selectedRowIndexes.count == 2
+                }
+            }
+        }
+    }
+
+    /// The window's one table of several columns, the Files list's or the Trash's: the
+    /// sidebar's has one.
+    static func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView, table.numberOfColumns > 1 { return table }
+        return view.subviews.lazy.compactMap(table(in:)).first
     }
 
     /// The sidebar on its own: inside the split view its glass is composed by the window
