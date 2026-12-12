@@ -36,6 +36,13 @@ import Testing
          "turn": {"text": "<context>…</context>", "chars": 20}}
         """
 
+    /// The shared agents with the chat agent's five prompt tokens, as the API lists them
+    /// (chat.py `PROMPT_TOKENS`): its prompt sheet shows the tokens wrapping.
+    static let agents = SettingsTests.agents.replacingOccurrences(
+        of: #""prompt_tokens": ["{document_path}", "{page_count}"]"#,
+        with: #""prompt_tokens": ["{document_path}", "{page_count}", "{bbox_format}", "{parse_model}", "{network}"]"#
+    )
+
     /// The reads the panes may send, and nothing else.
     static let reads: Set<String> = [
         "GET /api/me", "GET /api/billing", "GET /api/sandbox", "GET /api/agents", "GET /api/agents/chat/models",
@@ -53,7 +60,7 @@ import Testing
             case "GET /api/me": return .json(me)
             case "GET /api/billing": return .json(SettingsTests.billing)
             case "GET /api/sandbox": return .json(SettingsTests.sandbox)
-            case "GET /api/agents": return .json(SettingsTests.agents)
+            case "GET /api/agents": return .json(agents)
             case "GET /api/agents/chat/models": return .json(models)
             case "GET /api/memories": return .json(SettingsTests.memories)
             case "GET /api/skills": return .json(SettingsTests.skills)
@@ -177,9 +184,11 @@ import Testing
         let term = try #require(store.memories.memories.first { $0.id == 2 })
         let skill = try #require(store.extensions.skills.first)
         let subagent = try #require(store.extensions.subagents.first)
+        #expect(store.agents.agent("chat")?.promptTokens.count == 5)
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
             try await ScreenTests.show("settings-prompt\(suffix)", SettingsPromptSheet(model: store.agents, agentName: "parse", maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 640, height: 520), dark: dark) { true }
+            try await ScreenTests.show("settings-prompt-chat\(suffix)", SettingsPromptSheet(model: store.agents, agentName: "chat", maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 640, height: 546), dark: dark) { true }
             try await ScreenTests.show("settings-context\(suffix)", SettingsContextSheet(model: store.agents), app: app, size: CGSize(width: 560, height: 350), dark: dark) {
                 store.agents.context != nil
             }

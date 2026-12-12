@@ -95,9 +95,11 @@ struct SettingsPromptSheet: View {
             .settingsSheetTitle()
             VStack(alignment: .leading, spacing: 12) {
                 // Each token a small bordered button with a plus, as the skill editor's
-                // $ARGUMENTS: an action, never drawn as a static chip.
+                // $ARGUMENTS: an action, never drawn as a static chip. The tokens come from the
+                // API, so they wrap onto further lines rather than being cut: the chat agent's
+                // five need more than the sheet's width.
                 if let tokens = entry?.promptTokens, !tokens.isEmpty {
-                    HStack(spacing: 6) {
+                    SettingsFlowLayout(spacing: 6) {
                         ForEach(tokens, id: \.self) { token in
                             Button {
                                 settingsInsertToken(token, into: &text, selection: &selection)

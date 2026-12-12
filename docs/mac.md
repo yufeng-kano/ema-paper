@@ -119,7 +119,7 @@ The Mac app is a library of papers that are read: a file converted to a document
     - Add Memory, New Skill and New Subagent are bordered buttons at the foot of their groups, not in the headers.
     - The memory search is AppKit's search field. A pinned memory's pin stands after its kind, in the secondary colour, so every memory's text starts at the same edge.
     - An editor's count stands at the right directly under its box; its Cancel and Save, where it has them, on the row below. The check's instructions apply from the next conversion, the chat agent's from the next turn.
-    - A prompt's tokens and the skill's `$ARGUMENTS` are small bordered buttons with a plus.
+    - A prompt's tokens and the skill's `$ARGUMENTS` are small bordered buttons with a plus. The tokens wrap onto further lines when they don't fit the sheet's width, as the chat agent's five do.
     - The sheets are as tall as their content: only their editors scroll. *What the Agent Receives* grows as its rows open, up to a height past which its list scrolls. A built-in skill's or subagent's name is plain text, not a disabled field, and every editor's Save, the memory editor's too, waits for a change.
   - Usage has a Refresh button; the other tabs read again when opened. A key is revoked, and a memory acted on, by its button or its context menu.
   - Signed out, the tabs that read the account say *Sign in to see these settings.* and send nothing.
