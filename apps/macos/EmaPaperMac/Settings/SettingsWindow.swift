@@ -83,6 +83,7 @@ struct SettingsWindow: View {
                 }
             } else {
                 ProgressView()
+                    .controlSize(.small)
                     .settingsPane(idealHeight: 320)
             }
         }

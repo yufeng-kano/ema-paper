@@ -56,7 +56,8 @@ extension View {
 /// The prompt editor (web.md § The Agent section, *Prompt*): the saved prompt or the
 /// default, the tokens as buttons that insert at the cursor, a count against
 /// `prompt_max_chars`, *Restore Default*, *Cancel* and *Save*. Save writes `null` when the
-/// text is the default.
+/// text is the default. Laid out as the other editors: the title, the body, and the buttons
+/// in a foot under a hairline.
 struct SettingsPromptSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: AgentSettingsModel
@@ -82,40 +83,45 @@ struct SettingsPromptSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title)
-                    .font(.system(size: 17, weight: .semibold))
                 Text(entry?.settings.prompt == nil ? LocalizedStringKey("settings.agent.prompt.default") : LocalizedStringKey("settings.agent.prompt.edited"))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-            if let tokens = entry?.promptTokens, !tokens.isEmpty {
-                HStack(spacing: 6) {
-                    Text("settings.agent.prompt.tokens")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    ForEach(tokens, id: \.self) { token in
-                        Button {
-                            settingsInsertToken(token, into: &text, selection: &selection)
-                        } label: {
-                            Text(verbatim: token)
-                                .font(.system(size: 11).monospaced())
+            .settingsSheetTitle()
+            VStack(alignment: .leading, spacing: 12) {
+                if let tokens = entry?.promptTokens, !tokens.isEmpty {
+                    HStack(spacing: 6) {
+                        Text("settings.agent.prompt.tokens")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        ForEach(tokens, id: \.self) { token in
+                            Button {
+                                settingsInsertToken(token, into: &text, selection: &selection)
+                            } label: {
+                                Text(verbatim: token)
+                                    .font(.system(size: 11).monospaced())
+                            }
+                            .controlSize(.small)
+                            .accessibilityLabel(Text("settings.agent.prompt.insert \(token)"))
                         }
-                        .controlSize(.small)
-                        .accessibilityLabel(Text("settings.agent.prompt.insert \(token)"))
                     }
                 }
+                TextEditor(text: $text, selection: $selection)
+                    .font(.system(size: 12).monospaced())
+                    .autocorrectionDisabled()
+                    .settingsEditorBox(placeholder: nil, isEmpty: text.isEmpty, height: 340)
+                HStack(alignment: .top) {
+                    SettingsErrorText(message: model.error)
+                    Spacer()
+                    SettingsCharCount(count: settingsLength(text), max: maxChars)
+                }
             }
-            TextEditor(text: $text, selection: $selection)
-                .font(.system(size: 12).monospaced())
-                .autocorrectionDisabled()
-                .settingsEditorBox(placeholder: nil, isEmpty: text.isEmpty, height: 340)
-            HStack(alignment: .top) {
-                SettingsErrorText(message: model.error)
-                Spacer()
-                SettingsCharCount(count: settingsLength(text), max: maxChars)
-            }
+            .padding([.horizontal, .bottom], 20)
+            .padding(.top, 12)
+            Divider()
             HStack {
                 Button("settings.agent.prompt.restore") { text = defaultPrompt }
                     .disabled(text == defaultPrompt)
@@ -126,8 +132,8 @@ struct SettingsPromptSheet: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(isSaving || text == saved || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
             }
+            .settingsSheetFoot()
         }
-        .padding(20)
         .frame(width: 640)
         .onAppear {
             guard !hasLoaded else { return }
@@ -227,8 +233,9 @@ struct SettingsInstructionsRows: View {
             Spacer()
             Button("action.cancel") { reset() }
                 .disabled(!textChanged && !languagesChanged)
+            // Bordered, not filled: in a form the accent is kept for links, a switch that is on
+            // and focus (docs/mac.md § Design, *Colour*). A sheet's Save keeps the default fill.
             Button("action.save") { save() }
-                .buttonStyle(.borderedProminent)
                 .disabled(isSaving || (!textChanged && !languagesChanged) || (textChanged && isOver))
         }
     }
@@ -274,6 +281,8 @@ struct SettingsContextSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Text("settings.agent.receives")
+                .settingsSheetTitle()
             Form {
                 if let context = model.context {
                     Section {
@@ -289,6 +298,7 @@ struct SettingsContextSheet: View {
                 } else {
                     Section {
                         ProgressView()
+                            .controlSize(.small)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -296,13 +306,11 @@ struct SettingsContextSheet: View {
             .formStyle(.grouped)
             Divider()
             HStack {
-                Text("settings.agent.receives")
-                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button("action.done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(16)
+            .settingsSheetFoot()
         }
         .frame(width: 560, height: 520)
         .task { await model.loadContext(locale: locale) }
@@ -359,6 +367,7 @@ struct SettingsMemoryFileSection: View {
             // model holds an earlier read: Save would write an empty text over the file.
             if base == nil, model.memoryFileError == nil {
                 ProgressView()
+                    .controlSize(.small)
                     .frame(maxWidth: .infinity)
             } else {
                 TextEditor(text: $text)
@@ -373,8 +382,8 @@ struct SettingsMemoryFileSection: View {
                 SettingsCharCount(count: settingsLength(text), max: model.memoryFile?.maxChars)
                 Button("action.cancel") { text = base ?? "" }
                     .disabled(text == (base ?? ""))
+                // Bordered, as the instructions' Save.
                 Button("action.save") { save() }
-                    .buttonStyle(.borderedProminent)
                     .disabled(isSaving || base == nil || text == base || isOver)
             }
             .task {
@@ -388,6 +397,7 @@ struct SettingsMemoryFileSection: View {
             }
         } header: {
             Text("settings.memory_file")
+                .settingsHeader()
         } footer: {
             Text("settings.memory_file.description")
                 .settingsFooter()

@@ -20,17 +20,17 @@ struct SignInView: View {
             Spacer()
             Image("Mark")
                 .resizable()
-                .frame(width: 88, height: 88)
+                .frame(width: 64, height: 64)
                 .accessibilityHidden(true)
             Text("app.name")
-                .font(.system(size: 26, weight: .bold))
-                .tracking(-0.4)
-                .padding(.top, 18)
+                .font(.system(size: 22, weight: .semibold))
+                .padding(.top, 16)
             Text("signin.tagline")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: 320)
+                .lineSpacing(2)
+                .frame(maxWidth: Self.columnWidth)
                 .padding(.top, 6)
             VStack(spacing: 10) {
                 if model.config.signInWithApple {
@@ -58,15 +58,15 @@ struct SignInView: View {
                     .controlSize(.large)
                 }
             }
-            .frame(width: 280)
-            .padding(.top, 28)
+            .frame(width: Self.columnWidth)
+            .padding(.top, 32)
             .disabled(model.isSigningIn)
             if let error = model.error {
                 Text(error)
                     .font(.system(size: 12))
                     .foregroundStyle(.red)
                     .multilineTextAlignment(.center)
-                    .frame(maxWidth: 320)
+                    .frame(maxWidth: Self.columnWidth)
                     .padding(.top, 14)
             }
             Spacer()
@@ -74,12 +74,19 @@ struct SignInView: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
+        // The background reaches under the title bar, whose own background is asked hidden,
+        // so the window can read as one surface.
+        .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+        // The window's content alone (docs/mac.md § Screens, *Sign in*): the name is the
+        // window's for the Window menu, not drawn again in an empty title bar.
         .navigationTitle(Text("app.name"))
+        .toolbar(removing: .title)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
     /// Google's own button (its sign-in branding guidelines): the G on white with a grey
-    /// border, or on near-black in the dark, as tall and as round as Apple's beside it.
+    /// border, or on near-black in the dark, as tall and as round as Apple's beside it (App
+    /// Review guideline 4.8), its label at the size of Apple's.
     private var googleLabel: some View {
         let dark = colorScheme == .dark
         return HStack(spacing: 8) {
@@ -88,18 +95,22 @@ struct SignInView: View {
                 .frame(width: 15, height: 15)
                 .accessibilityHidden(true)
             Text("signin.google")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
         }
         .foregroundStyle(dark ? Color(red: 0xE3 / 255, green: 0xE3 / 255, blue: 0xE3 / 255) : Color(red: 0x1F / 255, green: 0x1F / 255, blue: 0x1F / 255))
         .frame(maxWidth: .infinity, minHeight: Self.buttonHeight)
-        .background(dark ? Color(red: 0x13 / 255, green: 0x13 / 255, blue: 0x14 / 255) : .white, in: RoundedRectangle(cornerRadius: Self.buttonRadius))
+        .background(dark ? Color(red: 0x13 / 255, green: 0x13 / 255, blue: 0x14 / 255) : .white, in: RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: Self.buttonRadius)
+            RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous)
                 .strokeBorder(dark ? Color(red: 0x8E / 255, green: 0x91 / 255, blue: 0x8F / 255) : Color(red: 0x74 / 255, green: 0x77 / 255, blue: 0x75 / 255), lineWidth: 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: Self.buttonRadius))
+        .contentShape(RoundedRectangle(cornerRadius: Self.buttonRadius, style: .continuous))
     }
 
+    /// The column the buttons stand in (docs/mac.md § Screens, *Sign in*).
+    private static let columnWidth: CGFloat = 320
+    /// Apple's button on the Mac keeps its own height, 30 pt, whatever frame it is given, and
+    /// its own corners: Google's takes both.
     private static let buttonHeight: CGFloat = 30
     private static let buttonRadius: CGFloat = 6
 

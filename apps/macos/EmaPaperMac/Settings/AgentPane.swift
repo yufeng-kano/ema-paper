@@ -52,6 +52,7 @@ struct SettingsAgentPane: View {
                             Button("action.retry") { Task { await model.load() } }
                         } else {
                             ProgressView()
+                                .controlSize(.small)
                                 .frame(maxWidth: .infinity)
                         }
                     }
@@ -251,6 +252,7 @@ private struct SettingsParseSections: View {
                 .disabled(parse?.settings.fallbackModel == nil)
         } header: {
             Text("settings.agent.fallback")
+                .settingsHeader()
         } footer: {
             Text("settings.agent.fallback.note")
                 .settingsFooter()
@@ -267,6 +269,7 @@ private struct SettingsParseSections: View {
                 SettingsAdvancedPrompt(model: model, agentName: "check", note: "settings.agent.check.advanced_note", maxChars: limits?.promptMaxChars)
             } header: {
                 Text("settings.agent.check")
+                    .settingsHeader()
             }
         }
     }
@@ -312,12 +315,16 @@ private struct SettingsChatSections: View {
             SettingsAdvancedPrompt(model: model, agentName: "chat", note: "settings.agent.advanced_note", maxChars: limits?.promptMaxChars)
         } header: {
             Text("settings.agent.instructions")
+                .settingsHeader()
         }
         SettingsMemorySections(memories: store.memories, agents: model, maxChars: limits?.memoryMaxChars)
         SettingsMemoryFileSection(model: model)
         if let tools = chat?.tools, !tools.isEmpty {
-            Section("settings.agent.tools") {
+            Section {
                 SettingsChips(names: tools)
+            } header: {
+                Text("settings.agent.tools")
+                    .settingsHeader()
             }
         }
         SettingsExtensionsSections(model: store.extensions, agents: model, promptMaxChars: limits?.promptMaxChars)

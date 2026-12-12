@@ -21,7 +21,10 @@ struct SettingsCharCount: View {
 }
 
 /// A usage limit as the web draws one (docs/web.md § The Usage section): the name and its
-/// lines at the left, a rounded bar in the middle, *N% used* at the right.
+/// lines at the left, a rounded bar in the middle, *N% used* at the right. The bar is drawn,
+/// not a `ProgressView`: its fill is the secondary colour, red once the limit is reached, the
+/// same in a window in front and behind, and never the accent (docs/mac.md § Design,
+/// *Colour*).
 struct SettingsUsageBar: View {
     let title: LocalizedStringKey
     let lines: [String]
@@ -32,7 +35,7 @@ struct SettingsUsageBar: View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                 ForEach(lines, id: \.self) { line in
                     Text(verbatim: line)
                         .font(.system(size: 11))
@@ -40,15 +43,22 @@ struct SettingsUsageBar: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ProgressView(value: used)
-                .tint(used >= 1 ? .red : .accentColor)
-                .frame(width: 220)
+            Capsule()
+                .fill(.fill.secondary)
+                .overlay(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(used >= 1 ? Color.red : Color.secondary)
+                            .frame(width: proxy.size.width * min(max(used, 0), 1))
+                    }
+                }
+                .frame(width: 200, height: 6)
             Text("settings.usage.used \(Int((used * 100).rounded()))")
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 72, alignment: .trailing)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
     }
 }
@@ -65,7 +75,8 @@ struct SettingsStateDot: View {
     }
 }
 
-/// Copies `text` to the pasteboard and says so for a moment.
+/// Copies `text` to the pasteboard and says so for a moment: a small bare button in the
+/// secondary colour beside what it copies.
 struct SettingsCopyButton: View {
     let text: String
     @State private var copied = false
@@ -77,11 +88,31 @@ struct SettingsCopyButton: View {
             copied = true
         } label: {
             Label(copied ? LocalizedStringKey("settings.copied") : LocalizedStringKey("action.copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 12))
         }
+        .buttonStyle(.borderless)
+        .foregroundStyle(.secondary)
+        .fixedSize()
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(for: .seconds(2))
             copied = false
+        }
+    }
+}
+
+/// An action that removes or clears: the system's bordered button with its title in red,
+/// grey while disabled, never a filled red (docs/mac.md § Design). The caller asks first
+/// where it should; a confirmation dialog's own button keeps the system's destructive style.
+struct SettingsDestructiveButton: View {
+    let title: LocalizedStringKey
+    let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(role: .destructive, action: action) {
+            Text(title)
+                .foregroundStyle(isEnabled ? Color.red : Color.secondary)
         }
     }
 }
@@ -104,7 +135,7 @@ struct SettingsErrorText: View {
     }
 }
 
-/// Monospaced chips that wrap: the chat agent's tools.
+/// Monospaced chips that wrap, on the `chip` colour: the chat agent's tools.
 struct SettingsChips: View {
     let names: [String]
 
@@ -115,7 +146,7 @@ struct SettingsChips: View {
                     .font(.system(size: 11).monospaced())
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(.fill.tertiary, in: Capsule())
+                    .background(Color.chip, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
         }
     }
@@ -168,6 +199,26 @@ struct SettingsFlowLayout: Layout {
             rows.append(row)
         }
         return rows
+    }
+}
+
+extension View {
+    /// A sheet's title at its top: 17 pt semibold at the sheet's 20 pt margin, the same in
+    /// every sheet of the settings, on one line: a long skill or subagent name is cut in its
+    /// middle, the name field showing it whole. What stands at its right takes its own font.
+    func settingsSheetTitle() -> some View {
+        font(.system(size: 17, weight: .semibold))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding([.horizontal, .top], 20)
+    }
+
+    /// A sheet's foot, under the hairline the sheet draws: a leading action, then Cancel and
+    /// the sheet's own action at the right, at the sheet's 20 pt margin.
+    func settingsSheetFoot() -> some View {
+        padding(.horizontal, 20)
+            .padding(.vertical, 16)
     }
 }
 

@@ -68,10 +68,12 @@ struct SettingsExtensionsSections: View {
         } header: {
             HStack {
                 Text("settings.skills")
+                    .settingsHeader()
                 Spacer()
                 Button("settings.skill.new", systemImage: "plus") { editing = .newSkill }
                     .buttonStyle(.borderless)
                     .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
             }
         } footer: {
             SettingsErrorText(message: model.error)
@@ -111,10 +113,12 @@ struct SettingsExtensionsSections: View {
             // The editors hang on this one view: a modifier on a section reaches each row.
             HStack {
                 Text("settings.subagents")
+                    .settingsHeader()
                 Spacer()
                 Button("settings.subagent.new", systemImage: "plus") { editing = .newSubagent }
                     .buttonStyle(.borderless)
                     .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
             }
             .sheet(item: $editing) { editing in
                 switch editing {
@@ -174,9 +178,7 @@ private struct SettingsEditorFoot: View {
                 Button("settings.agent.prompt.restore", action: restore)
                     .disabled(isDefault)
             } else if !isNew {
-                Button(role: .destructive, action: delete) {
-                    Text(deleteTitle).foregroundStyle(.red)
-                }
+                SettingsDestructiveButton(title: deleteTitle, action: delete)
             }
             Spacer()
             Button("action.cancel") { dismiss() }
@@ -185,7 +187,7 @@ private struct SettingsEditorFoot: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!canSave)
         }
-        .padding(16)
+        .settingsSheetFoot()
     }
 }
 
@@ -224,6 +226,8 @@ struct SettingsSkillEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            (skill.map { Text("settings.skill.title \($0.name)") } ?? Text("settings.skill.new"))
+                .settingsSheetTitle()
             Form {
                 Section {
                     TextField("settings.extension.name", text: $name)
@@ -237,8 +241,6 @@ struct SettingsSkillEditor: View {
                             .font(.system(size: 13))
                             .settingsEditorBox(placeholder: nil, isEmpty: description.isEmpty, height: 56)
                     }
-                } header: {
-                    skill.map { Text("settings.skill.title \($0.name)") } ?? Text("settings.skill.new")
                 } footer: {
                     if !name.isEmpty, !nameIsValid {
                         Text("settings.extension.name_rule")
@@ -268,6 +270,7 @@ struct SettingsSkillEditor: View {
                     }
                 } header: {
                     Text("settings.skill.body")
+                        .settingsHeader()
                 } footer: {
                     SettingsErrorText(message: error)
                 }
@@ -375,6 +378,8 @@ struct SettingsSubagentEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            (subagent.map { Text("settings.subagent.title \($0.name)") } ?? Text("settings.subagent.new"))
+                .settingsSheetTitle()
             Form {
                 Section {
                     TextField("settings.extension.name", text: $name)
@@ -397,8 +402,6 @@ struct SettingsSubagentEditor: View {
                             .font(.system(size: 13))
                             .settingsEditorBox(placeholder: nil, isEmpty: description.isEmpty, height: 56)
                     }
-                } header: {
-                    subagent.map { Text("settings.subagent.title \($0.name)") } ?? Text("settings.subagent.new")
                 } footer: {
                     if !name.isEmpty, !nameIsValid {
                         Text("settings.extension.name_rule")
@@ -445,6 +448,7 @@ struct SettingsSubagentEditor: View {
                     }
                 } header: {
                     Text("settings.agent.tools")
+                        .settingsHeader()
                 }
                 Section {
                     TextEditor(text: $prompt)
@@ -458,6 +462,7 @@ struct SettingsSubagentEditor: View {
                     }
                 } header: {
                     Text("settings.agent.prompt")
+                        .settingsHeader()
                 }
             }
             .formStyle(.grouped)
