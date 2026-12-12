@@ -130,8 +130,14 @@ private struct AccountRow: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openSettings) private var openSettings
 
+    /// The account's name; without one, the address before its `@`, the whole address being
+    /// in the menu.
     private var name: String {
-        app.me.map { $0.user.name?.isEmpty == false ? $0.user.name! : $0.user.email } ?? ""
+        guard let user = app.me?.user else { return "" }
+        if let name = user.name, !name.isEmpty {
+            return name
+        }
+        return String(user.email.prefix { $0 != "@" })
     }
 
     var body: some View {
@@ -167,9 +173,8 @@ private struct AccountRow: View {
                     }
                 }
                 .lineLimit(1)
-                // Ahead of the spacer, which would otherwise take half the row from a long name.
-                .layoutPriority(1)
-                Spacer(minLength: 4)
+                // All the row the avatar and the chevron leave, the name cut short last.
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)

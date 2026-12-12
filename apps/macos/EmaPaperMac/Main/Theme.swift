@@ -5,7 +5,8 @@ import SwiftUI
 extension Color {
     /// A row under the pointer.
     static let rowHover = Color("RowHover")
-    /// A selected row outside the sidebar, and a pressed one.
+    /// A selected row in a list of SwiftUI rows (the system's lists keep their own), and a
+    /// pressed one.
     static let rowSelected = Color("RowSelected")
     /// The reader's own message in the Agent.
     static let bubble = Color("Bubble")

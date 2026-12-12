@@ -76,11 +76,11 @@ A quiet, document-first window: a light sidebar beside a white content area, the
 - **Type.** The system font. UI text 13 pt, secondary 11–12 pt, section headers 11 pt semibold in the secondary colour, an empty state's title 17 pt semibold. The reader's prose at the web's sizes (web.md § Result viewer).
 - **Colour.** The system's label, background and separator colours, and four warm-neutral colour sets in the asset catalog, each with dark and increased-contrast variants:
   - `RowHover`, a row under the pointer;
-  - `RowSelected`, a selected row outside the sidebar, and a pressed one;
+  - `RowSelected`, a selected row in a list of SwiftUI rows (the palette, the outline, the composer's commands), and a pressed one;
   - `Bubble`, the reader's own message in the Agent;
   - `Chip`, a chip: an attachment, the composer's scope, a tag.
-  - The accent marks links, Send, a toggle that is on, and focus. It never fills a row or a message.
-- **Rows.** 13 pt text with a 15 pt symbol in the secondary colour, a rounded highlight (6 pt radius), hover shown with `RowHover`. The sidebar keeps the system's source-list selection.
+  - The accent marks links, Send, a toggle that is on, and focus. It fills no row and no message of the app's own; the system's lists keep their selection (below).
+- **Rows.** 13 pt text with a 15 pt symbol in the secondary colour, a rounded highlight (6 pt radius), hover shown with `RowHover`. The sidebar and the Files `Table` keep the system's selection, which takes the accent while the list has focus, as Finder's does.
 - **Reading and conversation columns** are centred at the reader's measure with room between lines, and draw no boxes around the text.
 - **Controls.** The system's at regular size: segmented controls, `Table`, the source list, popovers, sheets, menus. No iOS-sized hit targets, no bottom bar, no floating circles over content.
 - **Hover and pointer.** Rows and toolbar items show hover; links take the pointing hand.
@@ -93,7 +93,7 @@ A quiet, document-first window: a light sidebar beside a white content area, the
     - three action rows: New Document, Upload… and Search, which act and select nothing;
     - *Library*: All Files with the folder tree under it, then Recently Deleted with its count;
     - *Recent*: the documents last opened on this Mac, newest first, at most eight. The list is the app's, kept per account in its defaults and forgotten at sign-out; a document no longer in the library drops out of it;
-    - at the foot the account row: the avatar, the name and the plan (*name · Free*), whose menu holds the address, Usage, Settings… and Sign Out.
+    - at the foot the account row: the avatar, the name and the plan (*name · Free*), whose menu holds the address, Usage, Settings… and Sign Out. An account with no name shows its address before the `@`.
   - the content: the open folder, the Trash, or the open document.
   - Minimum size 900 × 600 pt; the frame is restored.
 - **Search** (⌘K, and the sidebar's Search row) opens a palette over the window: a field, and under it the library's folders and documents whose name holds the query, folders first, at most 50. With the query empty it lists the recent documents. The arrows move, Return opens the row, Escape or a click outside closes. Opening a folder goes to it; a document opens in the window. The Files search field still filters the open folder's rows.

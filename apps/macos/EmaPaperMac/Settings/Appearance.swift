@@ -9,6 +9,15 @@ extension SettingsTheme {
         }
     }
 
+    /// The app's appearance for the theme; nil gives it back to the system.
+    var appearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+    }
+
     var title: LocalizedStringKey {
         switch self {
         case .system: "settings.theme.system"
@@ -41,6 +50,11 @@ private struct SettingsAppearance: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.preferredColorScheme(AppearanceSettings.shared.theme(for: model.me?.user.id ?? model.cachedUserID).colorScheme)
+        let theme = AppearanceSettings.shared.theme(for: model.me?.user.id ?? model.cachedUserID)
+        // The app's appearance, not each window's `preferredColorScheme`: a window kept the last
+        // scheme set once *System* asked for nil again, and stayed dark on a light Mac.
+        content.onChange(of: theme, initial: true) {
+            NSApp.appearance = theme.appearance
+        }
     }
 }
