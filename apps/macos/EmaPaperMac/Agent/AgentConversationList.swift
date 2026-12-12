@@ -43,17 +43,17 @@ struct AgentConversationList: View {
                         LazyVStack(spacing: 0) {
                             ForEach(model.conversations) { conversation in
                                 row(conversation)
-                                    .id(Stop.row(conversation.id))
                             }
                         }
                         .padding(5)
                     }
                     .frame(maxHeight: 340)
                     .fixedSize(horizontal: false, vertical: model.conversations.count < 10)
-                    // The row the keys reach comes into view.
+                    // The row the keys reach comes into view, by its conversation's id, which a
+                    // lazy stack finds before it has built the row.
                     .onChange(of: active) { _, stop in
-                        if case .row = stop {
-                            proxy.scrollTo(stop)
+                        if case .row(let id) = stop {
+                            proxy.scrollTo(id)
                         }
                     }
                 }

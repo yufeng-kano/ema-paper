@@ -351,7 +351,8 @@ private struct AgentMessageEditor: View {
     private var model: AgentModel { context.model }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        // The message's own spacing, so the chips stay where they stood under the bubble.
+        VStack(alignment: .trailing, spacing: 5) {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if let command = message.command {
                     Text(verbatim: "/\(command)")

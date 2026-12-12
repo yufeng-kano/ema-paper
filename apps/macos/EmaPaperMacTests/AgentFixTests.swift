@@ -10,9 +10,10 @@ import Testing
 /// folder change carries what the reader did, and a closed window's store goes. Every answer
 /// is a stub; a message is only ever sent to one.
 @Suite(.serialized) struct AgentFixTests {
-    /// The library's and documents 21 and 22's stubs, signed in and read.
-    @MainActor static func signedIn(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = []) async throws -> (AppModel, LibraryModel) {
-        let app = AgentScreenTests.app(recording: requests, slow: slow)
+    /// The library's and documents 21 and 22's stubs, signed in and read; `answers` as
+    /// `AgentScreenTests.app` takes them.
+    @MainActor static func signedIn(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = [], answers: [String: String] = [:]) async throws -> (AppModel, LibraryModel) {
+        let app = AgentScreenTests.app(recording: requests, slow: slow, answers: answers)
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
@@ -61,14 +62,6 @@ import Testing
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
-        ))
-    }
-
-    /// Escape in `window`.
-    @MainActor static func escapeKey(_ window: NSWindow) throws -> NSEvent {
-        try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
         ))
     }
 
@@ -317,6 +310,33 @@ import Testing
             step.keys.forEach(window.sendEvent)
             try await Self.wait { picked == step.picked && started == step.started }
         }
+    }
+
+    /// In a list longer than its popover, the row the keys reach comes into view: End, then ↑
+    /// to the last row, scrolls the list off its top.
+    @Test @MainActor func theListScrollsToTheActiveRow() async throws {
+        let rows = (1...20).map { #"{"id": \#($0), "title": "對話 \#($0)", "model": "m-1", "updated_at": "2026-12-10T15:00:00Z"}"# }
+        let (app, _) = try await Self.signedIn(answers: ["/api/library/conversations": #"{"conversations": [\#(rows.joined(separator: ", "))]}"#])
+        let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+        model.me = app.me
+        let list = AgentConversationList(model: model, onPick: { _ in }, onNew: {})
+        let controller = NSHostingController(rootView: list.environment(app))
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.orderFrontRegardless()
+        defer { Self.close(window) }
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap(scrollView(in:)).first
+        }
+        try await Self.wait { model.conversations.count == 20 && !model.isLoading && window.firstResponder is NSView && window.contentView.flatMap(scrollView(in:)) != nil }
+        let scroll = try #require(window.contentView.flatMap(scrollView(in:)))
+        #expect(scroll.contentView.bounds.minY < 1)
+        window.sendEvent(try Self.functionKey(119, NSEndFunctionKey, in: window))
+        window.sendEvent(try Self.functionKey(126, NSUpArrowFunctionKey, in: window))
+        try await Self.wait { scroll.contentView.bounds.minY > 100 }
     }
 
     // MARK: A folder change

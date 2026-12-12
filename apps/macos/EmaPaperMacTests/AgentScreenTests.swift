@@ -536,7 +536,10 @@ import Testing
         try await AgentFixTests.wait { shownPopover() != nil }
         let escaped = try #require(shownPopover())
         try await AgentFixTests.wait { escaped.firstResponder is NSView }
-        escaped.sendEvent(try AgentFixTests.escapeKey(escaped))
+        escaped.sendEvent(try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: escaped.windowNumber,
+            context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+        )))
         try await AgentFixTests.wait { !escaped.isVisible }
         // Closed, the column takes its items with it; the inspector keeps its content.
         state.showsAgent = false
