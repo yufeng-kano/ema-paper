@@ -60,17 +60,32 @@ struct SettingsUsagePane: View {
     private func planSection(_ billing: BillingAnswer) -> some View {
         let plan = billing.plan
         Section {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: planName(plan.id))
-                    .font(.system(size: 13, weight: .medium))
-                Text(verbatim: [
-                    String(localized: "settings.usage.plan.credits \(plan.credits.settingsCredits)"),
-                    String(localized: "settings.usage.plan.storage \(plan.storageBytes.settingsBytes)"),
-                    String(localized: "settings.usage.plan.jobs \(plan.maxJobs)"),
-                    plan.sandbox ? String(localized: "settings.usage.plan.sandbox") : String(localized: "settings.usage.plan.no_sandbox"),
-                ].joined(separator: " · "))
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+            // The subscription's state at the row's right, where the plan reads as what it
+            // is: a cancelled plan does not pass for one that renews.
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: planName(plan.id))
+                    Text(verbatim: [
+                        String(localized: "settings.usage.plan.credits \(plan.credits.settingsCredits)"),
+                        String(localized: "settings.usage.plan.storage \(plan.storageBytes.settingsBytes)"),
+                        String(localized: "settings.usage.plan.jobs \(plan.maxJobs)"),
+                        plan.sandbox ? String(localized: "settings.usage.plan.sandbox") : String(localized: "settings.usage.plan.no_sandbox"),
+                    ].joined(separator: " · "))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                if let subscription = billing.subscription, subscription.isLive {
+                    Group {
+                        if subscription.cancelAtPeriodEnd {
+                            Text("settings.usage.plan.cancelled \(subscription.periodEnd?.settingsDay ?? "—")")
+                        } else if let end = subscription.periodEnd {
+                            Text("settings.usage.plan.renews \(end.settingsDay)")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                }
             }
             .padding(.vertical, 3)
         } header: {
@@ -89,16 +104,15 @@ struct SettingsUsagePane: View {
         }
     }
 
-    /// The lines under the plan: the subscription's state, the granted days, a stale answer.
+    /// The lines under the plan: what a lapsed or cancelled subscription means, the granted
+    /// days, a stale answer. The row says the state itself.
     private func planFacts(_ billing: BillingAnswer) -> [String] {
         var facts: [String] = []
         if let subscription = billing.subscription {
             if !subscription.isLive {
                 facts.append(String(localized: "settings.usage.lapsed \(subscription.status)"))
             } else if subscription.cancelAtPeriodEnd {
-                facts.append(String(localized: "settings.usage.cancel_at_end \(subscription.periodEnd?.settingsDay ?? "—")"))
-            } else if let end = subscription.periodEnd {
-                facts.append(String(localized: "settings.usage.renews \(end.settingsDay)"))
+                facts.append(String(localized: "settings.usage.cancel_then_free"))
             }
         }
         if let grant = billing.planGrant {
@@ -144,21 +158,21 @@ struct SettingsUsagePane: View {
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 SettingsErrorText(message: model.billingError)
-                HStack(spacing: 6) {
+                // The time of the last read as a note, Refresh as a button at the right.
+                HStack(alignment: .center) {
                     if let updated = model.lastUpdated {
                         Text("settings.usage.updated \(updated.formatted(date: .omitted, time: .shortened))")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                     }
-                    Button {
+                    Spacer()
+                    Button("settings.refresh", systemImage: "arrow.clockwise") {
                         Task { await model.load() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
                     }
-                    .buttonStyle(.borderless)
+                    .controlSize(.small)
                     .disabled(model.isLoading)
                     .help(Text("settings.refresh"))
-                    .accessibilityLabel(Text("settings.refresh"))
                 }
-                .settingsFooter()
             }
         }
     }
@@ -323,16 +337,16 @@ struct SettingsUsagePane: View {
     }
 }
 
-/// A pack: a dot lit while it still gives credits, when it came and when it expires, and
-/// what it granted, spent and has left. Where it came from is not said: a bought, a
-/// redeemed and a granted pack each read *Added {date}* (docs/ios-settings.md § Usage).
+/// A pack: when it came and when it expires, what it granted and spent, and its state at
+/// the right as a word with its dot: what it has left, lit while it still gives credits, or
+/// *Refunded* or *Expired*. What is left reads first, the granted and spent in the secondary
+/// colour. Where it came from is not said: a bought, a redeemed and a granted pack each read
+/// *Added {date}* (docs/ios-settings.md § Usage).
 private struct SettingsPackRow: View {
     let pack: BillingAnswer.Pack
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            SettingsStateDot(lit: pack.active)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
             VStack(alignment: .leading, spacing: 2) {
                 Text("settings.usage.pack.added \(pack.purchasedAt?.settingsDay ?? "—")")
                     .font(.system(size: 13))
@@ -342,24 +356,27 @@ private struct SettingsPackRow: View {
             }
             Spacer(minLength: 12)
             Text("settings.usage.pack.granted \(pack.credits.settingsCredits)")
+                .foregroundStyle(.secondary)
                 .fixedSize()
                 .frame(minWidth: 84, alignment: .trailing)
             Text("settings.usage.pack.spent \(pack.spent.settingsCredits)")
                 .foregroundStyle(.secondary)
                 .fixedSize()
                 .frame(minWidth: 84, alignment: .trailing)
-            Group {
+            HStack(spacing: 6) {
+                SettingsStateDot(lit: pack.active)
                 if pack.status == "refunded" {
                     Text("settings.usage.pack.refunded")
+                        .foregroundStyle(.secondary)
                 } else if !pack.active {
                     Text("settings.usage.pack.expired")
+                        .foregroundStyle(.secondary)
                 } else {
                     Text("settings.usage.pack.left \(pack.remaining.settingsCredits)")
                 }
             }
-            .foregroundStyle(.secondary)
             .fixedSize()
-            .frame(minWidth: 84, alignment: .trailing)
+            .frame(minWidth: 96, alignment: .trailing)
         }
         .font(.system(size: 12).monospacedDigit())
         .accessibilityElement(children: .combine)
@@ -381,6 +398,7 @@ struct SettingsPacksSheet: View {
                     .foregroundStyle(.secondary)
             }
             .settingsSheetTitle()
+            // As tall as the packs it lists, up to a height it then scrolls in.
             Form {
                 Section {
                     ForEach(packs.items) { pack in
@@ -392,6 +410,7 @@ struct SettingsPacksSheet: View {
                 }
             }
             .formStyle(.grouped)
+            .frame(maxHeight: 440)
             Divider()
             HStack {
                 Spacer()
@@ -400,6 +419,7 @@ struct SettingsPacksSheet: View {
             }
             .settingsSheetFoot()
         }
-        .frame(width: 620, height: 480)
+        .frame(width: 620)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

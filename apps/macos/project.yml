@@ -34,9 +34,6 @@ targets:
       - path: EmaPaperMac
       # The model layer the iOS app shares (docs/mac.md § Code).
       - path: ../shared/EmaCore
-      # The licences of what the app bundles, shown under Account.
-      - path: ../../THIRD_PARTY_NOTICES
-        buildPhase: resources
     entitlements:
       path: EmaPaperMac/EmaPaperMac.entitlements
       properties:

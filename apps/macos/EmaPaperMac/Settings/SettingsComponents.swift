@@ -34,8 +34,9 @@ struct SettingsUsageBar: View {
     var body: some View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
+                // The regular weight of every row title in the settings' forms.
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13))
                 ForEach(lines, id: \.self) { line in
                     Text(verbatim: line)
                         .font(.system(size: 11))

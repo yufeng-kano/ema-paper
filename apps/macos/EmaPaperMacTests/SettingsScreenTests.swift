@@ -96,7 +96,7 @@ import Testing
                 store.preferences.autoConvert != nil
             }
             #expect(store.preferences.defaultView == "markdown")
-            try await ScreenTests.show("settings-account\(suffix)", SettingsAccountPane(), app: app, size: CGSize(width: 680, height: 420), dark: dark) { app.me != nil }
+            try await ScreenTests.show("settings-account\(suffix)", SettingsAccountPane(), app: app, size: CGSize(width: 680, height: 480), dark: dark) { app.me != nil }
             try await ScreenTests.show("settings-mcp\(suffix)", SettingsMCPPane(), app: app, size: CGSize(width: 680, height: 400), dark: dark) { true }
             Self.expectOnlyReads(seen)
         }
@@ -193,9 +193,16 @@ import Testing
             try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
             try await ScreenTests.show("settings-delete-account\(suffix)", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: dark) { true }
             try await ScreenTests.show("ai-consent\(suffix)", AIConsentSheet {}, app: app, size: CGSize(width: 460, height: 380), dark: dark) { true }
-            try await ScreenTests.show("settings-notices\(suffix)", SettingsNoticesSheet(), app: app, size: CGSize(width: 620, height: 520), dark: dark) { true }
-            try await ScreenTests.show("settings-packs\(suffix)", SettingsPacksSheet(packs: packs), app: app, size: CGSize(width: 620, height: 480), dark: dark) { true }
+            try await ScreenTests.show("settings-notices\(suffix)", SettingsNoticesSheet(), app: app, size: CGSize(width: 680, height: 560), dark: dark) { true }
+            try await ScreenTests.show("settings-packs\(suffix)", SettingsPacksSheet(packs: packs), app: app, size: CGSize(width: 620, height: 300), dark: dark) { true }
         }
+        // A long list scrolls inside the sheet, which grows no taller than its cap.
+        let items = (1...12).map { month in
+            let day = String(format: "%02d", 13 - month)
+            return #"{"id": "p\#(month)", "credits": 500, "spent": \#(month * 20), "remaining": \#(500 - month * 20), "status": "paid", "active": \#(month <= 4), "purchased_at": "2026-\#(day)-02T10:00:00Z", "expires_at": "2027-\#(day)-01T00:00:00Z"}"#
+        }
+        let many = try APIClient.decoder.decode(BillingAnswer.Packs.self, from: Data(#"{"remaining": 1800, "expires_at": null, "items": [\#(items.joined(separator: ", "))]}"#.utf8))
+        try await ScreenTests.show("settings-packs-many", SettingsPacksSheet(packs: many), app: app, size: CGSize(width: 620, height: 300)) { true }
         // Read only: the editor's *view only* note and bash greyed out with its own note.
         var readOnly = subagent
         readOnly.writes = false
@@ -203,13 +210,25 @@ import Testing
         Self.expectOnlyReads(seen)
     }
 
-    /// The whole window on the account menu's *Usage*: the request is taken and cleared.
-    /// Outside a Settings scene the tabs draw as a tab view, not in a toolbar.
+    /// The notices are the Mac app's own: SwiftMath, iosMath and SwiftMath's math fonts, each
+    /// with its licence text, and nothing of the web app's or the iOS app's.
+    @Test @MainActor func noticesAreTheMacApps() {
+        let sections = SettingsNoticesSheet.sections
+        #expect(sections.map(\.title) == ["SwiftMath 1.8.0", "iosMath", "Math fonts under the SIL Open Font License 1.1", "Math fonts under the GUST Font License"])
+        #expect(sections.allSatisfy { !$0.about.isEmpty && ($0.text.contains("Permission") || $0.text.contains("GUST Font License")) })
+        for section in sections {
+            #expect(!["apps/", "docs/", "pdfjs"].contains { section.about.contains($0) || section.text.contains($0) }, "\(section.title)")
+        }
+    }
+
+    /// The whole window on the account menu's *Usage*: the request is taken and cleared. A
+    /// test window cannot be a Settings scene, whose tabs are its toolbar's buttons: in the
+    /// window's `.preference` toolbar the tab view draws them as one segmented control.
     @Test @MainActor func theWindowOpensOnTheRequestedTab() async throws {
         let (app, seen) = Self.app()
         await app.loadMe()
         SettingsTab.requested = .usage
-        try await ScreenTests.show("settings-window", SettingsWindow(), app: app, size: CGSize(width: 680, height: 700)) {
+        try await ScreenTests.show("settings-window", SettingsWindow(), app: app, size: CGSize(width: 680, height: 700), toolbarStyle: .preference) {
             SettingsTab.requested == nil && seen.withLock { $0.contains("GET /api/billing") }
         }
         #expect(SettingsTab.requested == nil)
@@ -220,7 +239,7 @@ import Testing
     @Test @MainActor func signedOutSendsNothing() async throws {
         let (app, seen) = Self.app()
         await app.signOut()
-        try await ScreenTests.show("settings-signed-out", SettingsWindow(), app: app, size: CGSize(width: 680, height: 330)) { true }
+        try await ScreenTests.show("settings-signed-out", SettingsWindow(), app: app, size: CGSize(width: 680, height: 360), toolbarStyle: .preference) { true }
         #expect(seen.withLock { $0.allSatisfy { !$0.hasPrefix("GET") } })
     }
 }

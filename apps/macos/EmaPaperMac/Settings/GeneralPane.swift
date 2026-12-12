@@ -46,6 +46,7 @@ struct SettingsGeneralPane: View {
                             openURL(url)
                         }
                     } label: {
+                        // The glyph of what leaves the app, as the Account tab's web pages have it.
                         HStack(spacing: 4) {
                             Text(verbatim: languageName)
                             Image(systemName: "arrow.up.forward.app")
@@ -58,8 +59,14 @@ struct SettingsGeneralPane: View {
                 Text("settings.appearance")
                     .settingsHeader()
             } footer: {
-                Text("settings.language.footer_mac")
-                    .settingsFooter()
+                VStack(alignment: .leading, spacing: 3) {
+                    // The theme is the account's: signed out it is the system's, and says why.
+                    if !app.isSignedIn {
+                        Text("settings.theme.signed_out")
+                    }
+                    Text("settings.language.footer_mac")
+                }
+                .settingsFooter()
             }
             Section {
                 LabeledContent("settings.margins") {
