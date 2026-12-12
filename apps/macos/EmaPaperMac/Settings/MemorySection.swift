@@ -76,12 +76,8 @@ struct SettingsMemorySections: View {
                     Task { await agents.setBool("chat", "memory_paused", pause, \.memoryPaused) }
                 }
                 .disabled(agents.agent("chat") == nil)
-                Button(role: .destructive) {
-                    confirmsClear = true
-                } label: {
-                    Text("settings.memory.clear").foregroundStyle(memories.memories.isEmpty ? Color.secondary : Color.red)
-                }
-                .disabled(memories.memories.isEmpty)
+                SettingsDestructiveButton(title: "settings.memory.clear") { confirmsClear = true }
+                    .disabled(memories.memories.isEmpty)
             }
             .sheet(item: $editing) { editing in
                 SettingsMemoryEditor(model: memories, editing: editing, maxChars: maxChars)
@@ -107,6 +103,7 @@ struct SettingsMemorySections: View {
             }
         } header: {
             Text("settings.memory")
+                .settingsHeader()
         } footer: {
             VStack(alignment: .leading, spacing: 3) {
                 SettingsErrorText(message: memories.error)
@@ -178,9 +175,10 @@ private struct SettingsMemoryRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 kindTitle(item.kind)
                     .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(.fill.tertiary, in: Capsule())
+                    .background(Color.chip, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
                     if item.pinned {
                         Image(systemName: "pin.fill")
@@ -259,6 +257,8 @@ struct SettingsMemoryEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Text(existing == nil ? LocalizedStringKey("settings.memory.add") : LocalizedStringKey("settings.memory.edit_title"))
+                .settingsSheetTitle()
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
@@ -278,8 +278,6 @@ struct SettingsMemoryEditor: View {
                             Text("settings.memory.scope.all").tag(true)
                         }
                     }
-                } header: {
-                    Text(existing == nil ? LocalizedStringKey("settings.memory.add") : LocalizedStringKey("settings.memory.edit"))
                 } footer: {
                     HStack(alignment: .top) {
                         SettingsErrorText(message: error)
@@ -298,7 +296,7 @@ struct SettingsMemoryEditor: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(isSaving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
             }
-            .padding(16)
+            .settingsSheetFoot()
         }
         .frame(width: 480)
         .fixedSize(horizontal: false, vertical: true)

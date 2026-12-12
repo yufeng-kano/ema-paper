@@ -126,6 +126,7 @@ struct SettingsPromptSheet: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(isSaving || text == saved || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
             }
+            .padding(.top, 8)
         }
         .padding(20)
         .frame(width: 640)
@@ -227,8 +228,9 @@ struct SettingsInstructionsRows: View {
             Spacer()
             Button("action.cancel") { reset() }
                 .disabled(!textChanged && !languagesChanged)
+            // Bordered, not filled: in a form the accent is kept for links, a switch that is on
+            // and focus (docs/mac.md § Design, *Colour*). A sheet's Save keeps the default fill.
             Button("action.save") { save() }
-                .buttonStyle(.borderedProminent)
                 .disabled(isSaving || (!textChanged && !languagesChanged) || (textChanged && isOver))
         }
     }
@@ -274,6 +276,8 @@ struct SettingsContextSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            Text("settings.agent.receives")
+                .settingsSheetTitle()
             Form {
                 if let context = model.context {
                     Section {
@@ -289,6 +293,7 @@ struct SettingsContextSheet: View {
                 } else {
                     Section {
                         ProgressView()
+                            .controlSize(.small)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -296,13 +301,11 @@ struct SettingsContextSheet: View {
             .formStyle(.grouped)
             Divider()
             HStack {
-                Text("settings.agent.receives")
-                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button("action.done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(16)
+            .settingsSheetFoot()
         }
         .frame(width: 560, height: 520)
         .task { await model.loadContext(locale: locale) }
@@ -359,6 +362,7 @@ struct SettingsMemoryFileSection: View {
             // model holds an earlier read: Save would write an empty text over the file.
             if base == nil, model.memoryFileError == nil {
                 ProgressView()
+                    .controlSize(.small)
                     .frame(maxWidth: .infinity)
             } else {
                 TextEditor(text: $text)
@@ -373,8 +377,8 @@ struct SettingsMemoryFileSection: View {
                 SettingsCharCount(count: settingsLength(text), max: model.memoryFile?.maxChars)
                 Button("action.cancel") { text = base ?? "" }
                     .disabled(text == (base ?? ""))
+                // Bordered, as the instructions' Save.
                 Button("action.save") { save() }
-                    .buttonStyle(.borderedProminent)
                     .disabled(isSaving || base == nil || text == base || isOver)
             }
             .task {
@@ -388,6 +392,7 @@ struct SettingsMemoryFileSection: View {
             }
         } header: {
             Text("settings.memory_file")
+                .settingsHeader()
         } footer: {
             Text("settings.memory_file.description")
                 .settingsFooter()

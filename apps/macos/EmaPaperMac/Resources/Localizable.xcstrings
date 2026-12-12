@@ -7373,6 +7373,23 @@
         }
       }
     },
+    "settings.memory.edit_title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit Memory"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "編輯記憶"
+          }
+        }
+      }
+    },
     "settings.memory.empty": {
       "localizations": {
         "en": {

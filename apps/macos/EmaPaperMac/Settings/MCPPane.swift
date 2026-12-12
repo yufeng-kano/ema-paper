@@ -27,23 +27,27 @@ struct SettingsMCPPane: View {
                     Text("settings.mcp.endpoint")
                     Spacer()
                     Text("settings.mcp.eyebrow")
-                        .font(.system(size: 11, weight: .regular))
-                        .foregroundStyle(.secondary)
+                        .fontWeight(.regular)
                 }
+                .settingsHeader()
             }
-            Section("settings.mcp.how") {
+            Section {
                 let steps: [LocalizedStringKey] = ["settings.mcp.step1", "settings.mcp.step2", "settings.mcp.step3"]
                 ForEach(steps.indices, id: \.self) { index in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(verbatim: (index + 1).formatted())
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
                             .frame(width: 20, height: 20)
-                            .background(.fill.secondary, in: Circle())
+                            .background(Color.chip, in: Circle())
                         Text(steps[index])
+                            .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.vertical, 2)
                 }
+            } header: {
+                Text("settings.mcp.how")
+                    .settingsHeader()
             }
         }
         .formStyle(.grouped)

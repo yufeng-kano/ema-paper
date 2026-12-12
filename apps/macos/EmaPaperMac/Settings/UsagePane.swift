@@ -26,6 +26,7 @@ struct SettingsUsagePane: View {
             } else {
                 Section {
                     ProgressView()
+                        .controlSize(.small)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -59,9 +60,9 @@ struct SettingsUsagePane: View {
     private func planSection(_ billing: BillingAnswer) -> some View {
         let plan = billing.plan
         Section {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: planName(plan.id))
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .medium))
                 Text(verbatim: [
                     String(localized: "settings.usage.plan.credits \(plan.credits.settingsCredits)"),
                     String(localized: "settings.usage.plan.storage \(plan.storageBytes.settingsBytes)"),
@@ -71,9 +72,10 @@ struct SettingsUsagePane: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, 3)
         } header: {
             Text("settings.usage.plan")
+                .settingsHeader()
         } footer: {
             let facts = planFacts(billing)
             if !facts.isEmpty {
@@ -138,6 +140,7 @@ struct SettingsUsagePane: View {
             }
         } header: {
             Text("settings.usage.limits")
+                .settingsHeader()
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 SettingsErrorText(message: model.billingError)
@@ -198,9 +201,10 @@ struct SettingsUsagePane: View {
                 Text("settings.usage.packs")
                 Spacer()
                 Text("settings.usage.packs.left \(billing.packs.remaining.settingsCredits)")
-                    .font(.system(size: 12, weight: .regular).monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .fontWeight(.regular)
+                    .monospacedDigit()
             }
+            .settingsHeader()
         } footer: {
             Text("settings.usage.packs.footer")
                 .settingsFooter()
@@ -252,6 +256,7 @@ struct SettingsUsagePane: View {
             }
         } header: {
             Text("settings.rates")
+                .settingsHeader()
         } footer: {
             Text("settings.rates.footer")
                 .settingsFooter()
@@ -297,18 +302,22 @@ struct SettingsUsagePane: View {
                             .disabled(model.isActing)
                         }
                         // Asks first: installed packages and shell state go.
-                        Button("settings.sandbox.reset", role: .destructive) { confirmsReset = true }
+                        SettingsDestructiveButton(title: "settings.sandbox.reset") { confirmsReset = true }
                             .disabled(model.isActing)
                     }
                 }
             } header: {
                 Text("settings.sandbox")
+                    .settingsHeader()
             } footer: {
                 SettingsErrorText(message: model.sandboxError)
             }
         } else if let error = model.sandboxError {
-            Section("settings.sandbox") {
+            Section {
                 SettingsErrorText(message: error)
+            } header: {
+                Text("settings.sandbox")
+                    .settingsHeader()
             }
         }
     }
@@ -326,6 +335,7 @@ private struct SettingsPackRow: View {
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
             VStack(alignment: .leading, spacing: 2) {
                 Text("settings.usage.pack.added \(pack.purchasedAt?.settingsDay ?? "—")")
+                    .font(.system(size: 13))
                 Text("settings.usage.pack.expires \(pack.expiresAt?.settingsDay ?? "—")")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -363,18 +373,18 @@ private struct SettingsPacksSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("settings.usage.packs")
+                Spacer()
+                Text("settings.usage.packs.left \(packs.remaining.settingsCredits)")
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            .settingsSheetTitle()
             Form {
                 Section {
                     ForEach(packs.items) { pack in
                         SettingsPackRow(pack: pack)
-                    }
-                } header: {
-                    HStack {
-                        Text("settings.usage.packs")
-                        Spacer()
-                        Text("settings.usage.packs.left \(packs.remaining.settingsCredits)")
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
                     }
                 } footer: {
                     Text("settings.usage.packs.footer")
@@ -388,7 +398,7 @@ private struct SettingsPacksSheet: View {
                 Button("action.done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(16)
+            .settingsSheetFoot()
         }
         .frame(width: 620, height: 480)
     }

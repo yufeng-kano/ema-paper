@@ -34,6 +34,7 @@ struct SettingsPreferencesPane: View {
                 }
             } header: {
                 Text("settings.preferences.title")
+                    .settingsHeader()
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     SettingsErrorText(message: model.error)

@@ -56,6 +56,7 @@ struct SettingsGeneralPane: View {
                 }
             } header: {
                 Text("settings.appearance")
+                    .settingsHeader()
             } footer: {
                 Text("settings.language.footer_mac")
                     .settingsFooter()
@@ -76,6 +77,7 @@ struct SettingsGeneralPane: View {
                 }
             } header: {
                 Text("settings.reader")
+                    .settingsHeader()
             } footer: {
                 Text("settings.margins.footer")
                     .settingsFooter()
@@ -87,6 +89,14 @@ struct SettingsGeneralPane: View {
 }
 
 extension View {
+    /// A group's title over its box: 11 pt semibold in the secondary colour, as the sidebar's
+    /// sections (docs/mac.md § Design, *Type*). What stands at its right takes the regular
+    /// weight.
+    func settingsHeader() -> some View {
+        font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+    }
+
     /// A group's line under its box, at the Mac's secondary size.
     func settingsFooter() -> some View {
         font(.system(size: 11))

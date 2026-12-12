@@ -13,15 +13,15 @@ struct SettingsAccountPane: View {
         Form {
             if let me = app.me {
                 Section {
+                    // The initial on a chip, as the sidebar's account row draws it.
                     HStack(spacing: 12) {
                         let name = me.user.name?.isEmpty == false ? me.user.name! : me.user.email
                         Text(verbatim: String(name.prefix(1)).uppercased())
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 40, height: 40)
-                            .background(Color.secondary, in: Circle())
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(width: 36, height: 36)
+                            .background(Color.chip, in: Circle())
                             .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: 1) {
                             Text(verbatim: name)
                                 .font(.system(size: 13, weight: .semibold))
                             Text(verbatim: me.user.email)
@@ -30,7 +30,7 @@ struct SettingsAccountPane: View {
                                 .textSelection(.enabled)
                         }
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 4)
                     // The server names a plan by its id (`pro`): shown as a name.
                     LabeledContent("account.plan", value: me.plan.localizedCapitalized)
                     LabeledContent("account.credits", value: me.creditsRemaining.settingsCredits)
@@ -48,6 +48,7 @@ struct SettingsAccountPane: View {
             } else {
                 Section {
                     ProgressView()
+                        .controlSize(.small)
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -64,13 +65,11 @@ struct SettingsAccountPane: View {
             }
             if app.isSignedIn {
                 Section {
+                    // Sign Out at the right, where a group's action stands; Delete Account
+                    // apart at the left, in red.
                     HStack {
-                        Button(role: .destructive) {
-                            showsDelete = true
-                        } label: {
-                            Text("account.delete").foregroundStyle(.red)
-                        }
-                        .disabled(app.me == nil)
+                        SettingsDestructiveButton(title: "account.delete") { showsDelete = true }
+                            .disabled(app.me == nil)
                         Spacer()
                         Button("account.sign_out") {
                             Task { await app.signOut() }
@@ -111,7 +110,11 @@ private struct SettingsNoticesSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("account.acknowledgements")
+                .settingsSheetTitle()
+                .padding(.bottom, 12)
+            Divider()
             ScrollView {
                 Text(verbatim: Bundle.main.url(forResource: "THIRD_PARTY_NOTICES", withExtension: nil)
                     .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
@@ -122,13 +125,11 @@ private struct SettingsNoticesSheet: View {
             }
             Divider()
             HStack {
-                Text("account.acknowledgements")
-                    .font(.system(size: 13, weight: .semibold))
                 Spacer()
                 Button("action.done") { dismiss() }
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(16)
+            .settingsSheetFoot()
         }
         .frame(width: 620, height: 520)
     }
@@ -151,21 +152,26 @@ struct SettingsDeleteAccountSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 28))
+                .font(.system(size: 24))
                 .foregroundStyle(.red)
                 .accessibilityHidden(true)
             Text("account.delete.title")
                 .font(.system(size: 17, weight: .semibold))
+                .padding(.top, 12)
             Text("account.delete.body")
                 .font(.system(size: 13))
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
             TextField("account.delete.field", text: $typedEmail)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .disabled(isDeleting)
+                .padding(.top, 16)
             SettingsErrorText(message: error)
+                .padding(.top, 8)
             HStack {
                 if isDeleting {
                     ProgressView()
@@ -175,12 +181,12 @@ struct SettingsDeleteAccountSheet: View {
                 Button("action.cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(isDeleting)
-                Button("account.delete", role: .destructive) { delete() }
+                SettingsDestructiveButton(title: "account.delete") { delete() }
                     .disabled(isDeleting || !matches)
             }
-            .padding(.top, 6)
+            .padding(.top, 20)
         }
-        .padding(24)
+        .padding(20)
         .frame(width: 460)
         // A request in flight would go on after the reader thought they had backed out.
         .interactiveDismissDisabled(isDeleting)

@@ -28,6 +28,7 @@ struct SettingsKeysPane: View {
                         }
                     } else if model.error == nil {
                         ProgressView()
+                            .controlSize(.small)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -45,7 +46,7 @@ struct SettingsKeysPane: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("settings.keys.revoke", role: .destructive) { revoking = key }
+                        SettingsDestructiveButton(title: "settings.keys.revoke") { revoking = key }
                     }
                     .padding(.vertical, 2)
                     .contextMenu {
@@ -54,20 +55,24 @@ struct SettingsKeysPane: View {
                 }
             } header: {
                 Text("settings.keys.active")
+                    .settingsHeader()
             } footer: {
                 SettingsErrorText(message: model.error)
             }
+            // The example with Copy beside it, as the MCP endpoint has it.
             Section {
-                Text(verbatim: curlExample)
-                    .font(.system(size: 11).monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack {
-                    Spacer()
+                HStack(alignment: .top, spacing: 12) {
+                    Text(verbatim: curlExample)
+                        .font(.system(size: 11).monospaced())
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     SettingsCopyButton(text: curlExample)
                 }
+                .padding(.vertical, 2)
             } header: {
                 Text("settings.keys.rest")
+                    .settingsHeader()
             }
         }
         .formStyle(.grouped)
