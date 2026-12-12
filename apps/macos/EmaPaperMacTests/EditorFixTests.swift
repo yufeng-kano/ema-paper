@@ -540,6 +540,29 @@ import Testing
         #expect(model.text(.document).contains("Masked image modeling needs"))
     }
 
+    /// Inline code's room stays at the code's two ends while the open block is typed in:
+    /// the character typed beside it is restyled, not left with the room it inherited.
+    @Test @MainActor func inlineCodeRoomFollowsTyping() async throws {
+        let app = Self.app(document: "Use `DINO` here.", notes: "")
+        let (model, controller, window) = await Self.laidOut(app, .document)
+        defer { window.close() }
+        let block = try await Self.open(controller, model, at: "Use `DINO` here.")
+        let storage = try #require(controller.textView.textStorage)
+        let dino = (storage.string as NSString).range(of: "DINO", options: [], range: block)
+        controller.textView.insertText("S", replacementRange: NSRange(location: NSMaxRange(dino), length: 0))
+        var code: [NSRange] = []
+        var kerned: [Int] = []
+        let whole = NSRange(location: 0, length: storage.length)
+        storage.enumerateAttribute(.emaMarks, in: whole) { value, run, _ in
+            if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) { code.append(run) }
+        }
+        storage.enumerateAttribute(.kern, in: whole) { value, run, _ in
+            if (value as? CGFloat ?? 0) != 0 { kerned.append(contentsOf: run.location..<NSMaxRange(run)) }
+        }
+        let run = try #require(code.count == 1 ? code.first : nil)
+        #expect(kerned == [run.location - 1, NSMaxRange(run) - 1])
+    }
+
     // MARK: Dropping blocks
 
     /// The handle's drag of the blocks `first` to `last`, as `startDrag` begins it.
