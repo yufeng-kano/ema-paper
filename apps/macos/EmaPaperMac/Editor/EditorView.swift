@@ -57,11 +57,7 @@ struct EditorView: View {
             .overlay {
                 // Nothing to show: never a blank pane.
                 if let failure = model.loadFailure, model.text(file).isEmpty {
-                    ContentUnavailableView {
-                        Label(file == .document ? "editor.load_failed" : "notes.load_failed", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(verbatim: failure)
-                    } actions: {
+                    StateSheet(systemImage: "exclamationmark.triangle", title: Text(file == .document ? "editor.load_failed" : "notes.load_failed"), message: Text(verbatim: failure)) {
                         Button("action.retry") { Task { await model.reload() } }
                     }
                     .background(Color(nsColor: .textBackgroundColor))
@@ -201,18 +197,26 @@ private struct EditorTextHost: NSViewRepresentable {
     }
 }
 
-/// A notes save the server refused: both copies, for the reader to choose (docs/ios.md § The
-/// document view).
+/// A notes save the server refused: both copies side by side, for the reader to choose
+/// (docs/ios.md § The document view; docs/mac.md § Screens, *Document*). The choices stand
+/// together at the sheet's foot; Return takes the saved copy, so nothing is overwritten on
+/// a reflex.
 struct NotesConflictSheet: View {
     let conflict: ContentSaver.Conflict
     let model: EditorModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("notes.conflict.title").font(.title3.bold())
+            Text("notes.conflict.title").font(.system(size: 17, weight: .semibold))
             HStack(alignment: .top, spacing: 16) {
-                copy("notes.conflict.theirs", conflict.theirs, action: "notes.conflict.use_theirs", keepingMine: false)
-                copy("notes.conflict.mine", conflict.mine, action: "notes.conflict.keep_mine", keepingMine: true)
+                copy("notes.conflict.theirs", conflict.theirs)
+                copy("notes.conflict.mine", conflict.mine)
+            }
+            HStack(spacing: 12) {
+                Spacer()
+                Button("notes.conflict.keep_mine") { Task { await model.resolveNotes(conflict, keepingMine: true) } }
+                Button("notes.conflict.use_theirs") { Task { await model.resolveNotes(conflict, keepingMine: false) } }
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
@@ -220,9 +224,11 @@ struct NotesConflictSheet: View {
         .interactiveDismissDisabled()
     }
 
-    private func copy(_ title: LocalizedStringKey, _ text: String, action: LocalizedStringKey, keepingMine: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+    private func copy(_ title: LocalizedStringKey, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
             ScrollView {
                 Text(verbatim: text)
                     .font(.callout)
@@ -232,8 +238,6 @@ struct NotesConflictSheet: View {
             }
             .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 6))
             .overlay { RoundedRectangle(cornerRadius: 6).stroke(.separator) }
-            Button(action) { Task { await model.resolveNotes(conflict, keepingMine: keepingMine) } }
-                .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
     }

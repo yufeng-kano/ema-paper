@@ -52,7 +52,7 @@ import Testing
         Masked image modeling needs a tokenizer that captures the semantics of a patch; a fixed \
         tokenizer trained offline cannot adapt to the domain the student is pre-trained on.
 
-        我們發現線上 tokenizer 能讓遮罩影像建模學到更有語意的特徵，並在 ImageNet-1K 的線性評估上提升 1.3 個百分點。
+        我們發現線上 tokenizer 能讓*遮罩影像建模*學到更有語意的特徵，並在 ImageNet-1K 的線性評估上提升 1.3 個百分點。
 
         ### Limitations
 
@@ -206,7 +206,7 @@ import Testing
     }
 
     /// The notes as a pane of their own, at the reading sizes, and beside the document, in
-    /// the column's.
+    /// the column's at its left (docs/mac.md § Windows and menus).
     @Test @MainActor func notes() async throws {
         for dark in [false, true] {
             let app = Self.app()
@@ -219,11 +219,13 @@ import Testing
         let app = Self.app()
         let model = Self.model(app)
         let beside = HStack(spacing: 0) {
-            EditorView(model: model, file: .document)
-            Divider()
             EditorView(model: model, file: .notes).frame(width: 340)
+            Divider()
+            EditorView(model: model, file: .document)
         }
-        try await ScreenTests.show("editor-beside", beside, app: app, size: CGSize(width: 1280, height: 800)) { model.isLoaded }
+        for dark in [false, true] {
+            try await ScreenTests.show("editor-beside\(dark ? "-dark" : "")", beside, app: app, size: CGSize(width: 1280, height: 800), dark: dark) { model.isLoaded }
+        }
         #expect(!model.markers.isEmpty)
         #expect(model.editing == nil)
     }
@@ -239,16 +241,20 @@ import Testing
         defaults.set(ReaderMargins.wide.rawValue, forKey: ReaderMargins.storageKey)
         model.findQuery = "masked"
         let view = EditorView(model: model, file: .document).defaultAppStorage(defaults)
-        try await ScreenTests.show("editor-wide-find", view, app: app, size: CGSize(width: 1440, height: 900)) { model.isLoaded && !model.hits.isEmpty }
+        for dark in [false, true] {
+            try await ScreenTests.show("editor-wide-find\(dark ? "-dark" : "")", view, app: app, size: CGSize(width: 1440, height: 900), dark: dark) { model.isLoaded && !model.hits.isEmpty }
+        }
     }
 
     /// A text that could not be read: never a blank pane, and a retry.
     @Test @MainActor func loadFailed() async throws {
-        let app = Self.app(failing: true)
-        let model = Self.model(app)
-        try await ScreenTests.show("editor-load-failed", EditorView(model: model, file: .document), app: app) { model.loadFailure != nil }
-        #expect(!model.isLoaded)
-        #expect(!model.isEditable)
+        for dark in [false, true] {
+            let app = Self.app(failing: true)
+            let model = Self.model(app)
+            try await ScreenTests.show("editor-load-failed\(dark ? "-dark" : "")", EditorView(model: model, file: .document), app: app, dark: dark) { model.loadFailure != nil }
+            #expect(!model.isLoaded)
+            #expect(!model.isEditable)
+        }
     }
 
     /// A notes save the server refused offers both copies; the document, not drawing the
@@ -273,7 +279,9 @@ import Testing
         let conflict = try #require(model.notes.conflict)
         #expect(conflict.theirs == Self.theirNotes)
         #expect(conflict.mine.contains("eq. 2"))
-        try await ScreenTests.show("editor-notes-conflict", NotesConflictSheet(conflict: conflict, model: model), app: app, size: CGSize(width: 680, height: 420)) { true }
+        for dark in [false, true] {
+            try await ScreenTests.show("editor-notes-conflict\(dark ? "-dark" : "")", NotesConflictSheet(conflict: conflict, model: model), app: app, size: CGSize(width: 680, height: 420), dark: dark) { true }
+        }
     }
 
     // MARK: The Mac layer
@@ -466,6 +474,75 @@ import Testing
         let firstLine = try #require(controller.firstLineCenter(index))
         #expect(markers().count == 1)
         #expect(markers().allSatisfy { block.minY <= $0.midY && $0.midY <= block.maxY && abs($0.midY - firstLine) <= 1 })
+    }
+
+    /// Emphasis on CJK, which the system italic does not cover, takes its own face slanted;
+    /// the Latin of the same paragraph keeps its own; the paragraph reads back as its source.
+    @Test @MainActor func cjkEmphasisIsSlanted() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        let block = try #require(model.placed.first { $0.block.src.hasPrefix("我們發現") })
+        let range = try #require(controller.range(of: block.at))
+        let storage = try #require(controller.textView.textStorage)
+        let text = storage.string as NSString
+        let emphasis = text.range(of: "遮罩影像建模")
+        let slanted = try #require(storage.attribute(.font, at: emphasis.location, effectiveRange: nil) as? NSFont)
+        #expect(CTFontGetMatrix(slanted).c > 0.15)
+        #expect(slanted.pointSize == ReaderType.document().body)
+        let plain = try #require(storage.attribute(.font, at: text.range(of: "我們發現").location, effectiveRange: nil) as? NSFont)
+        #expect(CTFontGetMatrix(plain).c == 0)
+        let italic = try #require(storage.attribute(.font, at: text.range(of: "online tokenizer").location, effectiveRange: nil) as? NSFont)
+        #expect(italic.fontDescriptor.symbolicTraits.contains(.italic))
+        #expect(CTFontGetMatrix(italic).c == 0)
+        #expect(ProseRenderer.markdown(storage.attributedSubstring(from: range)) == block.block.src)
+    }
+
+    /// A find hit's box sits round its word, from the ascender to the descender about the
+    /// line's own baseline, also on the line an inline formula makes deeper.
+    @Test @MainActor func findHitsSitOnTheirWords() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document)
+        defer { window.close() }
+        model.findQuery = "masked"
+        Self.update(controller, model)
+        let storage = try #require(controller.textView.textStorage)
+        let origin = controller.textView.textContainerOrigin
+        var deeper = 0
+        for hit in model.hits {
+            guard let found = hit.range, let block = controller.range(of: hit.at) else { continue }
+            let range = NSRange(location: block.location + found.location, length: found.length)
+            let font = try #require(storage.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont)
+            let box = try #require(controller.glyphRects(range, font: font, pad: 2).first)
+            let location = try #require(controller.location(range.location))
+            let fragment = try #require(controller.layoutManager.textLayoutFragment(for: location))
+            let offset = controller.offset(location) - controller.offset(fragment.rangeInElement.location)
+            let line = try #require(fragment.textLineFragments.first { NSLocationInRange(offset, $0.characterRange) })
+            let top = fragment.layoutFragmentFrame.minY + origin.y + line.typographicBounds.minY
+            let baseline = top + line.glyphOrigin.y
+            #expect(abs(box.minY - (baseline - font.ascender - 2)) < 0.5)
+            #expect(abs(box.maxY - (baseline - font.descender + 2)) < 0.5)
+            if line.typographicBounds.maxY - line.glyphOrigin.y > -font.descender + 4 { deeper += 1 }
+        }
+        #expect(deeper >= 1)
+    }
+
+    /// The backlink marker follows its block when the text above it is laid out anew (the
+    /// figure came, the margins' step changed), with no scroll to move it.
+    @Test @MainActor func backlinkMarkerFollowsTheLayout() async throws {
+        let (model, controller, window) = try await Self.laidOut(.document, size: CGSize(width: 1440, height: 1100))
+        defer { window.close() }
+        window.orderFrontRegardless()
+        controller.update(model: model, hooks: EditorHooks(), inputs: EditorInputs(model: model, file: .document, margins: .wide))
+        for _ in 0..<40 where !controller.picturesSettled {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(500))
+        let target = try #require(model.markers.keys.first)
+        let index = try #require(controller.drawnIndex(for: target))
+        let firstLine = try #require(controller.firstLineCenter(index))
+        try #require(firstLine < controller.textView.visibleRect.maxY - 40)
+        let markers = controller.textView.subviews.compactMap { $0 as? GutterButton }.filter { !$0.isHidden && $0.toolTip == String(localized: "editor.menu.see_excerpt") }
+        #expect(markers.count == 1)
+        #expect(markers.allSatisfy { abs($0.frame.midY - firstLine) <= 1 })
     }
 
     /// A jump keeps the way back to where the reader was; scrolling back there later drops it.

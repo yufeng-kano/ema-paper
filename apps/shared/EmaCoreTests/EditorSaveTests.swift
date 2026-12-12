@@ -380,4 +380,53 @@ import Testing
         #expect(!model.notes.isDirty)
         #expect(model.notes.conflict == nil)
     }
+
+    /// Each file counts the times the server's copy replaced it, which a block action chosen
+    /// before checks (docs/mac.md § Screens, *Document*): a reload counts only the file that
+    /// changed, a 409 the document, the saved notes chosen over one's own the notes, and one's
+    /// own kept nothing.
+    @Test @MainActor func eachFileCountsTheCopiesThatReplacedIt() async throws {
+        let server = Server(markdown: "One.", notes: "first")
+        let model = Self.model(server)
+        await model.load()
+        var document = model.replacements(.document)
+        var notes = model.replacements(.notes)
+
+        server.changeUnderneath(notes: "second")
+        await model.reload()
+        #expect(model.replacements(.document) == document)
+        #expect(model.replacements(.notes) > notes)
+        notes = model.replacements(.notes)
+
+        server.changeUnderneath(markdown: "Two.")
+        await model.reload()
+        #expect(model.replacements(.document) > document)
+        #expect(model.replacements(.notes) == notes)
+        document = model.replacements(.document)
+
+        server.changeUnderneath(markdown: "Three.")
+        model.document.edit("Mine.")
+        await model.document.flush()
+        try #require(model.document.text == "Three.")
+        #expect(model.replacements(.document) > document)
+        #expect(model.replacements(.notes) == notes)
+        document = model.replacements(.document)
+
+        server.locked { server.notesConflictOnce = true }
+        model.notes.edit("mine")
+        await model.notes.flush()
+        let kept = try #require(model.notes.conflict)
+        await model.resolveNotes(kept, keepingMine: true)
+        #expect(model.notes.text == "mine")
+        #expect(model.replacements(.notes) == notes)
+
+        server.locked { server.notesConflictOnce = true }
+        model.notes.edit("mine again")
+        await model.notes.flush()
+        let theirs = try #require(model.notes.conflict)
+        await model.resolveNotes(theirs, keepingMine: false)
+        #expect(model.notes.text == "theirs")
+        #expect(model.replacements(.notes) > notes)
+        #expect(model.replacements(.document) == document)
+    }
 }

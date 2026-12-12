@@ -21,6 +21,13 @@ final class EditorTextView: NSTextView, BlockBoxRouter {
         }
     }
 
+    /// The viewport is laid out here: the gutter's controls follow the fragments as laid out
+    /// now, not as estimated before a picture came or the measure changed.
+    override func layout() {
+        super.layout()
+        controller?.gutter.refresh()
+    }
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         controller?.appearanceChanged()
@@ -130,9 +137,15 @@ final class EditorTextView: NSTextView, BlockBoxRouter {
         guard let target = controller.dropTarget(at: convert(sender.draggingLocation, from: nil)), let text = sender.draggingPasteboard.string(forType: .string) else { return false }
         let ref = target.at.map { BlockRef(file: controller.file, at: $0) }
         let model = controller.model
+        // The drag's blocks as it lands: the handle's session ends and clears them while the
+        // action may still be writing the open block back.
+        let drag = model.dragging
         // A move within the file acts on the blocks as they were when the drag began.
-        let since = model.dragging?.file == controller.file ? controller.dragSince : nil
-        controller.act(since: since) { _ = await model.drop(text, on: ref, after: target.after) }
+        let since = drag?.file == controller.file ? controller.dragSince : nil
+        controller.act(since: since) {
+            model.dragging = drag
+            _ = await model.drop(text, on: ref, after: target.after)
+        }
         return true
     }
 

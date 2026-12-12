@@ -372,6 +372,15 @@ final class TableGridView: NSView {
                     return run
                 }
                 let attributed = ProseRenderer.attributed([ProseLine(style: LineStyle(kind: .paragraph), runs: runs)], type: header ? headType : bodyType, dark: dark)
+                // Inline code in a cell: the run's own fill in the chip's colour, without the
+                // room the text view's rounded chip takes.
+                let whole = NSRange(location: 0, length: attributed.length)
+                attributed.removeAttribute(.kern, range: whole)
+                attributed.enumerateAttribute(.emaMarks, in: whole) { value, run, _ in
+                    if InlineMarks(rawValue: value as? Int ?? 0).contains(.code) {
+                        attributed.addAttribute(.backgroundColor, value: NSColor(named: "Chip") ?? .quaternarySystemFill, range: run)
+                    }
+                }
                 if header {
                     attributed.addAttribute(.foregroundColor, value: NSColor.secondaryLabelColor, range: NSRange(location: 0, length: attributed.length))
                 }
