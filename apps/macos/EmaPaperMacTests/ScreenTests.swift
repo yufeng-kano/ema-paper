@@ -5,7 +5,8 @@ import Testing
 
 /// The Mac screens laid out in a window of the test host on fixture answers, light and dark
 /// (docs/mac.md § Tests). Each must lay out and load without a network. With
-/// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG.
+/// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG;
+/// the selections beside the Agent are laid out only then (`selectionCounts`).
 /// The view hierarchy cannot draw the sidebar and the toolbar's glass, which the window
 /// server composes: with `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front
 /// that long after its PNG, and `<name>.window` beside it holds its window number for
