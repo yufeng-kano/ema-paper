@@ -245,12 +245,11 @@ struct FilesView: View {
                 .help(Text("menu.upload"))
         }
         ToolbarItem(placement: .primaryAction) {
-            // As wide as a document's find field, narrower beside the Agent: the minimum
-            // window keeps every item, the column's own two giving way first. A new field
-            // at each width: the toolbar lays out its overflow again when an item's view is
-            // new, not always when one only narrows, which left the Agent toggle in it.
-            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"), width: state.showsAgent ? 160 : 200)
-                .id(state.showsAgent)
+            // One width with the Agent or without it, narrow enough that the minimum window
+            // beside the Agent keeps every item, the column's own two giving way first. A
+            // field that narrowed as the Agent opened on a window already up left the Agent
+            // toggle and the field in the toolbar's overflow in about one run in three.
+            ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"), width: 160)
         }
         // Each group its own glass: neighbours share one otherwise.
         ToolbarSpacer(.fixed)

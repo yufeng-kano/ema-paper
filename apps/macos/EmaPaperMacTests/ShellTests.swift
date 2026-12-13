@@ -204,11 +204,10 @@ import Testing
         }
     }
 
-    /// The Files search field follows the Agent's column on a live window at the minimum size,
-    /// opened in a window that started without it and closed in one that started with it:
-    /// 160 pt beside it, 200 pt without it, its toolbar item with it, and the Files toolbar
-    /// keeps its own items either way (docs/mac.md § Windows and menus, *The Files toolbar*).
-    @Test func theSearchFieldFollowsTheAgent() async throws {
+    /// The Agent's column opened on a live window at the minimum size, and closed in one that
+    /// started with it: the Files search field keeps its 160 pt, and the Files toolbar keeps
+    /// its own items either way (docs/mac.md § Windows and menus, *The Files toolbar*).
+    @Test func theToolbarKeepsItsItemsAsTheAgentToggles() async throws {
         let app = ScreenTests.app()
         let library = try #require(app.library)
         await app.loadMe()
@@ -240,18 +239,18 @@ import Testing
                 return own.filter { label in !visible.contains { $0.label == label } } + (field ? [] : ["search"])
             }
             let ownShown = { overflowing().isEmpty }
-            let before: CGFloat = startsOpen ? 160 : 200
-            let after: CGFloat = startsOpen ? 200 : 160
-            try await SeamsFixTests.wait { width() == before && ownShown() }
-            #expect(width() == before)
+            try await SeamsFixTests.wait { width() == 160 && ownShown() }
+            #expect(width() == 160)
             #expect(overflowing() == [])
-            let itemBefore = item()?.frame.width ?? 0
             state.showsAgent = !startsOpen
-            try await SeamsFixTests.wait { width() == after && ownShown() && item()?.frame.width == itemBefore + after - before }
+            // The column's own New Conversation in the toolbar, shown or in its overflow, once it
+            // opened, and gone once it closed: the toolbar has laid out the change.
+            let newConversation = String(localized: "agent.new")
+            let columnItems = { (window.toolbar?.items ?? []).contains { $0.label == newConversation } }
+            try await SeamsFixTests.wait { columnItems() == !startsOpen && width() == 160 && ownShown() }
+            #expect(columnItems() == !startsOpen)
             #expect(state.showsAgent == !startsOpen)
-            #expect(width() == after)
-            // The toolbar item narrows or widens with its field, the room going to the others.
-            #expect(item()?.frame.width == itemBefore + after - before)
+            #expect(width() == 160)
             #expect(overflowing() == [], "Agent \(startsOpen ? "closed" : "opened")")
         }
     }
