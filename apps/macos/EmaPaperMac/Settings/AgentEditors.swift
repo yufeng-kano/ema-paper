@@ -138,7 +138,7 @@ struct SettingsPromptSheet: View {
                 Button("action.cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("action.save") { save() }
-                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
                     .disabled(isSaving || text == saved || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isOver)
             }
             .settingsSheetFoot()

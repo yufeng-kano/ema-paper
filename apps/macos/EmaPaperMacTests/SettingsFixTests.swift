@@ -247,6 +247,55 @@ import Testing
         try await Self.until { (Self.formHeight(window) ?? 0) > closed }
         #expect((Self.formHeight(window) ?? 0) > closed)
     }
+
+    /// A sheet hangs under the Settings window's toolbar: the subagent editor, taller than a
+    /// laptop's screen leaves it, stops at its form's cap and scrolls there, while the skill
+    /// editor is as tall as its content, the name rule's red line shown too.
+    @Test @MainActor func theSubagentEditorScrollsUnderItsCap() async throws {
+        let (app, _) = SettingsScreenTests.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        await store.extensions.load()
+        let subagent = try #require(store.extensions.subagents.first)
+        var valid: CGFloat = 0
+        for (name, editor, cap) in [
+            ("subagent", AnyView(SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: 20000)), 560.0),
+            ("summarize-pages", AnyView(SettingsSkillEditor(model: store.extensions, skill: try SettingsScreenTests.ownSkill(named: "summarize-pages"), maxChars: 20000)), 640.0),
+            ("Summarize Pages", AnyView(SettingsSkillEditor(model: store.extensions, skill: try SettingsScreenTests.ownSkill(named: "Summarize Pages"), maxChars: 20000)), 640.0),
+        ] {
+            let sheet = NSHostingView(rootView: editor.environment(app))
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: sheet.fittingSize), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.tabbingMode = .disallowed
+            window.contentView = sheet
+            window.orderFrontRegardless()
+            defer { window.close() }
+            // The form is the outermost scroll view; the editors' own are inside it.
+            let form = { Self.views(window).lazy.compactMap { $0 as? NSScrollView }.first }
+            let document = { form()?.documentView?.frame.height ?? 0 }
+            let visible = { form()?.contentView.bounds.height ?? 0 }
+            // A skill's name stands in its field once the sheet has appeared.
+            let nameShown = { Self.views(window).contains { ($0 as? NSTextField)?.stringValue == name } }
+            switch name {
+            case "subagent":
+                try await Self.until { visible() > 0 && document() > visible() + 1 }
+                #expect(document() > visible() + 1)
+            case "summarize-pages":
+                try await Self.until { nameShown() && document() > 0 && document() <= visible() + 1 }
+                valid = document()
+                #expect(valid > 0)
+                #expect(document() <= visible() + 1)
+            default:
+                // The rule's line under the name makes the form taller, and it still fits.
+                try await Self.until { nameShown() && document() >= valid + 10 && document() <= visible() + 1 }
+                #expect(document() >= valid + 10)
+                #expect(document() <= visible() + 1)
+            }
+            #expect(visible() <= cap)
+            #expect(sheet.fittingSize.height <= 720)
+        }
+    }
 }
 
 /// Which of `Tabs`' two tabs shows.

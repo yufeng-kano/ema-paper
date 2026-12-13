@@ -175,8 +175,9 @@ private struct SettingsMemoryRow: View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
+                    // Words, at the meta line's size: only the pin after it is a 10 pt mark.
                     kindTitle(item.kind)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -294,8 +295,9 @@ struct SettingsMemoryEditor: View {
                 }
             }
             .formStyle(.grouped)
-            // No scroller for the fraction of a point the form may pass its sheet, as in the
-            // skill editor.
+            // The sheet is as tall as the form, but a window's height is whole points: the
+            // form may be a fraction of a point taller than its frame, which is no reason to
+            // show a scroller. The editor keeps its own (`settingsEditorBox`).
             .scrollIndicators(.never)
             Divider()
             HStack {

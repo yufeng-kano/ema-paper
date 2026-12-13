@@ -20,6 +20,15 @@ import Testing
                     "prompt_max_chars": 20000, "instructions_max_chars": 4000, "memory_max_chars": 500}}
         """
 
+    /// `GET /api/me` of a reader with no name, as Sign in with Apple often leaves one.
+    static let meWithoutName = me.replacingOccurrences(of: #""name": "Local Developer""#, with: #""name": null"#)
+
+    /// One of the reader's own skills, `name` its name: a name that breaks the rule shows the
+    /// rule's red line under it.
+    static func ownSkill(named name: String) throws -> Skill {
+        try APIClient.decoder.decode(Skill.self, from: Data(#"{"name": "\#(name)", "description": "", "argument_hint": "", "body": "Summarize.", "user_invocable": true, "model_invocable": true, "builtin": false, "modified": false, "default": null, "document_only": false}"#.utf8))
+    }
+
     static let models = """
         {"data": [{"id": "model-a", "name": "Model A", "efforts": null}, {"id": "model-b", "name": "Model B", "efforts": ["low", "medium"]}],
          "default": "model-a"}
@@ -50,8 +59,9 @@ import Testing
         "GET /api/agents/chat/memory-file", "GET /api/agents/chat/context",
     ]
 
-    /// An app signed in on a stub that answers the settings' reads, and the requests it saw.
-    @MainActor static func app() -> (AppModel, Locked<[String]>) {
+    /// An app signed in on a stub that answers the settings' reads, `me` for the account, and
+    /// the requests it saw.
+    @MainActor static func app(me: String = SettingsScreenTests.me) -> (AppModel, Locked<[String]>) {
         let seen = Locked<[String]>([])
         let (session, config) = StubURLProtocol.session { request, _ in
             let route = "\(request.httpMethod ?? "") \(request.url!.path())"
@@ -106,6 +116,11 @@ import Testing
             }
             #expect(store.preferences.defaultView == "markdown")
             try await ScreenTests.show("settings-account\(suffix)", SettingsAccountPane(), app: app, size: CGSize(width: 680, height: 480), dark: dark) { app.me != nil }
+            // No name: the address once, as the name's line.
+            let (nameless, _) = Self.app(me: Self.meWithoutName)
+            await nameless.loadMe()
+            #expect(nameless.me?.user.name == nil)
+            try await ScreenTests.show("settings-account-no-name\(suffix)", SettingsAccountPane(), app: nameless, size: CGSize(width: 680, height: 480), dark: dark) { nameless.me != nil }
             try await ScreenTests.show("settings-mcp\(suffix)", SettingsMCPPane(), app: app, size: CGSize(width: 680, height: 400), dark: dark) { true }
             Self.expectOnlyReads(seen)
         }
@@ -116,7 +131,7 @@ import Testing
             let (app, seen) = Self.app()
             await app.loadMe()
             let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
-            try await ScreenTests.show("settings-usage\(dark ? "-dark" : "")", SettingsUsagePane(model: store.usage), app: app, size: CGSize(width: 680, height: 900), dark: dark) {
+            try await ScreenTests.show("settings-usage\(dark ? "-dark" : "")", SettingsUsagePane(model: store.usage), app: app, size: CGSize(width: 680, height: 1040), dark: dark) {
                 store.usage.lastUpdated != nil && store.usage.sandbox != nil
             }
             #expect(store.usage.billingError == nil)
@@ -185,8 +200,17 @@ import Testing
         let packs = try #require(store.usage.billing?.packs)
         let term = try #require(store.memories.memories.first { $0.id == 2 })
         let skill = try #require(store.extensions.skills.first)
+        let ownSkill = try #require(store.extensions.skills.first { !$0.builtin })
+        let misnamed = try Self.ownSkill(named: "Summarize Pages")
         let subagent = try #require(store.extensions.subagents.first)
         #expect(store.agents.agent("chat")?.promptTokens.count == 5)
+        let items = (1...12).map { month in
+            let day = String(format: "%02d", 13 - month)
+            return #"{"id": "p\#(month)", "credits": 500, "spent": \#(month * 20), "remaining": \#(500 - month * 20), "status": "paid", "active": \#(month <= 4), "purchased_at": "2026-\#(day)-02T10:00:00Z", "expires_at": "2027-\#(day)-01T00:00:00Z"}"#
+        }
+        let many = try APIClient.decoder.decode(BillingAnswer.Packs.self, from: Data(#"{"remaining": 1800, "expires_at": null, "items": [\#(items.joined(separator: ", "))]}"#.utf8))
+        var readOnly = subagent
+        readOnly.writes = false
         for dark in [false, true] {
             let suffix = dark ? "-dark" : ""
             try await ScreenTests.show("settings-prompt\(suffix)", SettingsPromptSheet(model: store.agents, agentName: "parse", maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 640, height: 520), dark: dark) { true }
@@ -196,23 +220,29 @@ import Testing
             }
             try await ScreenTests.show("settings-memory-editor\(suffix)", SettingsMemoryEditor(model: store.memories, editing: .existing(term), maxChars: limits?.memoryMaxChars), app: app, size: CGSize(width: 480, height: 390), dark: dark) { true }
             try await ScreenTests.show("settings-skill-editor\(suffix)", SettingsSkillEditor(model: store.extensions, skill: skill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 690), dark: dark) { true }
-            try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 800), dark: dark) { true }
+            // A refused save: its line in the foot, over the buttons, where a scrolled form
+            // cannot hide it. The editors' error is their own state: the foot is drawn alone.
+            let refusal = SettingsEditorFoot(
+                builtin: true, isNew: false, isDefault: false, deleteTitle: "settings.skill.delete", canSave: true,
+                error: "A skill or subagent of yours already has this name, and two of them cannot share one. Choose another name, then save again.",
+                restore: {}, delete: {}, save: {}
+            )
+            try await ScreenTests.show("settings-editor-foot-error\(suffix)", refusal.frame(width: 560), app: app, size: CGSize(width: 560, height: 120), dark: dark) { true }
+            // The reader's own: *Custom* beside the title, Delete in the foot.
+            try await ScreenTests.show("settings-skill-editor-custom\(suffix)", SettingsSkillEditor(model: store.extensions, skill: ownSkill, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 690), dark: dark) { true }
+            // A name that breaks the rule: its red line under the name, and the form, under its
+            // cap, still whole.
+            try await ScreenTests.show("settings-skill-editor-name-rule\(suffix)", SettingsSkillEditor(model: store.extensions, skill: misnamed, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 735), dark: dark) { true }
+            try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
             try await ScreenTests.show("settings-delete-account\(suffix)", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: dark) { true }
             try await ScreenTests.show("ai-consent\(suffix)", AIConsentSheet {}, app: app, size: CGSize(width: 460, height: 380), dark: dark) { true }
             try await ScreenTests.show("settings-notices\(suffix)", SettingsNoticesSheet(), app: app, size: CGSize(width: 680, height: 560), dark: dark) { true }
             try await ScreenTests.show("settings-packs\(suffix)", SettingsPacksSheet(packs: packs), app: app, size: CGSize(width: 620, height: 300), dark: dark) { true }
+            // A long list scrolls inside the sheet, which grows no taller than its cap.
+            try await ScreenTests.show("settings-packs-many\(suffix)", SettingsPacksSheet(packs: many), app: app, size: CGSize(width: 620, height: 300), dark: dark) { true }
+            // Read only: the editor's *view only* note and bash greyed out with its own note.
+            try await ScreenTests.show("settings-subagent-editor-read-only\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: readOnly, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
         }
-        // A long list scrolls inside the sheet, which grows no taller than its cap.
-        let items = (1...12).map { month in
-            let day = String(format: "%02d", 13 - month)
-            return #"{"id": "p\#(month)", "credits": 500, "spent": \#(month * 20), "remaining": \#(500 - month * 20), "status": "paid", "active": \#(month <= 4), "purchased_at": "2026-\#(day)-02T10:00:00Z", "expires_at": "2027-\#(day)-01T00:00:00Z"}"#
-        }
-        let many = try APIClient.decoder.decode(BillingAnswer.Packs.self, from: Data(#"{"remaining": 1800, "expires_at": null, "items": [\#(items.joined(separator: ", "))]}"#.utf8))
-        try await ScreenTests.show("settings-packs-many", SettingsPacksSheet(packs: many), app: app, size: CGSize(width: 620, height: 300)) { true }
-        // Read only: the editor's *view only* note and bash greyed out with its own note.
-        var readOnly = subagent
-        readOnly.writes = false
-        try await ScreenTests.show("settings-subagent-editor-read-only", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: readOnly, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 800)) { true }
         Self.expectOnlyReads(seen)
     }
 
