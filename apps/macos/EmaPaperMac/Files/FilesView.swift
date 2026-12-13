@@ -534,31 +534,34 @@ struct PathTitle: View {
 
     var body: some View {
         let chain = FilesNavigation.chain(to: folderID, in: library)
-        Group {
+        // One stack whatever the selection: an item whose content switches between the two
+        // branches at its top is laid out by the toolbar flush against Back and Forward,
+        // without the gap the other items keep.
+        HStack(spacing: 0) {
             if selected > 1 {
                 // The selection's count stays whole: where the path and it do not fit, the
                 // ancestors give way, then the folder's own name, then the total, which
-                // the minimum window's 110 pt cannot hold in Chinese.
+                // the minimum window's 110 pt cannot hold in Chinese. Each starts where the
+                // path does.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         path(chain)
-                        countText
+                        countText.padding(.leading, 2)
                     }
                     HStack(spacing: 6) {
                         Text(verbatim: chain.last.flatMap { library.folder($0)?.name } ?? String(localized: "files.all_files"))
-                        countText
+                        countText.padding(.leading, 2)
                     }
                     countText
                     Text("files.selected \(selected)")
                         .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
-                        .padding(.leading, 2)
                 }
             } else {
                 HStack(spacing: 6) {
                     path(chain)
                     // Whole before the names, which truncate first and show whole in their help tags.
-                    countText.layoutPriority(1)
+                    countText.padding(.leading, 2).layoutPriority(1)
                 }
             }
         }
@@ -598,7 +601,6 @@ struct PathTitle: View {
         }
         .font(.system(size: 12, weight: .regular))
         .foregroundStyle(.secondary)
-        .padding(.leading, 2)
     }
 }
 
@@ -686,10 +688,12 @@ struct FilesFooter: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 7)
+                // A foot taken down, as another place shows, leaves the note, as on iOS: the
+                // next foot counts the note's time again.
                 .task(id: library.note?.id) {
                     guard let note = library.note else { return }
                     try? await Task.sleep(for: note.undoable ? .seconds(8) : .seconds(2))
-                    if library.note?.id == note.id {
+                    if !Task.isCancelled, library.note?.id == note.id {
                         library.note = nil
                     }
                 }

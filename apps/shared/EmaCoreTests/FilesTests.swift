@@ -9,8 +9,9 @@ enum FilesFixture {
     /// `GET /api/library` as the API writes it (docs/api.md § The library). A folder and a
     /// document of the Trash share id 9.
     static let library = """
-        {"folders": [{"id": 12, "parent_id": null, "name": "DL"}, {"id": 15, "parent_id": 12, "name": "DINO"},
-                     {"id": 16, "parent_id": null, "name": "Reading"}],
+        {"folders": [{"id": 12, "parent_id": null, "name": "DL", "created_at": "2026-11-30T08:00:00Z"},
+                     {"id": 15, "parent_id": 12, "name": "DINO", "created_at": "2026-12-01T08:00:00Z"},
+                     {"id": 16, "parent_id": null, "name": "Reading", "created_at": "2026-12-02T08:00:00Z"}],
          "documents": [
            {"id": 34, "folder_id": 15, "name": "iBOT.pdf", "job_id": "j1", "storage_bytes": 5000, "status": "failed",
             "kind": "pdf", "model": "m-1", "page_count": 21, "pages_done": 18, "size_bytes": 4194304, "error": null,
@@ -86,6 +87,10 @@ enum FilesFixture {
         let answer = try APIClient.decoder.decode(ControlLibrary.self, from: Data(FilesFixture.library.utf8))
         let library = answer.library()
         #expect(library.folders.map(\.path) == ["DL", "DL/DINO", "Reading"])
+        #expect(library.folders.map(\.createdAt) == [
+            try Date("2026-11-30T08:00:00Z", strategy: .iso8601), try Date("2026-12-01T08:00:00Z", strategy: .iso8601),
+            try Date("2026-12-02T08:00:00Z", strategy: .iso8601),
+        ])
         let paths = Dictionary(uniqueKeysWithValues: library.documents.map { ($0.id, $0.path) })
         #expect(paths == [34: "DL/DINO/iBOT.pdf", 35: "ideas.md", 36: "DL/paper.pdf", 37: "DL/scan.png"])
         let failed = try #require(library.documents.first { $0.id == 34 })
