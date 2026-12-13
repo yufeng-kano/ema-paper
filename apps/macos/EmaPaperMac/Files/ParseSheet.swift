@@ -317,6 +317,9 @@ struct ParseSheetView: View {
     }
 
     private func send() {
+        // A second Return or click can come before the disabled button is drawn: one send,
+        // as each one spends the account's credits.
+        guard !sending else { return }
         sending = true
         error = nil
         Task {
