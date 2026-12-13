@@ -105,7 +105,7 @@ import Testing
             window.alphaValue = 0
             window.ignoresMouseEvents = true
         }
-        Self.orderIn(window)
+        window.orderFrontRegardless()
     }
 
     /// Shows `view` in a titled window of its own, waits until `ready`, and writes the PNG of
