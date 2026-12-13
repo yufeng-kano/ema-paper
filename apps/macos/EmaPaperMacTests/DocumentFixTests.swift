@@ -65,7 +65,7 @@ import UniformTypeIdentifiers
         window.tabbingMode = .disallowed
         let content = NSView(frame: CGRect(x: 0, y: 0, width: 640, height: 480))
         window.contentView = content
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { window.close() }
         let composer = NSTextView(frame: CGRect(x: 0, y: 0, width: 300, height: 40))
         content.addSubview(composer)
@@ -132,7 +132,7 @@ import UniformTypeIdentifiers
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.setContentSize(CGSize(width: 900, height: 600))
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         return window
     }
 

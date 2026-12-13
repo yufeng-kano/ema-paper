@@ -268,7 +268,7 @@ import Testing
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.contentViewController = NSHostingController(rootView: SettingsWindow().environment(app))
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { window.close() }
         for _ in 0..<100 where !ready() {
             try await Task.sleep(for: .milliseconds(50))

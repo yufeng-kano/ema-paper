@@ -723,7 +723,7 @@ import Testing
     @Test @MainActor func backlinkMarkerFollowsTheLayout() async throws {
         let (model, controller, window) = try await Self.laidOut(.document, size: CGSize(width: 1440, height: 1100))
         defer { window.close() }
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         controller.update(model: model, hooks: EditorHooks(), inputs: EditorInputs(model: model, file: .document, margins: .wide))
         for _ in 0..<40 where !controller.picturesSettled {
             try await Task.sleep(for: .milliseconds(50))

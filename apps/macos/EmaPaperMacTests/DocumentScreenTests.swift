@@ -506,7 +506,7 @@ import Testing
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.setContentSize(size)
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         return window
     }
 

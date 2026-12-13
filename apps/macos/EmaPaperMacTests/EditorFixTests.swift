@@ -125,7 +125,7 @@ import Testing
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1180, height: 760), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { window.close() }
         func textView(_ view: NSView) -> EditorTextView? {
             view as? EditorTextView ?? view.subviews.lazy.compactMap(textView).first
@@ -162,7 +162,7 @@ import Testing
     @Test @MainActor func slashChoicesDropTheTypedLine() async throws {
         let (model, controller, window) = try await EditorScreenTests.laidOut(.notes, size: CGSize(width: 340, height: 900))
         // On screen: the formula's editor is a popover.
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer {
             controller.editor.popover?.close()
             window.close()
@@ -471,7 +471,7 @@ import Testing
     /// the first one's going leaves the new block open.
     @Test @MainActor func secondBoxShowsItsEditor() async throws {
         let (model, controller, window) = try await EditorScreenTests.laidOut(.document)
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer {
             controller.editor.popover?.close()
             window.close()

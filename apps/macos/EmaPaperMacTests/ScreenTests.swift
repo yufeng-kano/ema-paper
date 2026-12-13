@@ -77,6 +77,18 @@ import Testing
         )
     }
 
+    /// Puts a test window on screen, where AppKit lays out its toolbar and its scrollers,
+    /// without showing it to whoever is using the Mac: transparent and letting clicks through.
+    /// Only a capture run (`TEST_RUNNER_EMA_SNAPSHOT_HOLD`) shows it. A popover or a sheet it
+    /// opens is a window of its own, and still shows.
+    @MainActor static func orderIn(_ window: NSWindow) {
+        if ProcessInfo.processInfo.environment["EMA_SNAPSHOT_HOLD"] == nil {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        }
+        Self.orderIn(window)
+    }
+
     /// Shows `view` in a titled window of its own, waits until `ready`, and writes the PNG of
     /// the whole window, its toolbar included.
     @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: () -> Bool) async throws {
@@ -108,7 +120,7 @@ import Testing
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
         } else {
-            window.orderFrontRegardless()
+            Self.orderIn(window)
         }
         defer { window.close() }
         for _ in 0..<100 where !ready(window) {
@@ -421,7 +433,7 @@ import Testing
         window.contentViewController = controller
         window.toolbarStyle = .unified
         window.setContentSize(CGSize(width: 1400, height: 760))
-        window.orderFrontRegardless()
+        Self.orderIn(window)
         defer { window.close() }
         try await Task.sleep(for: .milliseconds(1500))
         let toolbar = try #require(window.toolbar)
@@ -473,7 +485,7 @@ import Testing
             window.contentViewController = controller
             window.toolbarStyle = .unified
             window.setContentSize(CGSize(width: 1180, height: 760))
-            window.orderFrontRegardless()
+            Self.orderIn(window)
             defer { window.close() }
             // The table is the window's one table of several columns; the sidebar is one.
             let content = try #require(window.contentView)

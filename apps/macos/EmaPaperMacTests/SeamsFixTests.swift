@@ -45,7 +45,7 @@ import Testing
         window.tabbingMode = .disallowed
         window.contentViewController = NSHostingController(rootView: AnyView(view.environment(app)))
         window.center()
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         return window
     }
 

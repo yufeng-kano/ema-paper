@@ -30,7 +30,7 @@ import Testing
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.setContentSize(CGSize(width: 380, height: 760))
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         return window
     }
 
@@ -291,7 +291,7 @@ import Testing
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { Self.close(window) }
         try await Self.wait { model.conversations.map(\.id) == [8, 9, 10] && !model.isLoading && window.firstResponder is NSView }
         let home = try Self.functionKey(115, NSHomeFunctionKey, in: window)
@@ -327,7 +327,7 @@ import Testing
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { Self.close(window) }
         func scrollView(in view: NSView) -> NSScrollView? {
             if let scroll = view as? NSScrollView { return scroll }
@@ -368,7 +368,7 @@ import Testing
         let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { Self.close(window) }
         try await Self.wait { model.conversations.map(\.id) == [8, 9, 10] && !model.isLoading && window.firstResponder is NSView }
         // The last row, as its ⋯ would be reached, then deleted as its Delete does.
@@ -471,7 +471,7 @@ import Testing
             window.tabbingMode = .disallowed
             window.contentViewController = controller
             window.toolbarStyle = .unified
-            window.orderFrontRegardless()
+            ScreenTests.orderIn(window)
             try await Self.wait { store.document?.isLoading == false && store.document?.models.isEmpty == false }
             // The column's two items stand in the window's toolbar.
             #expect(window.toolbar?.items.contains { $0.label == String(localized: "agent.new") } == true)

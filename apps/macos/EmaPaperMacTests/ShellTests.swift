@@ -228,7 +228,7 @@ import Testing
             window.contentViewController = controller
             window.toolbarStyle = .unified
             window.setContentSize(size)
-            window.orderFrontRegardless()
+            ScreenTests.orderIn(window)
             defer { window.close() }
             let item = { (window.toolbar?.items ?? []).compactMap(\.view).first { Self.searchFields(in: $0).contains { $0.placeholderString == prompt } } }
             let width = { item().flatMap { Self.searchFields(in: $0).first?.frame.width } }

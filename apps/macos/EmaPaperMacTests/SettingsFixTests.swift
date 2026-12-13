@@ -63,7 +63,7 @@ import Testing
         window.tabbingMode = .disallowed
         window.contentViewController = NSHostingController(rootView: AnyView(view.environment(app)))
         window.setContentSize(size)
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         return window
     }
 
@@ -269,7 +269,7 @@ import Testing
             window.isReleasedWhenClosed = false
             window.tabbingMode = .disallowed
             window.contentView = sheet
-            window.orderFrontRegardless()
+            ScreenTests.orderIn(window)
             defer { window.close() }
             // The form is the outermost scroll view; the editors' own are inside it.
             let form = { Self.views(window).lazy.compactMap { $0 as? NSScrollView }.first }

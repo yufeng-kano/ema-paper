@@ -553,7 +553,7 @@ import Testing
         window.contentViewController = controller
         window.toolbarStyle = .unified
         window.setContentSize(CGSize(width: 1400, height: 760))
-        window.orderFrontRegardless()
+        ScreenTests.orderIn(window)
         defer { window.close() }
         try await AgentFixTests.wait { store.library?.conversation?.id == 8 && window.toolbar != nil }
         let toolbar = try #require(window.toolbar)
