@@ -309,18 +309,18 @@ struct SettingsSkillEditor: View {
                             .font(.system(size: 12).monospaced())
                             .autocorrectionDisabled()
                     }
+                    // The rule's line under the field it speaks of, not in the group's foot.
+                    if !name.isEmpty, !nameIsValid {
+                        Text("settings.extension.name_rule")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                    }
                     TextField("settings.skill.argument_hint", text: $argumentHint, prompt: Text("settings.skill.argument_hint.placeholder"))
                     VStack(alignment: .leading, spacing: 6) {
                         Text("settings.extension.when")
                         TextEditor(text: $description)
                             .font(.system(size: 13))
                             .settingsEditorBox(placeholder: nil, isEmpty: description.isEmpty, height: 56)
-                    }
-                } footer: {
-                    if !name.isEmpty, !nameIsValid {
-                        Text("settings.extension.name_rule")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.red)
                     }
                 }
                 Section {
@@ -488,6 +488,12 @@ struct SettingsSubagentEditor: View {
                             .font(.system(size: 12).monospaced())
                             .autocorrectionDisabled()
                     }
+                    // The rule's line under the field it speaks of, not in the group's foot.
+                    if !name.isEmpty, !nameIsValid {
+                        Text("settings.extension.name_rule")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                    }
                     Picker("settings.agent.model", selection: $chosenModel) {
                         Text("settings.subagent.follows_conversation").tag(String?.none)
                         if let stored = chosenModel, !agents.models.contains(where: { $0.id == stored }) {
@@ -503,12 +509,6 @@ struct SettingsSubagentEditor: View {
                         TextEditor(text: $description)
                             .font(.system(size: 13))
                             .settingsEditorBox(placeholder: nil, isEmpty: description.isEmpty, height: 56)
-                    }
-                } footer: {
-                    if !name.isEmpty, !nameIsValid {
-                        Text("settings.extension.name_rule")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.red)
                     }
                 }
                 Section {

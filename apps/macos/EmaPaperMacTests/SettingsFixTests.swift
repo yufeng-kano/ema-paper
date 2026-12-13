@@ -67,9 +67,11 @@ import Testing
         return window
     }
 
-    /// Waits up to five seconds for `condition`.
+    /// Waits up to five seconds for `condition`, and stops asking once it holds: a check that
+    /// reads the window's pixels is not cheap.
     @MainActor static func until(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 where !condition() {
+        for _ in 0..<100 {
+            if condition() { return }
             try await Task.sleep(for: .milliseconds(50))
         }
     }
@@ -295,6 +297,106 @@ import Testing
             #expect(visible() <= cap)
             #expect(sheet.fittingSize.height <= 720)
         }
+    }
+
+    /// The window's content as drawn, as `cacheDisplay` draws it: sRGB pixels, four bytes
+    /// each, top row first.
+    struct Picture {
+        let bytes: [UInt8]
+        let width: Int
+        let height: Int
+        /// Pixels per point.
+        let scale: CGFloat
+    }
+
+    @MainActor static func picture(_ window: NSWindow) -> Picture? {
+        guard let view = window.contentView, view.bounds.height > 0,
+              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let image = bitmap.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        return drawn ? Picture(bytes: bytes, width: image.width, height: image.height, scale: CGFloat(image.height) / view.bounds.height) : nil
+    }
+
+    /// The name rule's red line stands under the name it speaks of, above *When to use*, in
+    /// the skill editor and the subagent editor alike.
+    @Test @MainActor func theNameRuleStandsUnderTheName() async throws {
+        let (app, _) = SettingsScreenTests.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        await store.extensions.load()
+        for editor in [
+            AnyView(SettingsSkillEditor(model: store.extensions, skill: try SettingsScreenTests.ownSkill(named: "Summarize Pages"), maxChars: 20000)),
+            AnyView(SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: try SettingsScreenTests.ownSubagent(named: "Summarize Pages"), maxChars: 20000)),
+        ] {
+            let window = Self.host(editor, app: app)
+            window.appearance = NSAppearance(named: .aqua)
+            defer { window.close() }
+            /// Red pixels in the band between the name field's foot and the top of the first
+            /// box under it, the *When to use* box.
+            let redUnderTheName = { () -> Int in
+                let views = Self.views(window)
+                guard let field = views.lazy.compactMap({ $0 as? NSTextField }).first(where: { $0.stringValue == "Summarize Pages" }),
+                      let picture = Self.picture(window) else { return 0 }
+                let name = field.convert(field.bounds, to: nil)
+                // Window points count up from the foot: the box under the name is the highest
+                // editor whose top lies below the name field.
+                guard let box = Self.textViews(window).compactMap({ $0.enclosingScrollView.map { $0.convert($0.bounds, to: nil) } })
+                    .filter({ $0.maxY < name.minY }).max(by: { $0.maxY < $1.maxY }) else { return 0 }
+                // The band's pixel rows, the picture's top row first.
+                let rows = max(0, picture.height - Int(name.minY * picture.scale))..<min(picture.height, picture.height - Int((box.maxY + 1) * picture.scale))
+                var red = 0
+                for row in rows {
+                    for column in 0..<picture.width {
+                        let at = (row * picture.width + column) * 4
+                        if picture.bytes[at] > 180, picture.bytes[at + 1] < 115, picture.bytes[at + 2] < 115 { red += 1 }
+                    }
+                }
+                return red
+            }
+            try await Self.until { redUnderTheName() > 20 }
+            #expect(redUnderTheName() > 20)
+        }
+    }
+
+    /// Disabled, as *Failed pages*' switch is with no fallback model, a settings switch's
+    /// words dim with it rather than keep the primary colour.
+    @Test @MainActor func aDisabledSwitchDimsItsWords() async throws {
+        let (app, _) = Self.app()
+        await app.loadMe()
+        let store = SettingsStore(api: app.api, caches: app.caches, userID: 7)
+        await store.agents.load()
+        try #require(store.agents.agent("parse") != nil)
+        /// The darkest pixel of the window's left half, where the switch's title is drawn.
+        func darkest(disabled: Bool) async throws -> CGFloat {
+            let toggle = SettingsAgentToggle(model: store.agents, agentName: "parse", field: "auto_fallback", keyPath: \.autoFallback, title: "settings.agent.fallback.auto")
+                .disabled(disabled)
+            let window = Self.host(Form { toggle }.formStyle(.grouped), app: app)
+            window.appearance = NSAppearance(named: .aqua)
+            defer { window.close() }
+            let measure = { () -> CGFloat in
+                guard let picture = Self.picture(window) else { return 1 }
+                var darkest: CGFloat = 1
+                for at in stride(from: 0, to: picture.bytes.count, by: 4) where (at / 4) % picture.width < picture.width / 2 {
+                    let luminance = 0.2126 * CGFloat(picture.bytes[at]) + 0.7152 * CGFloat(picture.bytes[at + 1]) + 0.0722 * CGFloat(picture.bytes[at + 2])
+                    darkest = min(darkest, luminance / 255)
+                }
+                return darkest
+            }
+            // The title is drawn once something darker than the form's grey shows.
+            try await Self.until { measure() < 0.7 }
+            return measure()
+        }
+        let enabled = try await darkest(disabled: false)
+        let disabled = try await darkest(disabled: true)
+        #expect(enabled < 0.4)
+        #expect(disabled > enabled + 0.15)
     }
 }
 

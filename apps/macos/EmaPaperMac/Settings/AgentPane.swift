@@ -141,15 +141,21 @@ struct SettingsAgentToggle: View {
     let keyPath: WritableKeyPath<AgentSettings, Bool>
     let title: LocalizedStringKey
     var detail: LocalizedStringKey?
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
+        // Disabled, the system dims the switch alone: its words are dimmed here, as a disabled
+        // checkbox's are. The `.disabled` below reaches the Toggle, not this view's environment.
+        let enabled = isEnabled && model.agent(agentName) != nil
         Toggle(isOn: Binding(
             get: { model.agent(agentName)?.settings[keyPath: keyPath] ?? false },
             set: { on in Task { await model.setBool(agentName, field, on, keyPath) } }
         )) {
             Text(title)
+                .foregroundStyle(enabled ? .primary : .secondary)
             if let detail {
                 Text(detail)
+                    .foregroundStyle(enabled ? .secondary : .tertiary)
             }
         }
         .toggleStyle(.switch)

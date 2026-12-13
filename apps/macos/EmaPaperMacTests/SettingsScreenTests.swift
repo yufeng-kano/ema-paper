@@ -29,6 +29,11 @@ import Testing
         try APIClient.decoder.decode(Skill.self, from: Data(#"{"name": "\#(name)", "description": "", "argument_hint": "", "body": "Summarize.", "user_invocable": true, "model_invocable": true, "builtin": false, "modified": false, "default": null, "document_only": false}"#.utf8))
     }
 
+    /// One of the reader's own subagents, `name` its name, as `ownSkill(named:)`.
+    static func ownSubagent(named name: String) throws -> Subagent {
+        try APIClient.decoder.decode(Subagent.self, from: Data(#"{"name": "\#(name)", "description": "", "model": null, "writes": false, "tools": ["view_page"], "prompt": "Summarize.", "builtin": false, "modified": false, "default": null, "document_only": false}"#.utf8))
+    }
+
     static let models = """
         {"data": [{"id": "model-a", "name": "Model A", "efforts": null}, {"id": "model-b", "name": "Model B", "efforts": ["low", "medium"]}],
          "default": "model-a"}
@@ -202,11 +207,15 @@ import Testing
         let skill = try #require(store.extensions.skills.first)
         let ownSkill = try #require(store.extensions.skills.first { !$0.builtin })
         let misnamed = try Self.ownSkill(named: "Summarize Pages")
+        let misnamedSubagent = try Self.ownSubagent(named: "Summarize Pages")
         let subagent = try #require(store.extensions.subagents.first)
         #expect(store.agents.agent("chat")?.promptTokens.count == 5)
+        // Four live packs bought this year; the eight before them were bought a year earlier
+        // and have run out, as an inactive paid pack has.
         let items = (1...12).map { month in
             let day = String(format: "%02d", 13 - month)
-            return #"{"id": "p\#(month)", "credits": 500, "spent": \#(month * 20), "remaining": \#(500 - month * 20), "status": "paid", "active": \#(month <= 4), "purchased_at": "2026-\#(day)-02T10:00:00Z", "expires_at": "2027-\#(day)-01T00:00:00Z"}"#
+            let bought = month <= 4 ? 2026 : 2025
+            return #"{"id": "p\#(month)", "credits": 500, "spent": \#(month * 20), "remaining": \#(500 - month * 20), "status": "paid", "active": \#(month <= 4), "purchased_at": "\#(bought)-\#(day)-02T10:00:00Z", "expires_at": "\#(bought + 1)-\#(day)-01T00:00:00Z"}"#
         }
         let many = try APIClient.decoder.decode(BillingAnswer.Packs.self, from: Data(#"{"remaining": 1800, "expires_at": null, "items": [\#(items.joined(separator: ", "))]}"#.utf8))
         var readOnly = subagent
@@ -234,6 +243,7 @@ import Testing
             // cap, still whole.
             try await ScreenTests.show("settings-skill-editor-name-rule\(suffix)", SettingsSkillEditor(model: store.extensions, skill: misnamed, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 735), dark: dark) { true }
             try await ScreenTests.show("settings-subagent-editor\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: subagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
+            try await ScreenTests.show("settings-subagent-editor-name-rule\(suffix)", SettingsSubagentEditor(model: store.extensions, agents: store.agents, subagent: misnamedSubagent, maxChars: limits?.promptMaxChars), app: app, size: CGSize(width: 560, height: 680), dark: dark) { true }
             try await ScreenTests.show("settings-delete-account\(suffix)", SettingsDeleteAccountSheet(), app: app, size: CGSize(width: 460, height: 360), dark: dark) { true }
             try await ScreenTests.show("ai-consent\(suffix)", AIConsentSheet {}, app: app, size: CGSize(width: 460, height: 380), dark: dark) { true }
             try await ScreenTests.show("settings-notices\(suffix)", SettingsNoticesSheet(), app: app, size: CGSize(width: 680, height: 560), dark: dark) { true }
