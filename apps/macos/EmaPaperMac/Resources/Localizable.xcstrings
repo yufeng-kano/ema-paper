@@ -7655,13 +7655,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A narrow window gives the text its whole width."
+            "value": "In a narrow pane, as beside the notes or the Agent, the margins narrow before the text does."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "視窗太窄時內文會占滿整個寬度。"
+            "value": "窗格較窄時（例如旁邊開著筆記或 Agent），會先縮小左右間距，再縮小內文寬度。"
           }
         }
       }

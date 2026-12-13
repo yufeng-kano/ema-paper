@@ -501,18 +501,37 @@ import Testing
         #expect(abs(try offset() - before) < 1)
     }
 
-    /// The column's measure follows the margins step and the pane: 70 % of the pane inside
-    /// its 40 pt padding at *Standard*, the whole width at 900 pt or less.
+    /// The column's measure follows the margins step at every pane width (docs/mac.md
+    /// § Screens, *Document*): 70 % of the pane inside its 40 pt padding at *Standard*, never
+    /// narrower than its column in a 900 pt pane nor wider than the pane less 32 pt at each
+    /// side, so beside the notes and the Agent the text keeps its margins and never jumps.
     @Test func measure() {
         let standard = ReaderMeasure(margins: .standard)
         #expect(standard.column(pane: 1180) == ((1180 - 80) * 0.7).rounded())
         #expect(standard.inset(pane: 1180) == ((1180 - standard.column(pane: 1180)) / 2).rounded(.down))
-        let narrowPane: CGFloat = 736
-        let wholePane: CGFloat = 1116
-        let notesColumn: CGFloat = 300
-        #expect(standard.column(pane: 800) == narrowPane)
-        #expect(ReaderMeasure(margins: ReaderMargins.none).column(pane: 1180) == wholePane)
-        #expect(ReaderMeasure(margins: .standard, isColumn: true).column(pane: 340) == notesColumn)
+        // Beside the notes or the Agent, down to the 360 pt the document keeps.
+        let columns: [(pane: CGFloat, column: CGFloat)] = [(900, 574), (880, 574), (853, 574), (800, 574), (638, 574), (624, 560), (600, 536), (480, 416), (360, 296)]
+        for (pane, column) in columns {
+            #expect(standard.column(pane: pane) == column, "\(pane)")
+        }
+        #expect(standard.inset(pane: 800) == 113)
+        #expect(standard.inset(pane: 480) == 32)
+        // A legacy scroller's lane comes out of the pane before the step is taken.
+        #expect(standard.column(pane: 1180, scroller: 15) == ((1180 - 15 - 80) * 0.7).rounded())
+        // The other steps keep their share in a wide pane.
+        #expect(ReaderMeasure(margins: .widest).column(pane: 1180) == 440)
+        #expect(ReaderMeasure(margins: ReaderMargins.none).column(pane: 1180) == 1116)
+        #expect(ReaderMeasure(margins: ReaderMargins.none).column(pane: 800) == 736)
+        #expect(ReaderMeasure(margins: .standard, isColumn: true).column(pane: 340) == 300)
+        // No step jumps: a pane 1 pt wider widens the column by 1 pt at most, never narrows it.
+        for margins in ReaderMargins.allCases {
+            let measure = ReaderMeasure(margins: margins)
+            let jumps = (361...1400).map(CGFloat.init).filter { pane in
+                let change = measure.column(pane: pane) - measure.column(pane: pane - 1)
+                return change < 0 || change > 1
+            }
+            #expect(jumps.isEmpty, "\(margins): \(jumps.prefix(3))")
+        }
     }
 
     /// A copy hands back markdown: whole blocks as their source, a part of a paragraph as the
