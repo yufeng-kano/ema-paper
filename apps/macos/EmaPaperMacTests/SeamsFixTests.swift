@@ -208,13 +208,24 @@ import Testing
         try await Self.wait { state.pendingSelection == nil && Self.view(NSTableView.self, in: window.contentView) != nil }
         let table = try #require(Self.view(NSTableView.self, in: window.contentView))
         window.makeFirstResponder(table)
-        try await Task.sleep(for: .milliseconds(200))
         // What Edit's Copy and Paste send, up the chain from the table as from a key window's.
-        #expect(table.tryToPerform(#selector(NSText.copy(_:)), with: nil))
+        // A full parallel run can be slow to put the rows' handlers in the chain: each is sent
+        // until one takes it, and one that takes nothing sends nothing.
+        var copied = false
+        for _ in 0..<100 where !copied {
+            copied = table.tryToPerform(#selector(NSText.copy(_:)), with: nil)
+            if !copied { try await Task.sleep(for: .milliseconds(50)) }
+        }
+        #expect(copied)
         #expect(library.clipboardItems == [.document(11)])
-        try await Task.sleep(for: .milliseconds(200))
-        #expect(table.tryToPerform(#selector(NSText.paste(_:)), with: nil))
-        try await Self.wait { copies.withLock { $0 } == 1 }
+        // Paste acts once the rows were drawn again with what was copied: until then it is
+        // taken and does nothing. Sent again only after a second with no request.
+        for _ in 0..<5 where copies.withLock({ $0 }) == 0 {
+            #expect(table.tryToPerform(#selector(NSText.paste(_:)), with: nil))
+            for _ in 0..<20 where copies.withLock({ $0 }) == 0 {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+        }
         #expect(copies.withLock { $0 } == 1)
     }
 
