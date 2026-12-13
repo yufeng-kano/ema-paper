@@ -709,10 +709,13 @@ struct FilesFooter: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 7)
+                // A foot taken down leaves the note: the table laid out anew when a column goes
+                // or comes back takes its foot with it, and the new foot counts the note's time
+                // again.
                 .task(id: library.note?.id) {
                     guard let note = library.note else { return }
                     try? await Task.sleep(for: note.undoable ? .seconds(8) : .seconds(2))
-                    if library.note?.id == note.id {
+                    if !Task.isCancelled, library.note?.id == note.id {
                         library.note = nil
                     }
                 }

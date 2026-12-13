@@ -206,6 +206,8 @@ import Testing
             search.search = "量子"
             library.show("已將 2 個項目移到垃圾桶", undoable: true)
             try await Self.show("folder-search\(suffix)", MainWindow(library: library, state: search), app: app, dark: dark) { library.note != nil }
+            // The table laid out anew once the list is measured leaves the note it shows.
+            #expect(library.note != nil)
             try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 460, height: 260), dark: dark) { true }
             let emptied = SeamsFixTests.app { request in
                 request.url!.path() == "/v1/library/trash" ? .json(#"{"trash": []}"#) : nil
@@ -574,8 +576,8 @@ import Testing
     /// shown, and in the minimum window, the Trash then widened again. Beside the Agent the Files
     /// list drops Kind, and Name shows the folder's names whole; without it Name takes the width
     /// the others leave. Either way the date column holds the widest date of this year and of an
-    /// earlier one, in English and in Chinese, whatever the run's own language (docs/mac.md
-    /// § Screens, *Files*).
+    /// earlier one, in English and in Chinese, whatever the run's own language. The note at the
+    /// list's foot stays as the Agent opens (docs/mac.md § Screens, *Files*).
     @Test @MainActor func columnsFitTheList() async throws {
         // Every month of this year and the last, the 30th, morning and evening.
         let year = Calendar.current.component(.year, from: .now)
@@ -630,12 +632,12 @@ import Testing
             // a little after it shows, then checks them. Name passes its ideal of 200 pt in the
             // Files list without the Agent.
             func expectFits(_ place: String, rows: Int, columns: [String], namesTakeTheRest: Bool = false, namesWhole: Bool = false) async throws {
-                func fits(_ table: NSTableView) -> Bool {
-                    table.numberOfRows == rows && table.tableColumns.map(\.headerCell.stringValue) == columns
+                try await SeamsFixTests.wait {
+                    guard let table = Self.table(in: content) else { return false }
+                    return table.numberOfRows == rows && table.tableColumns.map(\.headerCell.stringValue) == columns
                         && table.frame.width <= list(of: table) + 0.5 && table.tableColumns.last!.width >= widest
                         && (!namesTakeTheRest || table.tableColumns[0].width > 200) && (!namesWhole || table.tableColumns[0].width >= widestName)
                 }
-                try await SeamsFixTests.wait { Self.table(in: content).map(fits) ?? false }
                 let table = try #require(Self.table(in: content))
                 #expect(table.numberOfRows == rows, "\(place)")
                 #expect(table.tableColumns.map(\.headerCell.stringValue) == columns, "\(place)")
@@ -659,8 +661,13 @@ import Testing
             case (_, false):
                 // 944 pt: every column.
                 try await expectFits("files", rows: rows, columns: files, namesTakeTheRest: true)
+                // Rows just moved to the Trash: the note and its Undo stay at the foot of the
+                // table laid out anew.
+                library.show("Moved 2 items to the Trash", undoable: true)
+                let note = try #require(library.note)
                 state.showsAgent = true
                 try await expectFits("files as the Agent opens", rows: rows, columns: headers(["files.name", "files.size", "files.date_added"]), namesWhole: true)
+                #expect(library.note?.id == note.id && library.note?.undoable == true)
                 // The column closes once it has opened: closed while it opens, it stays open.
                 var previous: CGFloat = 0
                 try await SeamsFixTests.wait {
