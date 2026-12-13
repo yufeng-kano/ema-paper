@@ -246,8 +246,11 @@ struct FilesView: View {
         }
         ToolbarItem(placement: .primaryAction) {
             // As wide as a document's find field, narrower beside the Agent: the minimum
-            // window keeps every item, the column's own two giving way first.
+            // window keeps every item, the column's own two giving way first. A new field
+            // at each width: the toolbar lays out its overflow again when an item's view is
+            // new, not always when one only narrows, which left the Agent toggle in it.
             ToolbarSearchField(text: Bindable(state).search, prompt: String(localized: "files.search"), width: state.showsAgent ? 160 : 200)
+                .id(state.showsAgent)
         }
         // Each group its own glass: neighbours share one otherwise.
         ToolbarSpacer(.fixed)
@@ -304,7 +307,10 @@ struct FilesView: View {
         if document.reconvert?.status == "failed" {
             Button((document.reconvert?.failedPages ?? 0) > 0 ? "files.retry_failed" : "files.retry_whole") { startParse(.retry(document)) }
             Button("files.dismiss_reconvert") { Task { await library.dismissReconvert(document.id) } }
-        } else if (document.kind == "pdf" || document.kind == "image"), document.status == "succeeded", document.original == true, document.reconvert == nil {
+        }
+        // A failed re-convert is not on its way: the server takes a new one (jobs.md § Re-converting a document).
+        if (document.kind == "pdf" || document.kind == "image"), document.status == "succeeded", document.original == true,
+           document.reconvert == nil || document.reconvert?.status == "failed" {
             Button("files.reconvert") { startParse(.reconvert(document)) }
         }
         if document.kind == "file", FileRow.convertible(document) {

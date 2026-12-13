@@ -299,19 +299,15 @@ import Testing
                 state.go(.document(21))
                 let store = AgentStore.of(state)
                 let name = "agent-\(editing ? "edit-" : "")command\(dark ? "-dark" : "")"
-                // The edited run's window, its picture as sent and as edited, and the field in it.
-                var window: NSWindow?
+                // The edited run's picture as sent and as edited, its height, and the field in it.
                 var sent: NSBitmapImageRep?
                 var shown: NSBitmapImageRep?
+                var shownHeight: CGFloat?
                 var field = CGRect.null
                 var polls = 0
-                try await ScreenTests.show(name, Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+                try await ScreenTests.show(name, Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) { window in
                     guard let model = store.document, model.conversation?.id == 7, model.lastEventID == 6, !model.isLoading else { return false }
                     guard editing else { return true }
-                    // This test's window: the column's toolbar, which the fix tests' bare
-                    // windows of the same size have none of.
-                    window = window ?? NSApp.windows.first { $0.isVisible && $0.toolbar != nil && $0.contentView?.frame.width == 380 }
-                    guard let window else { return false }
                     // Each picture is taken on the poll after its state shows, once its layout is done.
                     polls += 1
                     guard polls > 1 else { return false }
@@ -326,12 +322,13 @@ import Testing
                     guard let text = window.contentView.flatMap(editor(in:)) else { return false }
                     field = text.convert(text.bounds, to: nil)
                     shown = picture(window)
+                    shownHeight = window.contentView?.bounds.height
                     return true
                 }
                 if editing {
                     let sent = try #require(sent)
                     let shown = try #require(shown)
-                    let height = try #require(window?.contentView?.bounds.height)
+                    let height = try #require(shownHeight)
                     let scale = CGFloat(shown.pixelsHigh) / height
                     /// The pixel at a point in the window, which counts up from its foot.
                     func pixel(_ bitmap: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> NSColor? {
@@ -406,11 +403,11 @@ import Testing
             // last part landed, once that poll's layout is done.
             var field = CGRect.zero
             var polls = 0
-            try await ScreenTests.show("agent-library-narrow\(suffix)", column, app: app, size: CGSize(width: 320, height: 760), dark: dark) {
+            try await ScreenTests.show("agent-library-narrow\(suffix)", column, app: app, size: CGSize(width: 320, height: 760), dark: dark) { window in
                 guard let model = store.library, model.conversation?.id == 8, model.lastEventID == 2, !model.isLoading,
                       !model.models.isEmpty, model.turnEffort == effort else { return false }
                 polls += 1
-                guard polls > 1, let text = NSApp.windows.lazy.filter({ $0.isVisible && $0.contentView?.frame.width == 320 }).compactMap(AgentFixTests.field(in:)).first,
+                guard polls > 1, let text = AgentFixTests.field(in: window),
                       let scroll = text.enclosingScrollView else { return false }
                 field = scroll.convert(scroll.bounds, to: nil)
                 return abs(field.minX - 22) < 0.5 && abs(field.width - 276) < 0.5
@@ -452,9 +449,8 @@ import Testing
             await model.load()
             let list = AgentConversationList(model: model, onPick: { _ in }, onNew: {})
             var pressed = false
-            try await ScreenTests.show("agent-conversations\(dark ? "-dark" : "")", list, app: app, size: CGSize(width: 300, height: 170), dark: dark) {
+            try await ScreenTests.show("agent-conversations\(dark ? "-dark" : "")", list, app: app, size: CGSize(width: 300, height: 170), dark: dark) { window in
                 guard model.conversations.count == 3, !model.isLoading,
-                      let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView?.frame.width == 300 }),
                       window.firstResponder is NSView,
                       let home = try? AgentFixTests.functionKey(115, NSHomeFunctionKey, in: window),
                       let down = try? AgentFixTests.functionKey(125, NSDownArrowFunctionKey, in: window) else { return false }
@@ -693,15 +689,10 @@ import Testing
         let state = WindowState()
         state.go(.document(21))
         let store = AgentStore.of(state)
-        // The composer's text view in the test's window; a closed one can linger in the list.
-        func field(in view: NSView) -> NSTextView? {
-            if let text = view as? NSTextView, text.delegate is AgentComposerField.Coordinator { return text }
-            return view.subviews.lazy.compactMap(field(in:)).first
-        }
-        try await ScreenTests.show("agent-return", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) {
+        try await ScreenTests.show("agent-return", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760)) { window in
             guard let model = store.document, !model.isLoading, model.conversation?.id == 7, model.lastEventID == 6 else { return false }
             if model.draft.isEmpty {
-                guard let text = NSApp.windows.lazy.filter(\.isVisible).compactMap({ $0.contentView.flatMap(field(in:)) }).first else { return false }
+                guard let text = AgentFixTests.field(in: window) else { return false }
                 model.draft = "hello"
                 text.doCommand(by: #selector(NSResponder.insertNewline(_:)))
             }

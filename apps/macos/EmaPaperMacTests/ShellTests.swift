@@ -190,11 +190,9 @@ import Testing
             }
             let query = WindowState()
             query.showsSearch = true
-            try await ScreenTests.show("palette-query\(suffix)", MainWindow(library: library, state: query), app: app, dark: dark) {
+            try await ScreenTests.show("palette-query\(suffix)", MainWindow(library: library, state: query), app: app, dark: dark) { window in
                 let prompt = String(localized: "search.prompt")
-                // The window on screen: the last shot's is closed, not gone.
-                let windows = NSApp.windows.filter(\.isVisible)
-                guard let field = windows.flatMap({ Self.searchFields(in: $0.contentView) }).first(where: { $0.placeholderString == prompt }) else {
+                guard let field = Self.searchFields(in: window.contentView).first(where: { $0.placeholderString == prompt }) else {
                     return false
                 }
                 if field.stringValue.isEmpty {

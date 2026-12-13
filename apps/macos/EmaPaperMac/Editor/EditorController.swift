@@ -359,14 +359,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         let found = anchor.flatMap { anchor in
             redraw ? indexOfBlock[anchor.at] : plan.indices.filter { plan[$0].key == anchor.key }.min { abs($0 - anchor.index) < abs($1 - anchor.index) }
         }
-        if let anchor, let found, redraw {
-            // Every height past the laid-out text is an estimate again, which can clamp the
-            // scroll back: the place is held as a jump's is, until the layout settled.
-            landing = (anchor.at, nil, anchor.offset, Date().addingTimeInterval(1.5))
+        if let anchor, let found, let at = segments[found].at {
+            // Every height past the text replaced is an estimate again, which can clamp the
+            // scroll back: the place is held as a jump's is, until the layout settled. The
+            // block is held where it is drawn now, as blocks above may have come or gone.
+            landing = (at, nil, anchor.offset, Date().addingTimeInterval(1.5))
             land(found, hit: nil, offset: anchor.offset, again: true)
-        } else if let anchor, let found, let frame = reach(found) {
-            clip.scroll(to: CGPoint(x: 0, y: max(0, min(frame.minY + anchor.offset, textView.frame.height - clip.bounds.height))))
-            scrollView.reflectScrolledClipView(clip)
         }
         if replacement.length > 0 || end > start {
             editorTextChanged()

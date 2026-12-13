@@ -2833,13 +2833,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The original file is still under Original."
+            "value": "The original wasn’t kept, so there’s nothing to show."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "原檔仍可在「原檔」查看。"
+            "value": "沒有保留原檔，這裡沒有可顯示的內容。"
           }
         }
       }
@@ -4835,9 +4835,21 @@
     "files.retry.more %lld": {
       "localizations": {
         "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld more pages"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more page"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more pages"
+                }
+              }
+            }
           }
         },
         "zh-TW": {

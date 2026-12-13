@@ -80,6 +80,12 @@ import Testing
     /// Shows `view` in a titled window of its own, waits until `ready`, and writes the PNG of
     /// the whole window, its toolbar included.
     @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: () -> Bool) async throws {
+        try await show(name, view, app: app, size: size, dark: dark) { _ in ready() }
+    }
+
+    /// As above, `ready` given the test's own window: other suites' windows, run alongside,
+    /// can be on screen at the same size and showing the same place.
+    @MainActor static func show(_ name: String, _ view: some View, app: AppModel, size: CGSize = CGSize(width: 1180, height: 760), dark: Bool = false, until ready: (NSWindow) -> Bool) async throws {
         let controller = NSHostingController(rootView: AnyView(view.environment(app)))
         controller.sceneBridgingOptions = [.toolbars, .title]
         // The first layout at the window's size: given the controller, a window first shrinks
@@ -105,10 +111,10 @@ import Testing
             window.orderFrontRegardless()
         }
         defer { window.close() }
-        for _ in 0..<100 where !ready() {
+        for _ in 0..<100 where !ready(window) {
             try await Task.sleep(for: .milliseconds(50))
         }
-        #expect(ready())
+        #expect(ready(window))
         // The tables and the toolbar draw a little after their data lands.
         try await Task.sleep(for: .milliseconds(900))
         guard let folder = environment["EMA_SNAPSHOT_DIR"], let frame = window.contentView?.superview else { return }
@@ -506,9 +512,8 @@ import Testing
 
     /// More than one row selected, in a folder and in the Trash: the toolbar's count reads
     /// *2 of 3 selected* (docs/mac.md § Windows and menus, *The Files toolbar*), light and dark,
-    /// at the default size, at the minimum size where the selected number stands alone, and,
-    /// when the screens are captured, beside the Agent on a conversation, where the folder's
-    /// ancestors give way. The rows are selected as a click selects them, through the table.
+    /// at the default size, at the minimum size where the selected number stands alone, and
+    /// beside the Agent on a conversation, where the folder's ancestors give way. The rows are selected as a click selects them, through the table.
     /// A toolbar item's SwiftUI text is not in the accessibility tree the test host can read,
     /// so the count is checked by the title's width: at the default size the selection's count
     /// is wider than the item count it replaces.
@@ -518,9 +523,6 @@ import Testing
         await app.loadMe()
         await library.load()
         await library.loadTrash()
-        // Beside the Agent only for the captures: a test of another suite, run alongside,
-        // takes the composer of any window on screen for its own.
-        let capturing = ProcessInfo.processInfo.environment["EMA_SNAPSHOT_DIR"] != nil
         // The Agent's own stubs: a conversation in the column, credits to send.
         let agentApp = AgentScreenTests.app()
         let agentLibrary = try #require(agentApp.library)
@@ -537,7 +539,7 @@ import Testing
                 ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false, false),
                 ("trash-selection-agent", .trash, 2, CGSize(width: 1180, height: 760), true, false),
             ]
-            for (name, place, rows, size, showsAgent, measures) in cases where !showsAgent || capturing {
+            for (name, place, rows, size, showsAgent, measures) in cases {
                 let state = WindowState()
                 state.go(place)
                 state.showsAgent = showsAgent
@@ -545,21 +547,14 @@ import Testing
                 // The title's width before the rows are selected, and after.
                 var plain: CGFloat = 0
                 var chosen: CGFloat = 0
-                // This case's own window: other suites show the same folder in parallel. `show`
-                // opens it and asks `ready` without suspending in between, so it is the one
-                // window the first ask finds that was not there before.
-                let before = Set(NSApp.windows.map(ObjectIdentifier.init))
-                var window: NSWindow?
-                try await Self.show("\(name)\(suffix)", MainWindow(library: showsAgent ? agentLibrary : library, state: state), app: showsAgent ? agentApp : app, size: size, dark: dark) {
-                    if window == nil {
-                        window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
-                    }
+                // This case's own window: other suites show the same folder in parallel.
+                try await Self.show("\(name)\(suffix)", MainWindow(library: showsAgent ? agentLibrary : library, state: state), app: showsAgent ? agentApp : app, size: size, dark: dark) { window in
                     if let store, store.library?.conversation?.id != 8 || store.library?.isLoading != false {
                         return false
                     }
-                    guard let table = window?.contentView.flatMap(Self.table(in:)), table.numberOfRows == rows else { return false }
+                    guard let table = window.contentView.flatMap(Self.table(in:)), table.numberOfRows == rows else { return false }
                     // The toolbar's title: the last navigation item, after Back and Forward.
-                    let title = window?.toolbar?.items.last { $0.isNavigational && $0.view != nil }
+                    let title = window.toolbar?.items.last { $0.isNavigational && $0.view != nil }
                     let width = title?.view?.frame.width ?? 0
                     if table.selectedRowIndexes.count != 2 {
                         guard !measures || width > 0 else { return false }

@@ -472,8 +472,12 @@ import Testing
         let target = try #require(model.placed.first { $0.block.src == "## Results" }).at
         model.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .document, at: target), wash: false)
         Self.update(controller, model)
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<160 where controller.topBlock() != target {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(controller.topBlock() == target)
+        // The place is the reader's now: the jump's landing no longer holds it.
+        controller.readerMoved()
         let clip = controller.scrollView.contentView
         func offset() throws -> CGFloat {
             let at = try #require(model.placed.first { $0.block.src == "## Results" }).at
@@ -488,8 +492,11 @@ import Testing
         model.liveEdit(first.block.src + "\n\nA paragraph added above the place being read, long enough to wrap onto a second line of the column.")
         await model.close()
         Self.update(controller, model)
-        try await Task.sleep(for: .milliseconds(100))
         let moved = try #require(model.placed.first { $0.block.src == "## Results" }).at
+        for _ in 0..<160 {
+            if controller.topBlock() == moved, abs(try offset() - before) < 1 { break }
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(controller.topBlock() == moved)
         #expect(abs(try offset() - before) < 1)
     }
