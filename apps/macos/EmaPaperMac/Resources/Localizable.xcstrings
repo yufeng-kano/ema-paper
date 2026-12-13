@@ -530,6 +530,22 @@
         }
       }
     },
+    "agent.add_to_notes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Add to Notes"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加入筆記"
+          }
+        }
+      }
+    },
     "agent.applied": {
       "localizations": {
         "en": {

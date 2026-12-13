@@ -145,7 +145,7 @@ private struct AgentToolStep: View {
                     } else if model.undoErrors[tool.id] == nil {
                         Button("action.undo") { Task { await model.undo(toolID: tool.id, step: record) } }
                             .font(.system(size: 11))
-                            .buttonStyle(.link)
+                            .buttonStyle(AgentLinkButtonStyle())
                             .disabled(context.isLive || model.undoPending.contains(tool.id))
                     }
                 }
@@ -290,7 +290,7 @@ private struct AgentDiffCard: View {
                         Task { await model.toggle(card) }
                     }
                     .font(.system(size: 11, weight: .medium))
-                    .buttonStyle(.link)
+                    .buttonStyle(AgentLinkButtonStyle())
                     .disabled(context.isLive || state.pending)
                 }
             }

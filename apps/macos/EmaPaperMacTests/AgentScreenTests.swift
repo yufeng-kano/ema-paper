@@ -188,7 +188,40 @@ import Testing
 
     // MARK: Screens
 
+    /// The document's thread, every link in it in the accent: the section link and its glyph,
+    /// the library link, the diff card's Revert, the memory line's View and Undo, the used
+    /// instructions and memory. No pixel of the column is in the system's link colour, which
+    /// SwiftUI draws a link run and a link button in unless tinted (docs/mac.md § Design).
     @Test @MainActor func documentThread() async throws {
+        /// How many pixels of the window's picture are in the system's link colour and how
+        /// many in the accent, each resolved in the window's appearance; nil until it draws.
+        func inks(_ window: NSWindow) -> (link: Int, accent: Int)? {
+            guard let view = window.contentView, let drawn = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: drawn)
+            guard let bitmap = drawn.converting(to: .sRGB, renderingIntent: .default), let data = bitmap.bitmapData,
+                  bitmap.bitsPerSample == 8, !bitmap.isPlanar, bitmap.samplesPerPixel >= 3 else { return nil }
+            var link: [Int] = [], accent: [Int] = []
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                for (color, into) in [(NSColor.linkColor, 0), (NSColor.controlAccentColor, 1)] {
+                    guard let rgb = color.usingColorSpace(.sRGB) else { continue }
+                    let components = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map { Int(($0 * 255).rounded()) }
+                    if into == 0 { link = components } else { accent = components }
+                }
+            }
+            guard link.count == 3, accent.count == 3 else { return nil }
+            // RGB from the first or the second sample, as the alpha stands last or first.
+            let offset = bitmap.bitmapFormat.contains(.alphaFirst) ? 1 : 0
+            var counts = (link: 0, accent: 0)
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    let at = y * bitmap.bytesPerRow + x * bitmap.samplesPerPixel + offset
+                    let pixel = [Int(data[at]), Int(data[at + 1]), Int(data[at + 2])]
+                    if zip(pixel, link).allSatisfy({ abs($0 - $1) <= 4 }) { counts.link += 1 }
+                    if zip(pixel, accent).allSatisfy({ abs($0 - $1) <= 4 }) { counts.accent += 1 }
+                }
+            }
+            return counts
+        }
         for dark in [false, true] {
             let app = Self.app()
             let library = try #require(app.library)
@@ -197,11 +230,23 @@ import Testing
             let state = WindowState()
             state.go(.document(21))
             let store = AgentStore.of(state)
-            try await ScreenTests.show("agent-document\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) {
+            // Counted on the poll after the steps opened, once that poll's layout is done; once,
+            // as `show` asks again after the check holds and a count reads every pixel.
+            var counts: (link: Int, accent: Int)?
+            var polls = 0
+            try await ScreenTests.show("agent-document\(dark ? "-dark" : "")", Self.column(library, state), app: app, size: CGSize(width: 380, height: 760), dark: dark) { window in
+                if counts != nil {
+                    return true
+                }
                 guard let model = store.document, model.lastEventID == 6, model.memories != nil, !model.isLoading else { return false }
                 Self.expandSteps(model)
-                return true
+                polls += 1
+                guard polls > 2 else { return false }
+                counts = inks(window)
+                return counts != nil
             }
+            // A glyph's inside is its colour whole: hundreds of pixels for the accent's links.
+            #expect(counts?.link == 0 && (counts?.accent ?? 0) > 200, "\(String(describing: counts))")
             let model = try #require(store.document)
             #expect(model.conversation?.id == 7)
             #expect(model.error == nil)
@@ -270,8 +315,9 @@ import Testing
     /// A /command sent with a passage and a section, then edited: the editor keeps the command
     /// before the text and the chips under it, as the bubble drew them. The edited run first
     /// draws the message as sent, then edits it in the same window: the band under the bubble,
-    /// where the chips stand, is the same in both pictures, and the command is drawn before
-    /// the field.
+    /// where the chips stand, and the bubble's line before the field are the same in both
+    /// pictures, the text's first glyph stands where it stood, and the command is drawn
+    /// before the field.
     @Test @MainActor func editingACommand() async throws {
         let command = Self.documentDetail.replacing(
             #"{"type": "text", "text": "幫我整理第 2 節的重點，順便修正錯字"},"#,
@@ -347,6 +393,25 @@ import Testing
                         }
                     }
                     #expect(field != .null && moved == 0, "\(field) \(moved)")
+                    // The bubble's leading edge and the command stand where the sent bubble drew
+                    // them: the editor is as wide as its text, not the column.
+                    var shifted = 0
+                    for y in stride(from: field.minY, to: field.maxY, by: 1) {
+                        for x in stride(from: CGFloat(0), to: field.minX - 1, by: 1) where differ(pixel(sent, x, y), pixel(shown, x, y), by: 0.02) {
+                            shifted += 1
+                        }
+                    }
+                    #expect(field != .null && shifted == 0, "\(field) \(shifted)")
+                    // The text's first glyph stands where the sent bubble drew it: the first
+                    // column of ink past the field's leading edge.
+                    func firstInk(_ bitmap: NSBitmapImageRep) -> CGFloat? {
+                        let bubble = pixel(bitmap, field.minX - 2, field.midY)
+                        return stride(from: field.minX, to: field.maxX, by: 0.5).first { x in
+                            stride(from: field.minY + 2, to: field.maxY - 2, by: 1).contains { y in differ(pixel(bitmap, x, y), bubble, by: 0.3) }
+                        }
+                    }
+                    let glyph = (sent: firstInk(sent), shown: firstInk(shown))
+                    #expect(glyph.sent != nil && glyph.sent == glyph.shown, "\(glyph)")
                     // The command, not edited, ends 5 pt before the field: its last letters are
                     // ink on the bubble, which shows just before the field.
                     let bubble = pixel(shown, field.minX - 2, field.midY)
@@ -586,10 +651,10 @@ import Testing
         let conversations = try #require(overflow.first { $0.menuFormRepresentation?.title == String(localized: "agent.threads") }?.menuFormRepresentation)
         let action = try #require(conversations.action)
         #expect(NSApp.sendAction(action, to: conversations.target, from: conversations))
-        for _ in 0..<40 where !NSApp.windows.contains(where: { $0.className.contains("Popover") && $0.isVisible }) {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        let shownPopover = { NSApp.windows.first { $0.className.contains("Popover") && $0.isVisible } }
+        // A popover is a child window of its anchor's window: found there, never on screen,
+        // where another suite's popover can show at the same time.
+        let shownPopover = { window.childWindows?.first { $0.className.contains("Popover") && $0.isVisible } }
+        try await AgentFixTests.wait { shownPopover() != nil }
         let popover = try #require(shownPopover())
         #expect(popover.frame.intersects(window.frame))
         // Chosen again, it closes the list.
@@ -616,6 +681,107 @@ import Testing
         // Closed, the column takes its items with it; the inspector keeps its content.
         state.showsAgent = false
         try await AgentFixTests.wait { !toolbar.items.contains { $0.label == String(localized: "agent.new") } }
+    }
+
+    // MARK: Add to Notes
+
+    /// Document 13, a PDF parsed, beside conversation 7, and the notes of 13 and 21 as a server
+    /// keeps them: read back as the last save wrote them, whose ETag each save moves on. With
+    /// `failingSave` every save of them is refused with a 500.
+    static func paperRoute(failingSave: Bool = false, recording requests: Locked<[(String, Data)]>) -> @Sendable (String, String) -> StubURLProtocol.Answer? {
+        { method, path in
+            let text = { (body: String, etag: String) in
+                StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": "\"\(etag)\""], body: Data(body.utf8))
+            }
+            for (id, fixture) in [(13, ""), (21, DocumentScreenTests.notes)] where path == "/v1/library/documents/\(id)/notes.md" {
+                if method == "PUT", failingSave {
+                    return .json(#"{"error": {"type": "server_error", "message": "The notes could not be written."}}"#, status: 500)
+                }
+                let saves = failingSave ? [] : requests.withLock { $0.filter { $0.0 == "PUT \(path)" }.map(\.1) }
+                return text(saves.last.map { String(decoding: $0, as: UTF8.self) } ?? fixture, "n\(id)-\(saves.count)")
+            }
+            switch (method, path) {
+            case ("GET", "/v1/library/documents/13"): return .json(DocumentScreenTests.row(13))
+            case ("GET", "/v1/library/documents/13/doc.md"): return text(DocumentScreenTests.paper, "d13")
+            case ("GET", "/v1/library/documents/13/original"):
+                return StubURLProtocol.Answer(headers: ["Content-Type": "application/pdf", "Content-Length": String(DocumentScreenTests.pdf.count)], body: DocumentScreenTests.pdf)
+            case ("GET", "/api/library/documents/13/conversations"):
+                return .json(#"{"conversations": [{"id": 7, "title": "第 2 節重點整理", "model": "m-1", "updated_at": "2026-12-10T16:05:00Z"}]}"#)
+            default: return nil
+            }
+        }
+    }
+
+    /// *Add to Notes* where the reader is (docs/mac.md § Windows and menus, *The Agent*): on
+    /// the Document pane the notes open beside it, on the Notes pane they stay, each with the
+    /// blocks added at their end; on a PDF's Original the pane stays, the notes, which no pane
+    /// read, are read first, and the column shows the status note with its Undo.
+    @Test @MainActor func addToNotesFollowsThePane() async throws {
+        let added = "## 第 2 節重點\n\n- **IaaS**：租用運算、儲存與網路，作業系統以上自行管理。"
+        let runs: [(pane: String, id: Int, dark: Bool)] = [
+            ("document", 21, false), ("document", 21, true), ("notes", 21, false), ("original", 13, false), ("original", 13, true),
+        ]
+        for run in runs {
+            let requests = Locked<[(String, Data)]>([])
+            let app = Self.app(recording: requests, route: Self.paperRoute(recording: requests))
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(run.id == 21 ? 3 : nil))
+            state.go(.document(run.id))
+            state.showsAgent = true
+            let store = AgentStore.of(state)
+            let defaults = DocumentScreenTests.settings(pane: run.pane)
+            let saved = { requests.withLock { $0.last { $0.0 == "PUT /v1/library/documents/\(run.id)/notes.md" } } }
+            let blockAdded = String(localized: "editor.status.block_added", table: "Core")
+            var asked = false
+            // Which panes of the text show, once the blocks are in.
+            var shown: (document: Bool, notes: Bool)?
+            var before: NSBitmapImageRep?
+            var pill = false
+            // Read once: `show` asks again after the check holds, and a picture is costly.
+            var read = false
+            let name = "agent-add-to-notes-\(run.pane)\(run.dark ? "-dark" : "")"
+            try await ScreenTests.show(name, MainWindow(library: library, state: state).defaultAppStorage(defaults), app: app, dark: run.dark) { window in
+                if read {
+                    return true
+                }
+                guard let link = state.documentLink, link.documentID == run.id, link.hasNotes(), let editor = link.editor,
+                      store.document?.conversation?.id == 7, store.document?.isLoading == false, store.document?.lastEventID == 6 else { return false }
+                if !asked {
+                    // Read beside the text; on the Original, which shows none, not read yet.
+                    guard run.pane == "original" ? !editor.notes.isLoaded : editor.notes.isLoaded else { return false }
+                    asked = true
+                    // The note stays for the picture, past the 8 s it stays for the reader.
+                    editor.undoNoteSeconds = 120
+                    before = AgentFixTests.foot(window)
+                    link.addToNotes(added)
+                    return false
+                }
+                guard saved() != nil, editor.status?.text == blockAdded, !editor.notes.isDirty else { return false }
+                let presence = EditorPresence.shared
+                shown = (presence.shows(.document, of: editor), presence.shows(.notes, of: editor))
+                // The column's note, not the editor's, over the thread's foot: the column draws
+                // it only where no pane of the text does.
+                let foot = before.flatMap { AgentFixTests.drawn(over: $0, in: window) }
+                pill = (foot?.rows ?? 0) > 20 && foot?.accent != nil
+                read = run.pane != "original" || pill
+                return read
+            }
+            let body = String(decoding: try #require(saved()).1, as: UTF8.self)
+            #expect(body.hasSuffix(added) || body.hasSuffix(added + "\n"), "\(body)")
+            switch run.pane {
+            case "document":
+                #expect(shown?.document == true && shown?.notes == true)
+                #expect(defaults.bool(forKey: "editor.notes.beside"))
+            case "notes":
+                #expect(shown?.document == false && shown?.notes == true)
+            default:
+                #expect(shown?.document == false && shown?.notes == false)
+            }
+            #expect(pill == (run.pane == "original"))
+        }
     }
 
     // MARK: What the column does with the window

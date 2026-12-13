@@ -234,14 +234,27 @@ struct AgentPanel: View {
         return model.title(of: conversation) ?? String(localized: "agent.untitled")
     }
 
+    /// The document beside, when this is its conversation; nil in the library.
+    private var documentLink: DocumentLink? {
+        guard case .document(let id) = model.scope, let link = state.documentLink, link.documentID == id else { return nil }
+        return link
+    }
+
     var body: some View {
+        let link = documentLink
         VStack(spacing: 0) {
             AgentThreadView(
                 model: model,
                 followRequest: followRequest,
                 locale: locale,
-                afterConsent: afterConsent
+                afterConsent: afterConsent,
+                addToNotes: link.flatMap { $0.hasNotes() ? $0.addToNotes : nil }
             )
+            .overlay(alignment: .bottom) {
+                if let editor = link?.editor {
+                    AgentEditorNotes(editor: editor)
+                }
+            }
             .popover(isPresented: $showsListFromColumn, attachmentAnchor: .point(.top), arrowEdge: .top) { conversationList }
             AgentComposer(
                 model: model,
@@ -438,7 +451,7 @@ struct AgentPanel: View {
     /// (docs/ios-agent.md § Asked from the document), a section with its text as the
     /// document beside has it.
     private func handle(_ asked: AgentAsk) {
-        let link: DocumentLink? = if case .document(let id) = model.scope, state.documentLink?.documentID == id { state.documentLink } else { nil }
+        let link = documentLink
         switch model.apply(asked, sectionMarkdown: { link?.sectionMarkdown($0) }) {
         case .send:
             // Before the reader agreed, the ask waits in the composer.
@@ -462,9 +475,7 @@ struct AgentPanel: View {
             return .systemAction
         }
         if url.scheme == AgentInline.sectionScheme {
-            if case .document(let id) = model.scope, let link = state.documentLink, link.documentID == id {
-                link.showSection(AgentInline.anchor(ofSection: url))
-            }
+            documentLink?.showSection(AgentInline.anchor(ofSection: url))
             return .handled
         }
         guard let place = Self.place(for: url, in: library) else { return .discarded }
@@ -521,6 +532,65 @@ private struct AgentTitleButtonStyle: ButtonStyle {
         // only an accessibility label, the menu took the conversation's title
         // (AgentScreenTests.filesWithAgentAtMinimumSize).
         .background { configuration.label.opacity(0) }
+    }
+}
+
+/// The document's status note, and why its notes failed to save, at the thread's foot while
+/// no pane of the text shows them, as on the Original, where *Add to Notes* leaves the pane
+/// as it is (docs/mac.md § Windows and menus, *The Agent*): on the pane's pill, as the editor
+/// draws them, with the note's Undo.
+private struct AgentEditorNotes: View {
+    let editor: EditorModel
+    @State private var presence = EditorPresence.shared
+
+    var body: some View {
+        if !presence.shows(.document, of: editor), !presence.shows(.notes, of: editor) {
+            VStack(spacing: 8) {
+                if editor.notes.isDirty, let failure = editor.notes.failure {
+                    Label {
+                        Text(verbatim: failure)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                    }
+                    .modifier(PanePill())
+                }
+                if let note = editor.status {
+                    HStack(spacing: 12) {
+                        Text(verbatim: note.text)
+                        if note.offersUndo, editor.canUndo {
+                            Button("editor.status.undo") {
+                                Task {
+                                    // An open block is written back before the undo, never after.
+                                    await editor.close()
+                                    await editor.undo()
+                                }
+                            }
+                            .buttonStyle(AgentLinkButtonStyle())
+                            .fontWeight(.semibold)
+                        }
+                    }
+                    .modifier(PanePill())
+                    .transition(.opacity)
+                    .onTapGesture { editor.dismissStatus() }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 12)
+            .animation(.default, value: editor.status)
+        }
+    }
+}
+
+/// A link of the column: the link style, in the accent as every link is (docs/mac.md
+/// § Design), where the style alone draws the system's link colour; in the tertiary colour
+/// while disabled, which a tint alone would not show.
+struct AgentLinkButtonStyle: PrimitiveButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button(configuration)
+            .buttonStyle(.link)
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
     }
 }
 

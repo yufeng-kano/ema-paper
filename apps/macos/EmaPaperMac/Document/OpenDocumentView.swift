@@ -235,6 +235,45 @@ struct OpenDocumentView: View {
                     await model.load(withText: false)
                     await editor.reload()
                 }
+            },
+            editor: editor,
+            hasNotes: { panes.contains(.notes) },
+            addToNotes: { markdown in
+                // Where the reader is (docs/mac.md § Windows and menus, *The Agent*, *Add to
+                // Notes*): the notes open beside the document and stay in their own pane; the
+                // Original stays, and the Agent column shows the status note there.
+                let shown = current
+                if shown == .document {
+                    notesBeside = true
+                }
+                Task {
+                    // An open block is written back first: it writes its file as it was when it
+                    // opened, which would drop the blocks added.
+                    await editor.close()
+                    // Notes no pane has shown are not read yet, as on a document opened on its
+                    // Original: blocks added before the read would go when it lands.
+                    if !editor.notes.isLoaded {
+                        await editor.reload()
+                    }
+                    // A read already out, as the one after the agent's edit, stands for this
+                    // one: `reload()` then returns at once, and the notes land with that read.
+                    let deadline = ContinuousClock.now + .seconds(10)
+                    while !editor.notes.isLoaded, editor.loadFailure == nil, ContinuousClock.now < deadline {
+                        try? await Task.sleep(for: .milliseconds(50))
+                    }
+                    guard editor.notes.isLoaded else {
+                        editor.show(String(localized: "notes.load_failed"))
+                        return
+                    }
+                    let first = editor.placed(.notes).count
+                    await editor.dropIntoNotes(markdown, target: nil, after: true)
+                    if editor.notes.conflict != nil, shown == .original {
+                        // The notes draw a refused save's sheet: they come into sight to ask.
+                        pane = .notes
+                    } else if shown != .original, editor.placed(.notes).count > first {
+                        editor.scrollRequest = EditorModel.ScrollRequest(ref: BlockRef(file: .notes, at: editor.placed(.notes)[first].at), wash: true)
+                    }
+                }
             }
         )
     }
