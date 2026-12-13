@@ -94,9 +94,12 @@ struct ReaderType: Equatable, Sendable {
     }
 }
 
-/// Where the column sits in the pane (docs/web.md § Body margins): the step's share of the
-/// pane inside its 40 pt side padding, 32 pt and the whole width at *None*; a pane 900 pt
-/// wide or less gives the text its whole width.
+/// Where the column sits in the pane (docs/web.md § Body margins; docs/mac.md § Screens,
+/// *Document*): the step's share of the pane inside its 40 pt side padding, never narrower
+/// than the step's column in a 900 pt pane, nor wider than the pane less 32 pt at each side.
+/// The step holds at every width, beside the notes and the Agent too, and the column never
+/// jumps as the pane narrows: under 900 pt the margins narrow first, then the text. *None*
+/// gives the text the pane less 32 pt at each side.
 struct ReaderMeasure: Equatable {
     var margins: ReaderMargins
     /// The notes beside the document, a column of their own, keep the column's own padding.
@@ -112,19 +115,17 @@ struct ReaderMeasure: Equatable {
         }
     }
 
-    /// The pane's side padding: 40 pt, 32 pt at *None* and at 900 pt or less, as the phone
-    /// layout keeps; 20 pt in the notes column.
-    func padding(pane: CGFloat) -> CGFloat {
-        if isColumn { return 20 }
-        return margins == ReaderMargins.none || pane <= 900 ? 32 : 40
-    }
-
     /// The column's width in a pane `pane` wide, of which a legacy scroller takes `scroller`
-    /// at its right. The pane's own width picks the padding and the step.
+    /// at its right. The notes column pads by 20 pt and gives its text the rest.
     func column(pane: CGFloat, scroller: CGFloat = 0) -> CGFloat {
-        let inner = max(0, pane - scroller - 2 * padding(pane: pane))
-        if isColumn || pane <= 900 { return inner }
-        return (inner * fraction).rounded()
+        let width = pane - scroller
+        let whole = max(0, width - (isColumn ? 40 : 64))
+        if isColumn || margins == ReaderMargins.none { return whole }
+        let step = ((width - 80) * fraction).rounded()
+        // The step's column in a 900 pt pane, the narrowest it had when a narrower pane gave
+        // the text its whole width (docs/ios-editor.md § Reading): 574 pt at *Standard*.
+        let least = ((900 - 80) * fraction).rounded()
+        return min(whole, max(step, least))
     }
 
     /// The left edge of the column, centred in what the scroller leaves.

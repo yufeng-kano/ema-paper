@@ -177,7 +177,9 @@ import Testing
         }
     }
 
-    /// The Document pane with the notes beside it at its leading edge.
+    /// The Document pane with the notes beside it at its leading edge. The text keeps its
+    /// margins step beside them: in the 853 pt pane they leave, *Standard*'s least column,
+    /// 574 pt, not the pane's whole width.
     @Test @MainActor func notesBeside() async throws {
         for dark in [false, true] {
             let (app, library, _) = try await Self.signedIn()
@@ -195,7 +197,11 @@ import Testing
                 try await Task.sleep(for: .milliseconds(300))
                 models.editor.findQuery = "雲端"
             }
-            try await Self.show("document-notes\(dark ? "-dark" : "")", screen, app: app, dark: dark) { models.editor.hits.count >= 3 }
+            try await ScreenTests.show("document-notes\(dark ? "-dark" : "")", screen, app: app, dark: dark) { window in
+                // The container is the column, or 1 pt more where the inset rounds down.
+                guard models.editor.hits.count >= 3, let width = Self.documentText(in: window)?.textContainer?.size.width else { return false }
+                return abs(width - 574) <= 1
+            }
             try await find.value
             #expect(models.editor.text(.notes) == Self.notes)
             #expect(models.editor.outline.map(\.plain) == ["雲端系統與雲服務架構", "摘要", "1. 簡介", "2. 服務模型"])
@@ -220,18 +226,75 @@ import Testing
         let window = Self.host(DocumentScreen(documentID: 21, library: library, models: models).environment(state).defaultAppStorage(settings), app: app, pane: "document", size: CGSize(width: 1180, height: 600))
         defer { window.close() }
         // The notes' editor is the one at the leading edge.
-        func notesWidth() -> CGFloat? {
-            var views: [NSView] = window.contentView.map { [$0] } ?? []
-            var editors: [NSScrollView] = []
-            while let view = views.popLast() {
-                if let text = view as? EditorTextView, let scroll = text.enclosingScrollView {
-                    editors.append(scroll)
-                }
-                views += view.subviews
-            }
-            return editors.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }?.frame.width
+        try await Self.wait {
+            models.editor.isLoaded && Self.editors(in: window).min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }?.frame.width == 560
         }
-        try await Self.wait { models.editor.isLoaded && notesWidth() == 560 }
+    }
+
+    /// The document with the notes beside it and the Agent column open, in the default
+    /// window: a pane too narrow for the step's least column gives the text all of it but
+    /// 32 pt at each side.
+    @Test @MainActor func notesAndAgentBeside() async throws {
+        for dark in [false, true] {
+            let app = AgentScreenTests.app()
+            let library = try #require(app.library)
+            await app.loadMe()
+            await library.load()
+            let state = WindowState()
+            state.go(.folder(3))
+            state.go(.document(21))
+            state.showsAgent = true
+            let store = AgentStore.of(state)
+            let window = MainWindow(library: library, state: state).defaultAppStorage(Self.settings(pane: "document", notesBeside: true))
+            try await ScreenTests.show("document-notes-agent\(dark ? "-dark" : "")", window, app: app, dark: dark) { window in
+                guard store.document?.conversation?.id == 7, store.document?.isLoading == false, Self.editors(in: window).count == 2 else { return false }
+                return Self.documentText(in: window)?.textContainerInset.width == 32
+            }
+        }
+    }
+
+    /// The document's text view in `window`: the trailing editor, the notes standing at its
+    /// leading edge.
+    @MainActor static func documentText(in window: NSWindow) -> NSTextView? {
+        Self.editors(in: window).max { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }?.documentView as? NSTextView
+    }
+
+    /// The editors' scroll views in `window`, the document's and the notes'.
+    @MainActor static func editors(in window: NSWindow) -> [NSScrollView] {
+        var views: [NSView] = window.contentView.map { [$0] } ?? []
+        var editors: [NSScrollView] = []
+        while let view = views.popLast() {
+            if let text = view as? EditorTextView, let scroll = text.enclosingScrollView {
+                editors.append(scroll)
+            }
+            views += view.subviews
+        }
+        return editors
+    }
+
+    /// An excerpt quoted or shown from the Document pane, and a notes conflict the document
+    /// brings into sight, open the notes beside the document, which stays (docs/web.md
+    /// § Excerpts): the window never swaps the paper for the Notes pane.
+    @Test @MainActor func excerptsOpenTheNotesBeside() async throws {
+        let (app, library, _) = try await Self.signedIn()
+        let models = try Self.models(21, app: app, library: library)
+        let state = WindowState()
+        state.go(.document(21))
+        let settings = Self.settings(pane: "document")
+        let window = Self.host(DocumentScreen(documentID: 21, library: library, models: models).environment(state).defaultAppStorage(settings), app: app, pane: "document", size: CGSize(width: 1180, height: 600))
+        defer { window.close() }
+        try await Self.wait { models.editor.isLoaded && Self.editors(in: window).count == 1 }
+        // The excerpt's own scroll into the notes, as a quote and a backlink marker ask it.
+        let passage = try #require(models.editor.placed.first { $0.block.src.hasPrefix("雲端運算") })
+        #expect(await models.editor.quoteInNotes(passage.block.src, at: passage.at) != nil)
+        // Two editors: the Notes pane would show the notes' alone.
+        try await Self.wait { Self.editors(in: window).count == 2 && settings.bool(forKey: "editor.notes.beside") && models.editor.scrollRequest == nil }
+        // Closed again, the notes come back for a conflict the document draws none of.
+        settings.set(false, forKey: "editor.notes.beside")
+        try await Self.wait { Self.editors(in: window).count == 1 }
+        models.editor.notes.conflict = ContentSaver.Conflict(mine: Self.notes, theirs: Self.notes + "\n- 另一份", theirRevision: "n22")
+        try await Self.wait { Self.editors(in: window).count == 2 && settings.bool(forKey: "editor.notes.beside") }
+        models.editor.notes.conflict = nil
     }
 
     /// The parts a screen's PNG leaves out or shows only on the way, each on its own: the
@@ -307,6 +370,14 @@ import Testing
         let thumbnailScroll = try #require(SeamsFixTests.view(NSScrollView.self, in: thumbnails))
         #expect(thumbnailScroll.scrollerStyle == .overlay)
         try await Self.wait { thumbnails.frame.width == 120 && thumbnailScroll.contentSize.width == 120 }
+        // A change of *Show scroll bars* gives every scroll view the system's style: the
+        // overlay is set again after it. The handler is called, not the notification posted,
+        // which would reach the scroll views of the suites running alongside; its
+        // registration stays unchecked.
+        let container = try #require(SeamsFixTests.view(PDFContainerView.self, in: window.contentView))
+        thumbnailScroll.scrollerStyle = .legacy
+        container.preferredScrollerStyleChanged()
+        try await Self.wait { thumbnailScroll.scrollerStyle == .overlay && thumbnailScroll.contentSize.width == 120 }
         var wentBack = false
         controller.reveal(page: 2, box: [100, 100, 400, 900], back: OriginalController.Back(label: "Back") { wentBack = true })
         try await Self.wait { controller.pendingReveal == nil }

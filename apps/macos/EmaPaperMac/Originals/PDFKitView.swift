@@ -101,8 +101,9 @@ final class PDFContainerView: NSView {
     }
 
     /// The scroll view takes the system's new style on this notification too, perhaps after
-    /// this observer: the overlay is set again once it has.
-    @objc private func preferredScrollerStyleChanged() {
+    /// this observer: the overlay is set again once it has. Internal for the tests, which call
+    /// it rather than post the notification to every scroll view of the process.
+    @objc func preferredScrollerStyleChanged() {
         DispatchQueue.main.async { [weak self] in
             self?.overlayThumbnailScroller()
         }

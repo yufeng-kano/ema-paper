@@ -23,7 +23,7 @@ The native apps' settings (iPhone, iPad, and the Mac app's Settings window): the
 - **Reader › Body margins**: a segmented *None · Narrow · Standard · Wide · Widest*, the web's five steps ([web.md](./web.md) § Body margins).
   - It is kept in `@AppStorage("reader.margins")` as `none`, `narrow`, `standard`, `wide` or `widest`, which the document view reads.
   - A stored value that is no step reads as `standard`, which is also the value until one is picked.
-  - The line under it says a narrow window gives the text its whole width.
+  - On iPhone and iPad the line under it says a narrow window gives the text its whole width. On the Mac a narrow pane narrows the margins first, then the text, and its line says the margins narrow before the text does ([mac.md](./mac.md) § Screens, *Document*).
 
 ## Preferences
 

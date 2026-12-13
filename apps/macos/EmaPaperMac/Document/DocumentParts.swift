@@ -83,9 +83,10 @@ struct NotesColumn: View {
 
 /// The grip between the notes and the document: dragged, it resizes the column (240–560 pt,
 /// the document keeping 360), holding at those bounds under the pointer; under 120 pt it
-/// hides; a double click resets it to 320 (docs/ios-editor.md § Layout). Its line has 3 pt
-/// on either side to take the pointer, on the notes' white, and the head's hairline runs on
-/// across the leading 3 pt to meet it.
+/// hides; a double click resets it to 320 (docs/ios-editor.md § Layout). A drag starts from
+/// the width drawn, which a narrower pane holds under the one kept, so the column follows
+/// the pointer from its first point. Its line has 3 pt on either side to take the pointer,
+/// on the notes' white, and the head's hairline runs on across the leading 3 pt to meet it.
 struct NotesGrip: View {
     @Binding var width: Double
     let total: CGFloat
@@ -117,7 +118,7 @@ struct NotesGrip: View {
             .gesture(
                 DragGesture(minimumDistance: 2)
                     .onChanged { value in
-                        let base = start ?? width
+                        let base = start ?? Self.clamped(width, total: total)
                         start = base
                         // The notes stand at the leading edge: a drag to the right widens them.
                         width = base + value.translation.width

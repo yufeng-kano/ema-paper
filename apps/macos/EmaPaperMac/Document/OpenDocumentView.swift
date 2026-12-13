@@ -119,9 +119,13 @@ struct OpenDocumentView: View {
                 })
             }
         }
+        // An excerpt quoted or shown, a backlink marker, a notes conflict: the notes open
+        // beside the document, which stays (docs/web.md § Excerpts). The Notes pane shows them
+        // already, and the Original is never swapped away for them, as after a quote that
+        // landed once the reader had switched to it.
         hooks.showNotes = {
-            if !(current == .document && notesBeside) {
-                pane = .notes
+            if current == .document {
+                notesBeside = true
             }
         }
         hooks.showDocument = { pane = .document }
@@ -186,12 +190,12 @@ struct OpenDocumentView: View {
                     pane = .document
                 }
             }
-            // A locate from the notes, or an excerpt shown from the document, where the other
-            // file is another pane.
+            // An excerpt shown from the document opens the notes beside it; a locate from the
+            // Notes pane shows the document.
             .onChange(of: editor.scrollRequest) { _, request in
                 guard let request, let current else { return }
-                if request.ref.file == .notes, current == .document, !notesBeside {
-                    pane = .notes
+                if request.ref.file == .notes, current == .document {
+                    notesBeside = true
                 } else if request.ref.file == .document, current == .notes {
                     pane = .document
                 }
@@ -753,11 +757,15 @@ struct OpenDocumentView: View {
         if current == .document, editor.outline.count >= 2 {
             commands.showOutline = { showsOutline = true }
         }
+        // Ticked while the notes stand beside the document on screen. From the Notes or the
+        // Original pane it shows the Document with them beside it.
         if panes.contains(.document), panes.contains(.notes) {
-            commands.notesBeside = notesBeside
+            commands.notesBeside = current == .document && notesBeside
             commands.toggleNotesBeside = {
-                notesBeside.toggle()
-                if notesBeside, current == .notes {
+                if current == .document {
+                    notesBeside.toggle()
+                } else {
+                    notesBeside = true
                     show(.document)
                 }
             }

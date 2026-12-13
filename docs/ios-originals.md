@@ -214,6 +214,7 @@ The `ellipsis.circle` button at the bar's end, on every original. Built when it 
 The Mac app ([mac.md](./mac.md) § Screens, *Original*), with PDFKit's `PDFView`, `AVPlayerView` and Quick Look of AppKit:
 
 - Everything above; the bar is the window's toolbar.
+- The counter reads *No matches* when nothing matches, the document's wording (mac.md § Windows and menus, *A document*).
 - The thumbnails sidebar shows at first.
 - Space, ⇧Space, ⌘+, ⌘−, ⌘0, ⌘F, ⌘G, ⇧⌘G and ⌘[ (§ The jump from the document) as above; Escape closes the find bar.
 - *Open in Default App* in More opens the downloaded file in the app the Mac opens its type with (`openURL`).

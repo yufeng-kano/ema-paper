@@ -204,9 +204,9 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
     }
 
     /// The column's measure and the type for the pane's width now. The pane's own width
-    /// picks the type and the measure's step, so a legacy scroller that comes or goes never
-    /// switches them (a wider column, or the notes' smaller type, could hide it again); the
-    /// column fits in what the scroller leaves.
+    /// picks the notes' type and whether they are a column, so a legacy scroller that comes
+    /// or goes never switches them (their smaller type could hide it again); the column fits in
+    /// what the scroller leaves.
     @objc func didResize() {
         let pane = scrollView.frame.width
         let clip = scrollView.contentSize
