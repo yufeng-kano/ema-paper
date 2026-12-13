@@ -442,7 +442,8 @@ struct FolderView: View {
         Button(openTitle, systemImage: "doc.text") { openItems([item]) }
             .disabled(document.isParsing)
         Button("action.rename", systemImage: "pencil") { startRename(item) }
-        if failed {
+        // A parse that kept no original has nothing to retry: the server refuses it (409).
+        if failed, document.original != false {
             Button(retryTitle, systemImage: "arrow.clockwise") {
                 withConsent { sheet = .retry(document.id) }
             }
