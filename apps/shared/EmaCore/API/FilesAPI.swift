@@ -12,10 +12,12 @@ struct ControlLibrary: Decodable, Sendable {
         let id: Int
         let parentID: Int?
         let name: String
+        let createdAt: Date?
 
         enum CodingKeys: String, CodingKey {
             case id, name
             case parentID = "parent_id"
+            case createdAt = "created_at"
         }
     }
 
@@ -100,7 +102,7 @@ struct ControlLibrary: Decodable, Sendable {
             parent.isEmpty ? name : "\(parent)/\(name)"
         }
         return Library(
-            folders: folders.map { Library.Folder(id: $0.id, parentID: $0.parentID, name: $0.name, path: path(of: $0.id)) },
+            folders: folders.map { Library.Folder(id: $0.id, parentID: $0.parentID, name: $0.name, path: path(of: $0.id), createdAt: $0.createdAt) },
             documents: documents.map { row in
                 Library.Document(
                     id: row.id, folderID: row.folderID, name: row.name, path: joined(path(of: row.folderID), row.name),
