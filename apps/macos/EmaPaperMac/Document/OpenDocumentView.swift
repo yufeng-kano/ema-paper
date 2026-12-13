@@ -259,7 +259,7 @@ struct OpenDocumentView: View {
             HStack(spacing: 0) {
                 if notesBeside, panes.contains(.notes) {
                     NotesColumn(editor: editor, hooks: hooks)
-                        .frame(width: min(max(240, notesWidth), max(240, geometry.size.width - 360)))
+                        .frame(width: NotesGrip.clamped(notesWidth, total: geometry.size.width))
                     NotesGrip(width: $notesWidth, total: geometry.size.width) { notesBeside = false }
                 }
                 EditorView(model: editor, file: .document, hooks: hooks)
@@ -328,9 +328,10 @@ struct OpenDocumentView: View {
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
         DocumentHistory(state: state)
-        // The name, the side toggles (Outline, Notes Beside or Thumbnails, the Agent), More
-        // and find are the last to leave a narrow toolbar; the items that go before them, the
-        // pane switch and the zoom, stay at hand in its overflow menu.
+        // On macOS 26.1 and later the name, the side toggles (Outline, Notes Beside or
+        // Thumbnails, the Agent), More and find are the last to leave a narrow toolbar; the
+        // items that go before them, the pane switch and the zoom, stay at hand in its
+        // overflow menu. On 26.0, which has no priority, the toolbar gives way in its own order.
         if #available(macOS 26.1, *) {
             titleItem.visibilityPriority(.high)
         } else {
@@ -529,18 +530,19 @@ struct OpenDocumentView: View {
     // MARK: Find
 
     /// The find field's counter while a query is in: the document's hits, or PDFKit's over
-    /// the whole file (docs/ios-originals.md § Find).
+    /// the whole file (docs/ios-originals.md § Find). One field, so one wording for its place
+    /// and for no hit over either, as on the web (docs/mac.md § Windows and menus).
     private var findCounter: Text? {
         switch current {
         case .document:
             guard !editor.findQuery.isEmpty else { return nil }
-            return editor.hits.isEmpty ? Text("editor.find.none") : Text(verbatim: "\(editor.currentHit + 1) / \(editor.hits.count)")
+            return editor.hits.isEmpty ? Text("editor.find.none") : Text("originals.find.position \(editor.currentHit + 1) \(editor.hits.count)")
         case .original where isPDF:
             switch controller.find.state.counter {
             case .idle: return nil
             case .searching: return Text("originals.find.searching")
             case .position(let index, let total): return Text("originals.find.position \(index) \(total)")
-            case .noResults: return Text("originals.find.none")
+            case .noResults: return Text("editor.find.none")
             case .noText: return Text("originals.find.no_text")
             }
         default:

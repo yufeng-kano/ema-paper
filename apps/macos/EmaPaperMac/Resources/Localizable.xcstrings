@@ -2725,13 +2725,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The original file is still under Original."
+            "value": "The original wasn’t kept, so there’s nothing to show."
           }
         },
         "zh-TW": {
           "stringUnit": {
             "state": "translated",
-            "value": "原檔仍可在「原檔」查看。"
+            "value": "沒有保留原檔，這裡沒有可顯示的內容。"
           }
         }
       }
@@ -5770,22 +5770,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有可搜尋的文字"
-          }
-        }
-      }
-    },
-    "originals.find.none": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No results"
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "找不到結果"
           }
         }
       }

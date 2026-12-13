@@ -78,8 +78,9 @@ enum DocumentPane: String, CaseIterable, Identifiable {
 
 /// The document itself, once its row is known; its empty state once the library no longer
 /// holds it. The toolbar is drawn here, not by the window: the open document's; else Back
-/// and Forward, and in the gone state the name last known after them (docs/mac.md § Windows
-/// and menus, *A document*). A document's own window has no Back and Forward.
+/// and Forward, and in the gone state the name last known after them and the Agent toggle
+/// (docs/mac.md § Windows and menus, *A document*). A document's own window has no Back and
+/// Forward.
 struct DocumentView: View {
     let documentID: Int
     let library: LibraryModel
@@ -122,7 +123,9 @@ struct DocumentView: View {
 
     /// The document left the library: trashed, or deleted for good. Where to look in the
     /// main window; Close in a document's own window, which has nowhere else to go. The name
-    /// last known stays the title (docs/mac.md § Windows and menus, *A document*).
+    /// last known stays the title (docs/mac.md § Windows and menus, *A document*). The Agent
+    /// column stays as it was, holding the Undo of a trash the Agent made: its toggle and
+    /// View › Show Agent still show and hide it, in a document's own window too.
     private var gone: some View {
         let name = models?.document.document.name
         return StateSheet(systemImage: "doc.questionmark", title: Text("document.gone"), message: Text("document.gone.hint")) {
@@ -144,6 +147,16 @@ struct DocumentView: View {
                 }
                 .sharedBackgroundVisibility(.hidden)
             }
+            // At the toolbar's end, where the open document has it.
+            ToolbarSpacer(.flexible)
+            ToolbarItem(placement: .primaryAction) {
+                Toggle(isOn: Bindable(state).showsAgent) {
+                    Label("agent.title", systemImage: "bubble.left")
+                }
+                .help(Text("agent.title"))
+            }
         }
+        // Every other item waits for a document: no panes, find, zoom or export.
+        .focusedSceneValue(\.documentCommands, DocumentCommands(toggleAgent: { state.showsAgent.toggle() }))
     }
 }

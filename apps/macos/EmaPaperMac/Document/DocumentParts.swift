@@ -55,20 +55,25 @@ struct DocumentTitle: View {
 
 /// The notes beside the document, at its leading edge as the web's card stands
 /// (docs/web.md § Notes; docs/ios-editor.md § Layout): a slim head with their name over the
-/// notes' editor, on the document's white. The toolbar's Notes Beside and ⌃⌘N hide them.
-/// The white stops at the toolbar, which stays one surface over the notes and the document.
+/// notes' editor, on the document's white. The name is a section header (docs/mac.md
+/// § Design, *Type*), in line with the notes' text, which the column pads by 20 pt. The
+/// toolbar's Notes Beside and ⌃⌘N hide them. The white stops at the toolbar, which stays
+/// one surface over the notes and the document.
 struct NotesColumn: View {
     let editor: EditorModel
     let hooks: EditorHooks
 
+    /// The head's height: its hairline lies under it, on to the grip's line.
+    static let headHeight: CGFloat = 34
+
     var body: some View {
         VStack(spacing: 0) {
             Text("document.pane.notes")
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .frame(height: 34)
+                .padding(.horizontal, 20)
+                .frame(height: Self.headHeight)
             Divider()
             EditorView(model: editor, file: .notes, hooks: hooks)
         }
@@ -77,19 +82,36 @@ struct NotesColumn: View {
 }
 
 /// The grip between the notes and the document: dragged, it resizes the column (240–560 pt,
-/// the document keeping 360); under 120 pt it hides; a double click resets it to 320
-/// (docs/ios-editor.md § Layout).
+/// the document keeping 360), holding at those bounds under the pointer; under 120 pt it
+/// hides; a double click resets it to 320 (docs/ios-editor.md § Layout). Its line has 3 pt
+/// on either side to take the pointer, on the notes' white, and the head's hairline runs on
+/// across the leading 3 pt to meet it.
 struct NotesGrip: View {
     @Binding var width: Double
     let total: CGFloat
     let hide: () -> Void
     @State private var start: Double?
 
+    /// The column's width for `width` in a pane `total` wide: drawn while the grip is
+    /// dragged, and kept when it is let go.
+    static func clamped(_ width: Double, total: CGFloat) -> Double {
+        min(560, max(240, min(width, Double(total) - 360)))
+    }
+
     var body: some View {
         Rectangle()
             .fill(Color(nsColor: .separatorColor))
             .frame(width: 1)
             .padding(.horizontal, 3)
+            .background(alignment: .topLeading) {
+                // The head's room, then a divider as the head's own, one tone with it.
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: NotesColumn.headHeight)
+                    Divider()
+                }
+                .frame(width: 3)
+            }
+            .background(Color(nsColor: .textBackgroundColor), ignoresSafeAreaEdges: [])
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(
@@ -106,7 +128,7 @@ struct NotesGrip: View {
                             width = 320
                             hide()
                         } else {
-                            width = min(560, max(240, min(width, Double(total) - 360)))
+                            width = Self.clamped(width, total: total)
                         }
                     }
             )

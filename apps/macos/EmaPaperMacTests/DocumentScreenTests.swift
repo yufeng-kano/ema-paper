@@ -90,6 +90,8 @@ import Testing
             #"{"id": 13, "folder_id": null, "name": "Attention Is All You Need.pdf", "path": "Attention Is All You Need.pdf", "kind": "pdf", "status": "succeeded", "media_type": "application/pdf", "page_count": 3, "size_bytes": 2215244, "created_at": "2026-12-09T08:00:00Z", "original": true}"#
         case 14:
             #"{"id": 14, "folder_id": null, "name": "BERT.pdf", "path": "BERT.pdf", "kind": "pdf", "status": "running", "media_type": "application/pdf", "page_count": 16, "pages_done": 6, "size_bytes": 775166, "created_at": "2026-12-10T15:58:00Z", "original": true}"#
+        case 16:
+            #"{"id": 16, "folder_id": null, "name": "GPT-4 Technical Report.pdf", "path": "GPT-4 Technical Report.pdf", "kind": "pdf", "status": "failed", "media_type": "application/pdf", "page_count": 100, "size_bytes": 5210000, "created_at": "2026-12-11T09:00:00Z", "original": false}"#
         default:
             #"{"id": 15, "folder_id": null, "name": "白板照片.png", "path": "白板照片.png", "kind": "image", "status": "failed", "media_type": "image/png", "page_count": 1, "size_bytes": 1048576, "created_at": "2026-12-08T08:00:00Z", "original": true}"#
         }
@@ -108,7 +110,7 @@ import Testing
             case "/api/me": return .json(ScreenTests.me)
             case "/v1/library": return .json(ScreenTests.library)
             case "/v1/library/trash": return .json(ScreenTests.trash)
-            case "/v1/library/documents/21", "/v1/library/documents/13", "/v1/library/documents/14", "/v1/library/documents/15":
+            case "/v1/library/documents/21", "/v1/library/documents/13", "/v1/library/documents/14", "/v1/library/documents/15", "/v1/library/documents/16":
                 return .json(row(Int(path.split(separator: "/").last!)!))
             case "/v1/library/documents/21/doc.md": return text(markdown, "d21")
             case "/v1/library/documents/21/notes.md": return text(notes, "n21")
@@ -202,6 +204,36 @@ import Testing
         }
     }
 
+    /// The notes beside hold at 560 pt, however wide the grip left them: the width a drag
+    /// writes as it goes, and one kept from before, are drawn at the column's bounds.
+    @Test @MainActor func notesBesideHoldAtTheirBounds() async throws {
+        #expect(NotesGrip.clamped(800, total: 1180) == 560)
+        #expect(NotesGrip.clamped(180, total: 1180) == 240)
+        #expect(NotesGrip.clamped(500, total: 760) == 400)
+        #expect(NotesGrip.clamped(500, total: 500) == 240)
+        let (app, library, _) = try await Self.signedIn()
+        let models = try Self.models(21, app: app, library: library)
+        let state = WindowState()
+        state.go(.document(21))
+        let settings = Self.settings(pane: "document", notesBeside: true)
+        settings.set(800.0, forKey: "editor.notes.width")
+        let window = Self.host(DocumentScreen(documentID: 21, library: library, models: models).environment(state).defaultAppStorage(settings), app: app, pane: "document", size: CGSize(width: 1180, height: 600))
+        defer { window.close() }
+        // The notes' editor is the one at the leading edge.
+        func notesWidth() -> CGFloat? {
+            var views: [NSView] = window.contentView.map { [$0] } ?? []
+            var editors: [NSScrollView] = []
+            while let view = views.popLast() {
+                if let text = view as? EditorTextView, let scroll = text.enclosingScrollView {
+                    editors.append(scroll)
+                }
+                views += view.subviews
+            }
+            return editors.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }?.frame.width
+        }
+        try await Self.wait { models.editor.isLoaded && notesWidth() == 560 }
+    }
+
     /// The parts a screen's PNG leaves out or shows only on the way, each on its own: the
     /// title with *Not saved*, the outline's popover with the current section's row, the page
     /// indicator and the way back's pill on the pages' grey, and a failed download's state
@@ -270,6 +302,11 @@ import Testing
         // The pages fill the pane: AppKit alone fitted the view 1 pt high.
         let pdfView = try #require(SeamsFixTests.view(OriginalPDFView.self, in: window.contentView))
         try await Self.wait { pdfView.frame.height > 400 }
+        // The thumbnails' scroller overlays them: no legacy lane narrows their 120 pt.
+        let thumbnails = try #require(SeamsFixTests.view(PDFThumbnailView.self, in: window.contentView))
+        let thumbnailScroll = try #require(SeamsFixTests.view(NSScrollView.self, in: thumbnails))
+        #expect(thumbnailScroll.scrollerStyle == .overlay)
+        try await Self.wait { thumbnails.frame.width == 120 && thumbnailScroll.contentSize.width == 120 }
         var wentBack = false
         controller.reveal(page: 2, box: [100, 100, 400, 900], back: OriginalController.Back(label: "Back") { wentBack = true })
         try await Self.wait { controller.pendingReveal == nil }
@@ -374,6 +411,61 @@ import Testing
         try await Self.show("document-gone-own", goneWindow, app: app, size: CGSize(width: 900, height: 600)) { true }
     }
 
+    /// A failed parse whose original was not kept has no pane: its empty state says the
+    /// original was not kept, and points to no Original. The library's poll never listed it
+    /// here, so the screen is the open document's own, on the row it read.
+    @Test @MainActor func failedWithoutOriginal() async throws {
+        for dark in [false, true] {
+            let (app, library, asked) = try await Self.signedIn()
+            let document: Library.Document = try await app.api.get("/v1/library/documents/16")
+            let model = DocumentModel(document: document, api: app.api, caches: app.caches, userID: library.userID)
+            let editor = EditorModel(documentID: 16, api: app.api, caches: app.caches, userID: library.userID, defaults: UserDefaults(suiteName: UUID().uuidString)!)
+            let state = WindowState()
+            state.go(.document(16))
+            // The toolbar draws the name: the window's own title goes, as `DocumentView` has it.
+            let screen = OpenDocumentView(model: model, editor: editor, library: library, state: state)
+                .toolbar(removing: .title)
+                .environment(state)
+                .defaultAppStorage(Self.settings(pane: "original"))
+            // Read once above and once as the screen opens.
+            try await Self.show("document-failed\(dark ? "-dark" : "")", screen, app: app, size: CGSize(width: 900, height: 600), dark: dark) {
+                asked.withLock { $0.filter { $0 == "/v1/library/documents/16" }.count } >= 2
+            }
+            #expect(model.error == nil)
+            #expect(!asked.withLock { $0.contains("/v1/library/documents/16/original") })
+        }
+    }
+
+    /// A document gone keeps the Agent toggle, in the main window and in its own: the column
+    /// may hold the Undo of the trash that took it, and the toggle shows and hides it.
+    @Test @MainActor func goneKeepsTheAgentToggle() async throws {
+        let (app, library, _) = try await Self.signedIn()
+        let agent = String(localized: "agent.title")
+        let state = WindowState()
+        state.go(.document(999))
+        state.showsAgent = true
+        let main = Self.host(DocumentScreen(documentID: 999, library: library, models: try Self.models(21, app: app, library: library)).environment(state), app: app, pane: "document")
+        defer { main.close() }
+        // The toggle is SwiftUI's own drawing in the item, clicked at its centre once laid out.
+        func toggleView() -> NSView? {
+            main.toolbar?.items.first { $0.label == agent }?.view.flatMap { $0.window == nil || $0.bounds.isEmpty ? nil : $0 }
+        }
+        try await Self.wait { toggleView() != nil }
+        let item = try #require(toggleView())
+        let centre = item.convert(CGPoint(x: item.bounds.midX, y: item.bounds.midY), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let click = try #require(NSEvent.mouseEvent(
+                with: type, location: centre, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: main.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            ))
+            main.sendEvent(click)
+        }
+        try await Self.wait { !state.showsAgent }
+        let own = Self.host(DocumentWindow(documentID: 999, library: library), app: app, pane: "document")
+        defer { own.close() }
+        try await Self.wait { own.toolbar?.items.contains { $0.label == agent } == true }
+    }
+
     /// The menu bar's document items (docs/mac.md § Windows and menus): File's Export
     /// Original…, Edit's Find, Find Next and Find Previous, View's panes, Show Outline, Show
     /// Notes Beside and the zoom, each shortcut in one place only.
@@ -404,13 +496,16 @@ import Testing
         #expect(!export.isEnabled)
     }
 
-    /// A window that stays open while a test drives it; the caller closes it.
-    @MainActor static func host(_ view: some View, app: AppModel, pane: String) -> NSWindow {
+    /// A window that stays open while a test drives it, its toolbar the view's; the caller
+    /// closes it.
+    @MainActor static func host(_ view: some View, app: AppModel, pane: String, size: CGSize = CGSize(width: 900, height: 600)) -> NSWindow {
         let root = view.environment(app).defaultAppStorage(settings(pane: pane))
-        let window = NSWindow(contentViewController: NSHostingController(rootView: root))
+        let controller = NSHostingController(rootView: root)
+        controller.sceneBridgingOptions = [.toolbars, .title]
+        let window = NSWindow(contentViewController: controller)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.setContentSize(CGSize(width: 900, height: 600))
+        window.setContentSize(size)
         window.orderFrontRegardless()
         return window
     }
