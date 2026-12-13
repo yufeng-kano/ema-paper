@@ -5,8 +5,7 @@ import Testing
 
 /// The Mac screens laid out in a window of the test host on fixture answers, light and dark
 /// (docs/mac.md § Tests). Each must lay out and load without a network. With
-/// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG;
-/// the selections beside the Agent are laid out only then (`selectionCounts`).
+/// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG.
 /// The view hierarchy cannot draw the sidebar and the toolbar's glass, which the window
 /// server composes: with `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front
 /// that long after its PNG, and `<name>.window` beside it holds its window number for
@@ -52,11 +51,31 @@ import Testing
                    {"id": 32, "kind": "document", "name": "舊的草稿.md", "path": "舊的草稿.md", "trashed_at": "2026-12-10T16:00:00Z"}]}
         """
 
+    /// The Trash as `GET /api/library` lists it: a folder with the count of the documents in
+    /// it, a document with its size, which the data plane's Trash leaves out (docs/api.md
+    /// § The library).
+    static let controlTrash = """
+        {"folders": [{"id": 31, "parent_id": null, "name": "過期資料", "trashed_at": "2026-12-10T16:00:00Z", "origin": [], "items": 12}],
+         "documents": [{"id": 32, "folder_id": null, "name": "舊的草稿.md", "kind": "markdown", "storage_bytes": 2400000,
+                        "trashed_at": "2026-12-10T16:00:00Z", "origin": []}]}
+        """
+
+    /// `GET /api/library` on the fixtures: the folders and documents of `library`, which
+    /// carry the fields the control plane's rows have, and `controlTrash`.
+    static let controlLibrary: String = {
+        var body = try! JSONSerialization.jsonObject(with: Data(library.utf8)) as! [String: Any]
+        body["trash"] = try! JSONSerialization.jsonObject(with: Data(controlTrash.utf8))
+        return String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self)
+    }()
+
     /// A signed-in account on the fixtures; `native` turns on Apple's and Google's sign-in.
-    @MainActor static func app(native: Bool = false) -> AppModel {
+    /// With `controlPlane` the library is read as the signed-in app reads it, from
+    /// `GET /api/library`; else that route answers 404 and the data plane's routes are read.
+    @MainActor static func app(native: Bool = false, controlPlane: Bool = false) -> AppModel {
         let (session, stub) = StubURLProtocol.session { request, _ in
             switch request.url!.path() {
             case "/api/me": return .json(me)
+            case "/api/library" where controlPlane: return .json(controlLibrary)
             case "/v1/library": return .json(library)
             case "/v1/library/trash": return .json(trash)
             default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
@@ -154,7 +173,8 @@ import Testing
     }
 
     @Test @MainActor func folderAndTrash() async throws {
-        let app = Self.app()
+        // The Trash's Size column shows a folder's count and a document's size.
+        let app = Self.app(controlPlane: true)
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
@@ -164,6 +184,7 @@ import Testing
         let trash = WindowState()
         trash.go(.trash)
         await library.loadTrash()
+        #expect(library.trash.compactMap(\.items) == [12] && library.trash.compactMap(\.storageBytes) == [2_400_000])
         try await Self.show("trash", MainWindow(library: library, state: trash), app: app) { !library.trash.isEmpty }
         try await Self.show("trash-dark", MainWindow(library: library, state: trash), app: app, dark: true) { !library.trash.isEmpty }
         // The empty folder, a search that finds nothing, the foot's note, the parse sheet,
@@ -248,10 +269,14 @@ import Testing
     }()
 
     /// The fixtures' account with the parse sheets' routes: `pages` for a document's pages, a
-    /// picture for each page (counted in `pictures`), the parse agent's catalog and settings,
-    /// and the body of each retry, re-convert or conversion in `sent`, answered with `refusal`
-    /// when given.
-    @MainActor static func parseApp(pages: String = #"{"pages": []}"#, fallback: String?, sent: Locked<[String]>, pictures: Locked<Int> = Locked(0), refusal: String? = nil) -> AppModel {
+    /// picture for each page (counted in `pictures`, its page put in `asked`), the parse agent's
+    /// catalog and settings, and the body of each retry, re-convert or conversion in `sent`,
+    /// answered with `refusal` when given. The first picture of `slowPage` is answered after
+    /// 1 s, `slowAnswered` set once it is.
+    @MainActor static func parseApp(
+        pages: String = #"{"pages": []}"#, fallback: String?, sent: Locked<[String]>, pictures: Locked<Int> = Locked(0), refusal: String? = nil,
+        asked: Locked<[Int]> = Locked([]), slowPage: Int? = nil, slowAnswered: Locked<Bool> = Locked(false)
+    ) -> AppModel {
         let picture = pagePicture
         let fallback = fallback.map { #""\#($0)""# } ?? "null"
         let (session, stub) = StubURLProtocol.session { request, body in
@@ -267,6 +292,16 @@ import Testing
             case _ where path.hasSuffix("/pages"): return .json(pages)
             case _ where path.hasSuffix("/image"):
                 pictures.withLock { $0 += 1 }
+                // `…/pages/{n}/image`
+                let page = Int(request.url!.deletingLastPathComponent().lastPathComponent) ?? 0
+                let first = asked.withLock { asked in
+                    defer { asked.append(page) }
+                    return !asked.contains(page)
+                }
+                if page == slowPage, first {
+                    Thread.sleep(forTimeInterval: 1)
+                    slowAnswered.withLock { $0 = true }
+                }
                 return StubURLProtocol.Answer(headers: ["Content-Type": "image/png"], body: picture)
             case _ where request.httpMethod == "POST" && (path.hasSuffix("/retry") || path.hasSuffix("/reconvert") || path.hasSuffix("/convert")):
                 sent.withLock { $0.append("\(path) \(String(decoding: body, as: UTF8.self))") }
@@ -363,9 +398,109 @@ import Testing
         #expect(sent.withLock { $0 } == [#"/api/library/documents/42/reconvert {"model":"vision-1"}"#])
     }
 
+    /// A default the catalog does not list, here the parse agent's fallback, stays in the Model
+    /// pop-up once another model is picked, and can be picked again.
+    @Test @MainActor func anUnlistedDefaultCanBePickedAgain() async throws {
+        let sent = Locked<[String]>([])
+        let app = Self.parseApp(pages: Self.pages(missing: 3, model: "vision-1"), fallback: "vision-legacy", sent: sent)
+        let library = try #require(app.library)
+        let parse = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedParse.utf8))
+        let window = SeamsFixTests.host(ParseSheetView(sheet: .retry(parse), library: library), app: app)
+        defer { window.close() }
+        let content = try #require(window.contentView)
+        // SwiftUI draws the pop-up and the buttons with no AppKit view of their own, only their
+        // focus rings'; the pop-up's is the one above the buttons', there once the sheet has read
+        // the catalog.
+        func rings(_ view: NSView) -> [NSView] {
+            (String(describing: type(of: view)) == "_FocusRingView" ? [view] : []) + view.subviews.flatMap(rings)
+        }
+        try await SeamsFixTests.wait { rings(content).count == 3 }
+        let popUp = try #require(rings(content).min { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY })
+        // Clicks the pop-up, and once its menu shows, reads its titles and the one checked, then
+        // chooses `title`, if any, and closes it.
+        func choose(_ title: String?) async throws -> (titles: [String], checked: String?) {
+            let shown = Locked<(titles: [String], checked: String?)?>(nil)
+            let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { note in
+                nonisolated(unsafe) let menu = note.object as? NSMenu
+                MainActor.assumeIsolated {
+                    // The pop-up's own menu, not one another suite opens alongside.
+                    guard let menu, menu.items.contains(where: { $0.title == "Vision 1" }) else { return }
+                    shown.withLock { $0 = (menu.items.map(\.title), menu.items.first { $0.state == .on }?.title) }
+                    // After the menu's own tracking has begun.
+                    RunLoop.main.perform(inModes: [.eventTracking, .default]) {
+                        if let index = menu.items.firstIndex(where: { $0.title == title }) {
+                            menu.performActionForItem(at: index)
+                        }
+                        menu.cancelTracking()
+                    }
+                }
+            }
+            defer { NotificationCenter.default.removeObserver(observer) }
+            // Clicked again while the menu does not show: the sheet still grows as its tiles
+            // come, moving the pop-up.
+            for _ in 0..<10 where shown.withLock({ $0 }) == nil {
+                let frame = popUp.convert(popUp.bounds, to: nil)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    window.sendEvent(try #require(NSEvent.mouseEvent(
+                        with: type, location: NSPoint(x: frame.midX, y: frame.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                    )))
+                }
+                for _ in 0..<10 where shown.withLock({ $0 }) == nil {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            return try #require(shown.withLock { $0 })
+        }
+        let first = try await choose("Vision 2")
+        #expect(first.titles == ["vision-legacy", "Vision 1", "Vision 2", "Vision Fallback"])
+        #expect(first.checked == "vision-legacy")
+        // The pick lands a moment after the menu closes: the menu is read until it shows it.
+        var picked = try await choose(nil)
+        for _ in 0..<20 where picked.checked != "Vision 2" {
+            picked = try await choose(nil)
+        }
+        #expect(picked.checked == "Vision 2")
+        #expect(picked.titles == ["vision-legacy", "Vision 1", "Vision 2", "Vision Fallback"])
+        _ = try await choose("vision-legacy")
+        try await Self.pressReturn(window, until: sent)
+        #expect(sent.withLock { $0 } == [#"/api/library/documents/41/retry {"model":"vision-legacy"}"#])
+    }
+
+    /// A tile scrolled out of the well before its picture came reads it again once it shows:
+    /// the read it cancelled failed nothing, so the page is not drawn as broken.
+    @Test @MainActor func aTileScrolledAwayReadsItsPictureAgain() async throws {
+        let asked = Locked<[Int]>([])
+        let slowAnswered = Locked(false)
+        // Pages 3 to 16 missing: the tiles of pages 3 to 14, four to a row.
+        let app = Self.parseApp(pages: Self.pages(missing: 14, model: "vision-1"), fallback: nil, sent: Locked([]), asked: asked, slowPage: 3, slowAnswered: slowAnswered)
+        let library = try #require(app.library)
+        let parse = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedParse.utf8))
+        let window = SeamsFixTests.host(ParseSheetView(sheet: .retry(parse), library: library), app: app)
+        defer { window.close() }
+        func reads(of page: Int) -> Int { asked.withLock { $0.count { $0 == page } } }
+        // The well's scroll view, scrolled to its top or its foot.
+        func scroll(toFoot: Bool) throws {
+            let well = try #require(SeamsFixTests.view(NSScrollView.self, in: window.contentView))
+            let document = try #require(well.documentView)
+            let foot = max(0, document.frame.height - well.contentView.bounds.height)
+            well.contentView.scroll(to: NSPoint(x: 0, y: toFoot == document.isFlipped ? foot : 0))
+            well.reflectScrolledClipView(well.contentView)
+        }
+        try await SeamsFixTests.wait { reads(of: 3) == 1 && SeamsFixTests.view(NSScrollView.self, in: window.contentView) != nil }
+        try scroll(toFoot: true)
+        // The last row shows, and page 3's first read, which its tile gave up, has ended.
+        try await SeamsFixTests.wait { reads(of: 14) == 1 && slowAnswered.withLock { $0 } }
+        #expect(reads(of: 14) == 1)
+        try scroll(toFoot: false)
+        try await SeamsFixTests.wait { reads(of: 3) == 2 }
+        #expect(reads(of: 3) == 2)
+    }
+
     /// An older error of the library stays in the Files footer and never shows in a fresh
-    /// sheet: the sheet is as tall as one opened with no error. Its own failure shows in it,
-    /// a line taller, and not again in the footer.
+    /// sheet: the sheet is as tall as one opened with no error. A send clears it, as every
+    /// library action does; the send's own failure shows in the sheet, a line taller, and not
+    /// in the footer.
     @Test @MainActor func aSheetShowsOnlyItsOwnFailure() async throws {
         let kept = try APIClient.decoder.decode(Library.Document.self, from: Data("""
             {"id": 43, "folder_id": null, "name": "Scan.pdf", "path": "Scan.pdf", "kind": "file", "status": null,
@@ -433,11 +568,14 @@ import Testing
         #expect(toolbar.visibleItems?.count == wide)
     }
 
-    /// The Files table in the default window: with the Agent open its four columns fit the
-    /// list, with no sideways scroll; without it Name takes the width the others leave. The
-    /// Trash's fits the list of the minimum window and the one beside the Agent. Either way the
-    /// date column holds the widest date of this year and of an earlier one, in English and in
-    /// Chinese, whatever the run's own language (docs/mac.md § Screens, *Files*).
+    /// The Files table and the Trash's keep the columns their list's width keeps (web.md § Files,
+    /// *A narrow list drops columns*) and fit the list, with no sideways scroll: in the default
+    /// window with the Agent open and without, the Agent opening and closing on a list already
+    /// shown, and in the minimum window, the Trash then widened again. Beside the Agent the Files
+    /// list drops Kind, and Name shows the folder's names whole; without it Name takes the width
+    /// the others leave. Either way the date column holds the widest date of this year and of an
+    /// earlier one, in English and in Chinese, whatever the run's own language (docs/mac.md
+    /// § Screens, *Files*).
     @Test @MainActor func columnsFitTheList() async throws {
         // Every month of this year and the last, the 30th, morning and evening.
         let year = Calendar.current.component(.year, from: .now)
@@ -451,6 +589,8 @@ import Testing
         let widest = locales.flatMap { locale in
             dates.map { (FileRow.dateText($0, locale: locale) as NSString).size(withAttributes: [.font: font]).width }
         }.max()!
+        let headers = { (keys: [String]) in keys.map { String(localized: String.LocalizationValue($0)) } }
+        let files = headers(["files.name", "files.kind", "files.size", "files.date_added"])
         // A window opened on the Trash beside the Agent lays its table out narrower than one the
         // Trash replaces the Files list in: it has a window of its own.
         let windows: [(place: WindowState.Place, showsAgent: Bool)] = [(.folder(nil), false), (.folder(nil), true), (.trash, true)]
@@ -481,31 +621,64 @@ import Testing
                 guard let scroll = table.enclosingScrollView else { return 0 }
                 return scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
             }
-            // Waits until the table showing `rows` rows has laid its columns out, a little after
-            // it shows, then checks them. Name passes its ideal of 200 pt in the Files list
-            // without the Agent.
-            func expectFits(_ place: String, rows: Int, namesTakeTheRest: Bool) async throws {
-                try await SeamsFixTests.wait {
-                    guard let table = Self.table(in: content), table.numberOfRows == rows else { return false }
-                    return table.frame.width <= list(of: table) + 0.5 && table.tableColumns[3].width >= widest
-                        && (!namesTakeTheRest || table.tableColumns[0].width > 200)
+            let names = (library.folders(in: nil).map(\.name) + library.documents(in: nil).map(\.name)).map {
+                ($0 as NSString).size(withAttributes: [.font: font]).width
+            }
+            // The icon and the gap before a name.
+            let widestName = names.max()! + 24
+            // Waits until the table showing `rows` rows has laid out the columns titled `columns`,
+            // a little after it shows, then checks them. Name passes its ideal of 200 pt in the
+            // Files list without the Agent.
+            func expectFits(_ place: String, rows: Int, columns: [String], namesTakeTheRest: Bool = false, namesWhole: Bool = false) async throws {
+                func fits(_ table: NSTableView) -> Bool {
+                    table.numberOfRows == rows && table.tableColumns.map(\.headerCell.stringValue) == columns
+                        && table.frame.width <= list(of: table) + 0.5 && table.tableColumns.last!.width >= widest
+                        && (!namesTakeTheRest || table.tableColumns[0].width > 200) && (!namesWhole || table.tableColumns[0].width >= widestName)
                 }
+                try await SeamsFixTests.wait { Self.table(in: content).map(fits) ?? false }
                 let table = try #require(Self.table(in: content))
                 #expect(table.numberOfRows == rows, "\(place)")
-                #expect(table.frame.width <= list(of: table) + 0.5, "\(place)")
-                #expect(table.tableColumns[3].width >= widest, "\(place)")
+                #expect(table.tableColumns.map(\.headerCell.stringValue) == columns, "\(place)")
+                #expect(table.frame.width <= list(of: table) + 0.5, "\(place): \(table.frame.width) in \(list(of: table))")
+                #expect(table.tableColumns.last!.width >= widest, "\(place)")
                 if namesTakeTheRest {
                     #expect(table.tableColumns[0].width > 200, "\(place)")
                 }
+                if namesWhole {
+                    #expect(table.tableColumns[0].width >= widestName, "\(place): \(table.tableColumns[0].width) for \(widestName)")
+                }
             }
-            let files = library.folders(in: nil).count + library.documents(in: nil).count
-            try await expectFits("\(place)\(showsAgent ? " beside the Agent" : "")", rows: place == .trash ? library.trash.count : files, namesTakeTheRest: place != .trash && !showsAgent)
-            // Without the Agent the window shrinks to the minimum and shows the Trash, whose
-            // table is new, laid out at that size.
-            if !showsAgent {
+            let rows = library.folders(in: nil).count + library.documents(in: nil).count
+            switch (place, showsAgent) {
+            case (.trash, _):
+                // 564 pt: Size and Original Location gone.
+                try await expectFits("trash beside the Agent", rows: library.trash.count, columns: headers(["files.name", "trash.date_trashed"]))
+            case (_, true):
+                // 564 pt: Kind gone.
+                try await expectFits("files beside the Agent", rows: rows, columns: headers(["files.name", "files.size", "files.date_added"]), namesWhole: true)
+            case (_, false):
+                // 944 pt: every column.
+                try await expectFits("files", rows: rows, columns: files, namesTakeTheRest: true)
+                state.showsAgent = true
+                try await expectFits("files as the Agent opens", rows: rows, columns: headers(["files.name", "files.size", "files.date_added"]), namesWhole: true)
+                // The column closes once it has opened: closed while it opens, it stays open.
+                var previous: CGFloat = 0
+                try await SeamsFixTests.wait {
+                    let now = Self.table(in: content).map(list(of:)) ?? 0
+                    defer { previous = now }
+                    return now == previous
+                }
+                state.showsAgent = false
+                try await expectFits("files as the Agent closes", rows: rows, columns: files, namesTakeTheRest: true)
+                // The minimum window: 664 pt, which keeps every column of the Files list and
+                // drops the Trash's Size. The Trash's table is new, laid out at that size.
                 window.setContentSize(CGSize(width: 900, height: 600))
+                try await expectFits("files at the minimum size", rows: rows, columns: files)
                 state.go(.trash)
-                try await expectFits("trash at the minimum size", rows: library.trash.count, namesTakeTheRest: false)
+                try await expectFits("trash at the minimum size", rows: library.trash.count, columns: headers(["files.name", "trash.original_location", "trash.date_trashed"]))
+                // Widened past 700 pt, the Trash's Size comes back.
+                window.setContentSize(CGSize(width: 1180, height: 760))
+                try await expectFits("trash widened", rows: library.trash.count, columns: headers(["files.name", "trash.original_location", "files.size", "trash.date_trashed"]))
             }
         }
     }
@@ -513,12 +686,14 @@ import Testing
     /// More than one row selected, in a folder and in the Trash: the toolbar's count reads
     /// *2 of 3 selected* (docs/mac.md § Windows and menus, *The Files toolbar*), light and dark,
     /// at the default size, at the minimum size where the selected number stands alone, and
-    /// beside the Agent on a conversation, where the folder's ancestors give way. The rows are selected as a click selects them, through the table.
-    /// A toolbar item's SwiftUI text is not in the accessibility tree the test host can read,
-    /// so the count is checked by the title's width: at the default size the selection's count
-    /// is wider than the item count it replaces.
+    /// beside the Agent on a conversation, where the folder's ancestors give way. The rows are
+    /// selected as a click selects them, through the table. A toolbar item's SwiftUI text is not
+    /// in the accessibility tree the test host can read, so the count is checked by the title's
+    /// width: at the default size the selection's count is wider than the item count it
+    /// replaces. Whichever way the title gives way, its text starts where it does at the default
+    /// size, the Trash's too, the same gap after Back and Forward.
     @Test @MainActor func selectionCounts() async throws {
-        let app = Self.app()
+        let app = Self.app(controlPlane: true)
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
@@ -539,14 +714,17 @@ import Testing
                 ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false, false),
                 ("trash-selection-agent", .trash, 2, CGSize(width: 1180, height: 760), true, false),
             ]
+            // Where each title's text starts, in the window, once the rows are selected.
+            var starts: [String: CGFloat] = [:]
             for (name, place, rows, size, showsAgent, measures) in cases {
                 let state = WindowState()
                 state.go(place)
                 state.showsAgent = showsAgent
                 let store = showsAgent ? AgentStore.of(state) : nil
-                // The title's width before the rows are selected, and after.
+                // The title's width before the rows are selected, and after, and its ink before.
                 var plain: CGFloat = 0
                 var chosen: CGFloat = 0
+                var plainInk: [Bool] = []
                 // This case's own window: other suites show the same folder in parallel.
                 try await Self.show("\(name)\(suffix)", MainWindow(library: showsAgent ? agentLibrary : library, state: state), app: showsAgent ? agentApp : app, size: size, dark: dark) { window in
                     if let store, store.library?.conversation?.id != 8 || store.library?.isLoading != false {
@@ -556,12 +734,17 @@ import Testing
                     // The toolbar's title: the last navigation item, after Back and Forward.
                     let title = window.toolbar?.items.last { $0.isNavigational && $0.view != nil }
                     let width = title?.view?.frame.width ?? 0
+                    guard let view = title?.view, let ink = Self.ink(of: view) else { return false }
                     if table.selectedRowIndexes.count != 2 {
                         guard !measures || width > 0 else { return false }
                         plain = width
+                        plainInk = ink.columns
                         table.selectRowIndexes([0, 1], byExtendingSelection: false)
                         return false
                     }
+                    // The title drawn anew with the selection's count.
+                    guard ink.columns != plainInk else { return false }
+                    starts[name] = ink.start
                     chosen = width
                     return !measures || chosen > plain
                 }
@@ -569,7 +752,24 @@ import Testing
                     #expect(chosen > plain, "\(name): \(chosen) after \(plain)")
                 }
             }
+            let first = try #require(starts["files-selection"])
+            for (name, start) in starts {
+                #expect(abs(start - first) <= 1, "\(name)\(suffix): the title starts at \(start), at \(first) at the default size")
+            }
+            #expect(starts.count == cases.count)
         }
+    }
+
+    /// The columns `view` draws ink in, and the window's x of the first: where its text starts.
+    @MainActor static func ink(of view: NSView) -> (columns: [Bool], start: CGFloat)? {
+        guard view.bounds.width > 0, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let columns = (0..<bitmap.pixelsWide).map { x in
+            (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.3 }
+        }
+        guard let first = columns.firstIndex(of: true) else { return nil }
+        let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+        return (columns, view.convert(NSPoint(x: CGFloat(first) / scale, y: 0), to: nil).x)
     }
 
     /// The window's one table of several columns, the Files list's or the Trash's: the

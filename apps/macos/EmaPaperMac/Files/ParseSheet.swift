@@ -255,14 +255,15 @@ struct ParseSheetView: View {
     }
 
     /// The catalog's models, the one the sheet would send first when the catalog does not
-    /// list it, and the server's default when it would send none.
+    /// list it, and the server's default when it would send none. Both stay while another
+    /// model is picked, so the sheet's own can be picked again.
     private var modelPicker: some View {
         Picker("files.retry.model", selection: Binding(get: { model }, set: { chosen = $0 })) {
             if defaultModel == nil {
                 Text("agent.model.default").tag(String?.none)
             }
-            if let model, !models.contains(where: { $0.id == model }) {
-                Text(verbatim: model).tag(String?.some(model))
+            if let defaultModel, !models.contains(where: { $0.id == defaultModel }) {
+                Text(verbatim: defaultModel).tag(String?.some(defaultModel))
             }
             ForEach(models) { choice in
                 Text(verbatim: choice.name ?? choice.id).tag(String?.some(choice.id))
@@ -307,11 +308,13 @@ struct ParseSheetView: View {
         loaded = true
     }
 
+    /// A tile's picture. A tile scrolled out of the well cancels its read, which failed
+    /// nothing: the tile reads it again when it shows.
     private func loadImage(_ page: Int) async {
         guard images[page] == nil, !brokenImages.contains(page) else { return }
         if let data = try? await app.api.pageImage(documentID: document.id, page: page), let image = NSImage(data: data) {
             images[page] = image
-        } else {
+        } else if !Task.isCancelled {
             brokenImages.insert(page)
         }
     }

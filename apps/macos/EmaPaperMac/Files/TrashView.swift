@@ -3,9 +3,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Recently Deleted (docs/mac.md § Screens; web.md § Files — the library, the Trash): the
-/// toolbar's title with the count and how long an item is kept, then Name, Original Location, Size
-/// and Date Trashed in a table styled as the Files list. Put Back (⌘⌫) and Delete Immediately
-/// (⌥⌘⌫) on the rows, Empty Trash at the toolbar's right and in the list's own menu.
+/// toolbar's title with the count and how long an item is kept, then Name, Original Location,
+/// Size and Date Trashed in a table styled as the Files list, of which a narrow list keeps
+/// fewer. Put Back (⌘⌫) and Delete Immediately (⌥⌘⌫) on the rows, Empty Trash at the
+/// toolbar's right and in the list's own menu.
 struct TrashView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -15,6 +16,8 @@ struct TrashView: View {
     @State private var selection: Set<LibraryItem> = []
     @State private var sortOrder = [KeyPathComparator(\TrashRow.trashedAt, order: .reverse)]
     @State private var confirming: Confirm?
+    /// The list's width, which picks the columns.
+    @State private var width: CGFloat = 0
 
     private enum Confirm: Identifiable {
         case delete([Trash.Item])
@@ -31,14 +34,21 @@ struct TrashView: View {
         library.trash.map(TrashRow.init).sorted(using: sortOrder)
     }
 
+    /// How many of Original Location, Size and Date Trashed the list's width keeps, the least
+    /// needed going first (web.md § Files, *A narrow list drops columns*): Size under 700 pt,
+    /// Original Location under 590, the date under 340. All three until the list is measured.
+    private var keptColumns: Int {
+        width == 0 ? 3 : [700, 590, 340].count { width >= $0 }
+    }
+
     private var retentionDays: Int? {
         app.me?.limits.trashRetentionDays.flatMap { $0 > 0 ? $0 : nil }
     }
 
     var body: some View {
-        // As the Files list: secondary headers, rows 30 pt tall, the system's icons. Its widths
-        // too: the four minimums fit the list beside the Agent in the default window, and the
-        // ideals the list of the minimum window, Name taking what the others leave.
+        // As the Files list: secondary headers, rows 30 pt tall, the system's icons, the
+        // columns' minimums that fit the width that keeps them, Name taking what the others
+        // leave.
         Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
             TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 HStack(spacing: 8) {
@@ -51,43 +61,52 @@ struct TrashView: View {
                 .frame(height: 22)
             }
             .width(min: 150, ideal: 200)
-            TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
-                // The system's folder icon, the Name column's.
-                HStack(spacing: 6) {
-                    Image(nsImage: NSWorkspace.shared.icon(for: .folder))
-                        .resizable()
-                        .frame(width: 16, height: 16)
-                        .accessibilityHidden(true)
-                    Text(verbatim: row.location)
-                }
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
-            .width(min: 120, ideal: 160, max: 220)
-            TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
-                Group {
-                    if let items = row.item.items {
-                        Text("files.items \(items)")
-                    } else {
-                        Text(verbatim: row.item.storageBytes.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "")
+            if keptColumns >= 2 {
+                TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
+                    // The system's folder icon, the Name column's.
+                    HStack(spacing: 6) {
+                        Image(nsImage: NSWorkspace.shared.icon(for: .folder))
+                            .resizable()
+                            .frame(width: 16, height: 16)
+                            .accessibilityHidden(true)
+                        Text(verbatim: row.location)
                     }
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
-                .foregroundStyle(.secondary)
+                .width(min: 120, ideal: 160, max: 220)
             }
-            .width(min: 64, ideal: 76, max: 100)
-            .alignment(.numeric)
-            TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
-                Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
+            if keptColumns == 3 {
+                TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
+                    Group {
+                        if let items = row.item.items {
+                            Text("files.items \(items)")
+                        } else {
+                            Text(verbatim: row.item.storageBytes.map { Int64($0).formatted(.byteCount(style: .file)) } ?? "")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                }
+                .width(min: 64, ideal: 76, max: 100)
+                .alignment(.numeric)
             }
-            // Any date in either language, as the Files list's date column.
-            .width(min: 126, ideal: 150, max: 190)
-            .alignment(.trailing)
+            if keptColumns >= 1 {
+                TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
+                    Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
+                }
+                // Any date in either language, as the Files list's date column.
+                .width(min: 126, ideal: 150, max: 190)
+                .alignment(.trailing)
+            }
         } rows: {
             ForEach(rows) { row in
                 TableRow(row)
             }
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
+        // Laid out anew when a column goes or comes back, so the columns fit the list again,
+        // as the Files list's.
+        .id(keptColumns)
         .contextMenu(forSelectionType: LibraryItem.self) { keys in
             let items = library.trash.filter { keys.contains($0.key) }
             if items.isEmpty {
@@ -112,6 +131,8 @@ struct TrashView: View {
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
+        // A list measured at 0 is between two layouts, not narrow: it keeps the columns it has.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { width = $0 } }
         .navigationTitle(Text("trash.title"))
         .toolbar(removing: .title)
         .toolbar {

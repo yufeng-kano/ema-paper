@@ -3,8 +3,9 @@ import UniformTypeIdentifiers
 
 /// One folder of the library (docs/mac.md § Screens, *Files*; web.md § Files — the library):
 /// the path with the count in the toolbar, then the rows in a quiet `Table` with Name,
-/// Kind, Size and Date Added. Rows sort by any column, select as Finder's do, rename in
-/// place, and drag to a folder, the sidebar or Finder; files dragged from Finder upload here.
+/// Kind, Size and Date Added, of which a narrow list keeps fewer. Rows sort by any column,
+/// select as Finder's do, rename in place, and drag to a folder, the sidebar or Finder;
+/// files dragged from Finder upload here.
 struct FilesView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -26,7 +27,7 @@ struct FilesView: View {
     /// A sheet the reader asked for before agreeing to the AI notice, opened once the notice
     /// has closed.
     @State private var parseAfterConsent: ParseSheet?
-    /// The list's width, which bounds the toolbar's path below.
+    /// The list's width, which bounds the toolbar's path below and picks the columns.
     @State private var width: CGFloat = 0
 
     private var rows: [FileRow] {
@@ -40,6 +41,14 @@ struct FilesView: View {
         // The folders first, as the web lists them, each group in the column's order.
         let sorted = all.sorted(using: sortOrder)
         return sorted.filter(\.isFolder) + sorted.filter { !$0.isFolder }
+    }
+
+    /// How many of Kind, Size and Date Added the list's width keeps, the least needed going
+    /// first (web.md § Files, *A narrow list drops columns*): Kind under 640 pt, Size under
+    /// 440, the date under 340, where a row is its name alone. All three until the list is
+    /// measured.
+    private var keptColumns: Int {
+        width == 0 ? 3 : [640, 440, 340].count { width >= $0 }
     }
 
     private var title: String {
@@ -56,7 +65,8 @@ struct FilesView: View {
             FilesFooter(library: library)
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // A list measured at 0 is between two layouts, not narrow: it keeps the columns it has.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { width = $0 } }
         .navigationTitle(title)
         // The toolbar's path says where the window is, with its links.
         .toolbar(removing: .title)
@@ -94,29 +104,34 @@ struct FilesView: View {
     private var table: some View {
         Table(of: FileRow.self, selection: $selection, sortOrder: $sortOrder) {
             // The headers in the secondary colour, as the rows' other columns (docs/mac.md
-            // § Design, *Type*). The four minimums fit the list beside the Agent in the default
-            // window, 564 pt, and hold an English kind and any date in either language. They are
-            // the one width every layout keeps: past them, a table first laid out at its size
-            // gives the rest to Name, and one resized since spreads it over every column up to
-            // its maximum.
+            // § Design, *Type*). The minimums of the columns a width keeps fit it, and hold an
+            // English kind and any date in either language. They are the one width every layout
+            // keeps: past them, a table first laid out at its size gives the rest to Name, and
+            // one resized since spreads it over every column up to its maximum.
             TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 nameCell(row)
             }
             .width(min: 150, ideal: 200)
-            TableColumn(Text("files.kind").foregroundStyle(.secondary), value: \.kind, comparator: .localizedStandard) { row in
-                Text(verbatim: row.kind).foregroundStyle(.secondary)
+            if keptColumns == 3 {
+                TableColumn(Text("files.kind").foregroundStyle(.secondary), value: \.kind, comparator: .localizedStandard) { row in
+                    Text(verbatim: row.kind).foregroundStyle(.secondary)
+                }
+                .width(min: 130, ideal: 140, max: 170)
             }
-            .width(min: 130, ideal: 140, max: 170)
-            TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
-                Text(verbatim: row.sizeText).foregroundStyle(.secondary)
+            if keptColumns >= 2 {
+                TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
+                    Text(verbatim: row.sizeText).foregroundStyle(.secondary)
+                }
+                .width(min: 60, ideal: 76, max: 100)
+                .alignment(.numeric)
             }
-            .width(min: 60, ideal: 76, max: 100)
-            .alignment(.numeric)
-            TableColumn(Text("files.date_added").foregroundStyle(.secondary), value: \.dateKey) { row in
-                Text(verbatim: row.dateText).foregroundStyle(.secondary)
+            if keptColumns >= 1 {
+                TableColumn(Text("files.date_added").foregroundStyle(.secondary), value: \.dateKey) { row in
+                    Text(verbatim: row.dateText).foregroundStyle(.secondary)
+                }
+                .width(min: 126, ideal: 170, max: 190)
+                .alignment(.trailing)
             }
-            .width(min: 126, ideal: 170, max: 190)
-            .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in
                 if row.isFolder {
@@ -132,6 +147,11 @@ struct FilesView: View {
             }
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
+        // Laid out anew when a column goes or comes back, so the columns fit the list again: a
+        // table that only drops one is left wider than the list, as is one that hides it once
+        // the others have shrunk to their minimums. The new table shows its rows from the top,
+        // and the old one's keyboard focus goes to the window.
+        .id(keptColumns)
         .contextMenu(forSelectionType: LibraryItem.self) { items in
             rowMenu(items)
         } primaryAction: { items in
@@ -535,31 +555,34 @@ struct PathTitle: View {
 
     var body: some View {
         let chain = FilesNavigation.chain(to: folderID, in: library)
-        Group {
+        // One stack whatever the selection: an item whose content switches between the two
+        // branches at its top is laid out by the toolbar flush against Back and Forward,
+        // without the gap the other items keep.
+        HStack(spacing: 0) {
             if selected > 1 {
                 // The selection's count stays whole: where the path and it do not fit, the
                 // ancestors give way, then the folder's own name, then the total, which
-                // the minimum window's 110 pt cannot hold in Chinese.
+                // the minimum window's 110 pt cannot hold in Chinese. Each starts where the
+                // path does.
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         path(chain)
-                        countText
+                        countText.padding(.leading, 2)
                     }
                     HStack(spacing: 6) {
                         Text(verbatim: chain.last.flatMap { library.folder($0)?.name } ?? String(localized: "files.all_files"))
-                        countText
+                        countText.padding(.leading, 2)
                     }
                     countText
                     Text("files.selected \(selected)")
                         .font(.system(size: 12, weight: .regular))
                         .foregroundStyle(.secondary)
-                        .padding(.leading, 2)
                 }
             } else {
                 HStack(spacing: 6) {
                     path(chain)
                     // Whole before the names, which truncate first and show whole in their help tags.
-                    countText.layoutPriority(1)
+                    countText.padding(.leading, 2).layoutPriority(1)
                 }
             }
         }
@@ -599,7 +622,6 @@ struct PathTitle: View {
         }
         .font(.system(size: 12, weight: .regular))
         .foregroundStyle(.secondary)
-        .padding(.leading, 2)
     }
 }
 
