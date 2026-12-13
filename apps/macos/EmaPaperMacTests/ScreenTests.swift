@@ -189,6 +189,211 @@ import Testing
         }
     }
 
+    // MARK: The parse sheets
+
+    /// A failed parse with fourteen pages missing: twelve tiles, then the rest as a count.
+    static let failedParse = """
+        {"id": 41, "folder_id": null, "name": "An Image Is Worth 16x16 Words.pdf", "path": "An Image Is Worth 16x16 Words.pdf", "kind": "pdf",
+         "status": "failed", "media_type": "application/pdf", "page_count": 22, "size_bytes": 3145728, "created_at": "2026-12-10T16:00:00Z",
+         "original": true, "failed_pages": 14, "model": "vision-1", "error": "14 pages failed"}
+        """
+
+    /// A parse that succeeded and whose re-convert failed with two pages missing: the row's own
+    /// count is null, the re-convert's is 2.
+    static let failedReconvert = """
+        {"id": 42, "folder_id": null, "name": "Attention Is All You Need.pdf", "path": "Attention Is All You Need.pdf", "kind": "pdf",
+         "status": "succeeded", "media_type": "application/pdf", "page_count": 15, "size_bytes": 2215244, "created_at": "2025-12-09T08:00:00Z",
+         "original": true, "failed_pages": null, "model": "vision-1", "error": null,
+         "reconvert": {"status": "failed", "model": "vision-2", "page_count": 15, "pages_done": 13, "error": "2 pages failed", "failed_pages": 2, "checking": false}}
+        """
+
+    /// `GET …/pages` with `missing` pages that did not succeed: the reasons a page gives, by
+    /// turns, and past three the last two never reached.
+    static func pages(missing: Int, model: String) -> String {
+        let reasons = ["upstream call failed", "rate limited", "cut off", "blocked"]
+        let pages = (1...missing).map { page in
+            missing > 3 && page > missing - 2
+                ? #"{"page": \#(page + 2), "status": "pending", "reason": null, "model": null}"#
+                : #"{"page": \#(page + 2), "status": "failed", "reason": "\#(reasons[page % reasons.count])", "model": "\#(model)"}"#
+        }
+        return #"{"pages": [{"page": 1, "status": "succeeded", "reason": null, "model": "\#(model)"}, {"page": 2, "status": "succeeded", "reason": null, "model": "\#(model)"}, \#(pages.joined(separator: ", "))]}"#
+    }
+
+    /// A page of a paper as a PNG: a title, two columns of lines and a figure.
+    @MainActor static let pagePicture: Data = {
+        let image = NSImage(size: CGSize(width: 300, height: 400), flipped: true) { _ in
+            NSColor.white.setFill()
+            CGRect(x: 0, y: 0, width: 300, height: 400).fill()
+            NSColor(white: 0.25, alpha: 1).setFill()
+            CGRect(x: 60, y: 34, width: 180, height: 9).fill()
+            NSColor(white: 0.7, alpha: 1).setFill()
+            for column in [24.0, 156.0] {
+                for line in 0..<30 where !(column == 156 && (8..<17).contains(line)) {
+                    CGRect(x: column, y: 66 + Double(line) * 10, width: line % 7 == 6 ? 80 : 120, height: 4).fill()
+                }
+            }
+            NSColor(white: 0.85, alpha: 1).setFill()
+            CGRect(x: 156, y: 146, width: 120, height: 84).fill()
+            return true
+        }
+        let bitmap = NSBitmapImageRep(data: image.tiffRepresentation!)!
+        return bitmap.representation(using: .png, properties: [:])!
+    }()
+
+    /// The fixtures' account with the parse sheets' routes: `pages` for a document's pages, a
+    /// picture for each page (counted in `pictures`), the parse agent's catalog and settings,
+    /// and the body of each retry, re-convert or conversion in `sent`, answered with `refusal`
+    /// when given.
+    @MainActor static func parseApp(pages: String = #"{"pages": []}"#, fallback: String?, sent: Locked<[String]>, pictures: Locked<Int> = Locked(0), refusal: String? = nil) -> AppModel {
+        let picture = pagePicture
+        let fallback = fallback.map { #""\#($0)""# } ?? "null"
+        let (session, stub) = StubURLProtocol.session { request, body in
+            let path = request.url!.path()
+            switch path {
+            case "/api/me": return .json(me)
+            case "/v1/library": return .json(library)
+            case "/v1/library/trash": return .json(trash)
+            case "/api/agents/parse/models":
+                return .json(#"{"data": [{"id": "vision-1", "name": "Vision 1"}, {"id": "vision-2", "name": "Vision 2"}, {"id": "vision-fallback", "name": "Vision Fallback"}]}"#)
+            case "/api/agents":
+                return .json(#"{"agents": [{"name": "parse", "settings": {"model": "vision-1", "fallback_model": \#(fallback)}}]}"#)
+            case _ where path.hasSuffix("/pages"): return .json(pages)
+            case _ where path.hasSuffix("/image"):
+                pictures.withLock { $0 += 1 }
+                return StubURLProtocol.Answer(headers: ["Content-Type": "image/png"], body: picture)
+            case _ where request.httpMethod == "POST" && (path.hasSuffix("/retry") || path.hasSuffix("/reconvert") || path.hasSuffix("/convert")):
+                sent.withLock { $0.append("\(path) \(String(decoding: body, as: UTF8.self))") }
+                return refusal.map { .json($0, status: 409) } ?? .json("{}")
+            default: return .json(#"{"error": {"type": "invalid_request", "message": "No such thing"}}"#, status: 404)
+            }
+        }
+        return AppModel(
+            config: stub, session: session,
+            secrets: MemorySecrets(clientID: "c", tokens: Tokens(accessToken: "a", refreshToken: "r")),
+            defaults: UserDefaults(suiteName: UUID().uuidString)!,
+            caches: AccountCaches(
+                cachesRoot: .temporaryDirectory.appending(path: UUID().uuidString),
+                originalsRoot: .temporaryDirectory.appending(path: UUID().uuidString)
+            )
+        )
+    }
+
+    /// The view `window` hosts: its height grows by a line the sheet shows.
+    @MainActor static func height(_ window: NSWindow) -> CGFloat {
+        window.contentView?.fittingSize.height ?? 0
+    }
+
+    /// Presses the sheet's default button with Return until `sent` has a request: the button
+    /// takes it only once what the sheet reads has come.
+    @MainActor static func pressReturn(_ window: NSWindow, until sent: Locked<[String]>) async throws {
+        let key = try AgentFixTests.returnKey(window)
+        for _ in 0..<100 where sent.withLock({ $0 }).isEmpty {
+            _ = window.performKeyEquivalent(with: key)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// A failed parse's pages and a failed re-convert's, the model a re-convert runs on, light
+    /// and dark (docs/mac.md § Screens, *Files*).
+    @Test @MainActor func parseSheets() async throws {
+        let parse = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedParse.utf8))
+        let reconvert = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedReconvert.utf8))
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let pictures = Locked(0)
+            let app = Self.parseApp(pages: Self.pages(missing: 14, model: "vision-1"), fallback: "vision-fallback", sent: Locked([]), pictures: pictures)
+            let library = try #require(app.library)
+            try await Self.show("parse-sheet-pages\(suffix)", ParseSheetView(sheet: .retry(parse), library: library), app: app, size: CGSize(width: 460, height: 600), dark: dark) { pictures.withLock { $0 } >= 8 }
+            let reconvertPictures = Locked(0)
+            let reconvertApp = Self.parseApp(pages: Self.pages(missing: 2, model: "vision-2"), fallback: nil, sent: Locked([]), pictures: reconvertPictures)
+            let reconvertLibrary = try #require(reconvertApp.library)
+            try await Self.show("parse-sheet-reconvert-retry\(suffix)", ParseSheetView(sheet: .retry(reconvert), library: reconvertLibrary), app: reconvertApp, size: CGSize(width: 460, height: 500), dark: dark) { reconvertPictures.withLock { $0 } >= 2 }
+            try await Self.show("parse-sheet-reconvert\(suffix)", ParseSheetView(sheet: .reconvert(reconvert), library: reconvertLibrary), app: reconvertApp, size: CGSize(width: 460, height: 300), dark: dark) { true }
+        }
+    }
+
+    /// A retry sends its missing pages on the parse agent's fallback (web.md § Parse states,
+    /// *the retry dialog*).
+    @Test @MainActor func aRetrySendsItsPagesOnTheFallback() async throws {
+        let sent = Locked<[String]>([])
+        let app = Self.parseApp(pages: Self.pages(missing: 3, model: "vision-1"), fallback: "vision-fallback", sent: sent)
+        let library = try #require(app.library)
+        let parse = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedParse.utf8))
+        let view = ParseSheetView(sheet: .retry(parse), library: library)
+        #expect(view.title == "files.retry.title")
+        #expect(view.note == "files.retry.note")
+        let window = SeamsFixTests.host(view, app: app)
+        defer { window.close() }
+        try await Self.pressReturn(window, until: sent)
+        #expect(sent.withLock { $0 } == [#"/api/library/documents/41/retry {"model":"vision-fallback"}"#])
+    }
+
+    /// A failed re-convert's retry is counted by the re-convert's pages, not the parse's, and
+    /// sends them on the model they failed on while the catalog lists it.
+    @Test @MainActor func aFailedReconvertRetriesItsOwnPages() async throws {
+        let sent = Locked<[String]>([])
+        let app = Self.parseApp(pages: Self.pages(missing: 2, model: "vision-2"), fallback: nil, sent: sent)
+        let library = try #require(app.library)
+        let reconvert = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedReconvert.utf8))
+        let view = ParseSheetView(sheet: .retry(reconvert), library: library)
+        #expect(view.title == "files.retry.title")
+        #expect(view.note == "files.retry.note_reconvert")
+        let window = SeamsFixTests.host(view, app: app)
+        defer { window.close() }
+        try await Self.pressReturn(window, until: sent)
+        #expect(sent.withLock { $0 } == [#"/api/library/documents/42/retry {"model":"vision-2"}"#])
+    }
+
+    /// *Re-convert…* runs on the parse agent's own model unless the reader picks another.
+    @Test @MainActor func aReconvertSendsTheParseAgentsModel() async throws {
+        let sent = Locked<[String]>([])
+        let app = Self.parseApp(fallback: "vision-fallback", sent: sent)
+        let library = try #require(app.library)
+        let parse = try APIClient.decoder.decode(Library.Document.self, from: Data(Self.failedReconvert.utf8))
+        let window = SeamsFixTests.host(ParseSheetView(sheet: .reconvert(parse), library: library), app: app)
+        defer { window.close() }
+        try await Self.pressReturn(window, until: sent)
+        #expect(sent.withLock { $0 } == [#"/api/library/documents/42/reconvert {"model":"vision-1"}"#])
+    }
+
+    /// An older error of the library stays in the Files footer and never shows in a fresh
+    /// sheet: the sheet is as tall as one opened with no error. Its own failure shows in it,
+    /// a line taller, and not again in the footer.
+    @Test @MainActor func aSheetShowsOnlyItsOwnFailure() async throws {
+        let kept = try APIClient.decoder.decode(Library.Document.self, from: Data("""
+            {"id": 43, "folder_id": null, "name": "Scan.pdf", "path": "Scan.pdf", "kind": "file", "status": null,
+             "media_type": "application/pdf", "page_count": null, "size_bytes": 524288, "created_at": "2026-12-10T16:00:00Z", "original": true}
+            """.utf8))
+        let sent = Locked<[String]>([])
+        let refusal = #"{"error": {"type": "conflict", "message": "This file is converting already"}}"#
+        let app = Self.parseApp(fallback: nil, sent: sent, refusal: refusal)
+        let library = try #require(app.library)
+        library.error = "A rename was refused"
+        let window = SeamsFixTests.host(ParseSheetView(sheet: .convert(kept), library: library), app: app)
+        defer { window.close() }
+        let fresh = Self.parseApp(fallback: nil, sent: Locked([]))
+        let freshWindow = SeamsFixTests.host(ParseSheetView(sheet: .convert(kept), library: try #require(fresh.library)), app: fresh)
+        defer { freshWindow.close() }
+        try await SettingsFixTests.until { Self.height(window) > 0 && Self.height(window) == Self.height(freshWindow) }
+        #expect(Self.height(window) == Self.height(freshWindow))
+        #expect(library.error == "A rename was refused")
+        try await Self.pressReturn(window, until: sent)
+        try await SettingsFixTests.until { Self.height(window) > Self.height(freshWindow) }
+        #expect(sent.withLock { $0 } == ["/api/library/documents/43/convert {}"])
+        #expect(Self.height(window) > Self.height(freshWindow))
+        #expect(library.error == nil)
+    }
+
+    /// The count past the tiles agrees with its number in English: one page left reads
+    /// "1 more page".
+    @Test func theCountPastTheTilesIsSingularForOnePage() throws {
+        let en = try #require(Bundle.main.path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:)))
+        let format = en.localizedString(forKey: "files.retry.more %lld", value: nil, table: nil)
+        let english = Locale(identifier: "en")
+        #expect(String(format: format, locale: english, 1) == "1 more page")
+        #expect(String(format: format, locale: english, 2) == "2 more pages")
+    }
+
     /// A folder with a long name, its window shrunk to the minimum size: the name truncates in
     /// the toolbar's path and no toolbar item moves into the overflow, the search field and
     /// the Agent toggle included (docs/mac.md § Windows and menus, *The Files toolbar*).
