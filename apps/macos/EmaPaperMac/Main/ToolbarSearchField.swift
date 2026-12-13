@@ -32,7 +32,9 @@ struct ToolbarSearchField: NSViewRepresentable {
         field.action = #selector(Coordinator.changed(_:))
         field.sendsSearchStringImmediately = true
         if let width {
-            field.widthAnchor.constraint(equalToConstant: width).isActive = true
+            let constraint = field.widthAnchor.constraint(equalToConstant: width)
+            constraint.isActive = true
+            context.coordinator.widthConstraint = constraint
         }
         return field
     }
@@ -43,10 +45,21 @@ struct ToolbarSearchField: NSViewRepresentable {
             field.stringValue = text
         }
         field.placeholderString = prompt
+        if let width {
+            context.coordinator.widthConstraint?.constant = width
+        }
         if context.coordinator.focusRequests != focusRequests {
             context.coordinator.focusRequests = focusRequests
             field.takeCaret()
         }
+    }
+
+    /// The width follows the view: the Files field narrows beside the Agent opened on a
+    /// window already up, and widens when it closes. The constraint holds the field at it in
+    /// AppKit's layout, and SwiftUI measures the toolbar item again from this size.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView field: Field, context: Context) -> CGSize? {
+        guard let width else { return nil }
+        return CGSize(width: width, height: field.intrinsicContentSize.height)
     }
 
     final class Field: NSSearchField {
@@ -84,6 +97,8 @@ struct ToolbarSearchField: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
         var parent: ToolbarSearchField
         var focusRequests: Int
+        /// The field's width while one is set.
+        var widthConstraint: NSLayoutConstraint?
 
         init(_ parent: ToolbarSearchField) {
             self.parent = parent

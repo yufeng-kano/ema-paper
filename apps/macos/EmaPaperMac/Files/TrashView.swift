@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 /// Recently Deleted (docs/mac.md § Screens; web.md § Files — the library, the Trash): the
 /// toolbar's title with the count and how long an item is kept, then Name, Original Location, Size
-/// and Date Trashed in a table styled as the Files list. Put Back and Delete Immediately on
-/// the rows, Empty Trash at the toolbar's right.
+/// and Date Trashed in a table styled as the Files list. Put Back (⌘⌫) and Delete Immediately
+/// (⌥⌘⌫) on the rows, Empty Trash at the toolbar's right and in the list's own menu.
 struct TrashView: View {
     @Environment(AppModel.self) private var app
     @Environment(WindowState.self) private var state
@@ -36,7 +36,9 @@ struct TrashView: View {
     }
 
     var body: some View {
-        // As the Files list: secondary headers, rows 30 pt tall, the system's icons.
+        // As the Files list: secondary headers, rows 30 pt tall, the system's icons. Its widths
+        // too: the four minimums fit the list beside the Agent in the default window, and the
+        // ideals the list of the minimum window, Name taking what the others leave.
         Table(of: TrashRow.self, selection: $selection, sortOrder: $sortOrder) {
             TableColumn(Text("files.name").foregroundStyle(.secondary), value: \.name, comparator: .localizedStandard) { row in
                 HStack(spacing: 8) {
@@ -48,7 +50,7 @@ struct TrashView: View {
                 }
                 .frame(height: 22)
             }
-            .width(min: 200, ideal: 380)
+            .width(min: 150, ideal: 200)
             TableColumn(Text("trash.original_location").foregroundStyle(.secondary), value: \.location, comparator: .localizedStandard) { row in
                 // The system's folder icon, the Name column's.
                 HStack(spacing: 6) {
@@ -61,7 +63,7 @@ struct TrashView: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             }
-            .width(min: 120, ideal: 200)
+            .width(min: 120, ideal: 160, max: 220)
             TableColumn(Text("files.size").foregroundStyle(.secondary), value: \.sizeKey) { row in
                 Group {
                     if let items = row.item.items {
@@ -72,13 +74,13 @@ struct TrashView: View {
                 }
                 .foregroundStyle(.secondary)
             }
-            .width(min: 64, ideal: 90)
+            .width(min: 64, ideal: 76, max: 100)
             .alignment(.numeric)
             TableColumn(Text("trash.date_trashed").foregroundStyle(.secondary), value: \.trashedAt) { row in
                 Text(verbatim: FileRow.dateText(row.trashedAt)).foregroundStyle(.secondary)
             }
             // Any date in either language, as the Files list's date column.
-            .width(min: 126, ideal: 150)
+            .width(min: 126, ideal: 150, max: 190)
             .alignment(.trailing)
         } rows: {
             ForEach(rows) { row in
@@ -88,7 +90,10 @@ struct TrashView: View {
         .tableStyle(.inset(alternatesRowBackgrounds: false))
         .contextMenu(forSelectionType: LibraryItem.self) { keys in
             let items = library.trash.filter { keys.contains($0.key) }
-            if !items.isEmpty {
+            if items.isEmpty {
+                Button("trash.empty_trash") { confirming = .empty }
+                    .disabled(library.trash.isEmpty)
+            } else {
                 Button("trash.put_back") { Task { await library.putBack(items) } }
                 Divider()
                 Button("trash.delete_now") { confirming = .delete(items) }
@@ -98,7 +103,7 @@ struct TrashView: View {
         }
         .overlay {
             if rows.isEmpty {
-                EmptyState(symbol: "trash", title: Text("trash.empty"), message: Text("trash.empty.hint"))
+                EmptyState(symbol: "trash", title: Text("trash.empty"))
             }
         }
         // The note says what Put Back, the deletes and a double click did, as the folder's
@@ -128,7 +133,12 @@ struct TrashView: View {
                     Text("trash.title")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.primary)
-                    Text("files.items \(rows.count)")
+                    let selected = rows.count(where: { selection.contains($0.id) })
+                    if selected > 1 {
+                        Text("files.selected_count \(selected) \(rows.count)")
+                    } else {
+                        Text("files.items \(rows.count)")
+                    }
                     if let days = retentionDays {
                         Text(verbatim: "·")
                             .foregroundStyle(.tertiary)
@@ -169,7 +179,21 @@ struct TrashView: View {
         } message: { _ in
             Text("trash.cannot_undo")
         }
+        .focusedSceneValue(\.trashCommands, commands)
         .task { await library.loadTrash() }
+    }
+
+    /// What the menu bar's Edit and View items act on while the Trash shows: the selected rows
+    /// that are still in it.
+    private var commands: TrashCommands {
+        let chosen = rows.map(\.item).filter { selection.contains($0.key) }
+        let library = library
+        var commands = TrashCommands(refresh: { Task { await library.loadTrash() } })
+        if !chosen.isEmpty {
+            commands.putBack = { Task { await library.putBack(chosen) } }
+            commands.deleteImmediately = { confirming = .delete(chosen) }
+        }
+        return commands
     }
 
     private var confirmTitle: Text {
@@ -204,4 +228,17 @@ struct TrashRow: Identifiable {
         let parent = (item.path as NSString).deletingLastPathComponent
         return parent.isEmpty || parent == "/" ? String(localized: "files.all_files") : parent
     }
+}
+
+/// What the menu bar's Edit and View items do while the Trash shows (docs/mac.md § Windows and
+/// menus): ⌘⌫ puts back and ⌥⌘⌫ deletes for good, as Finder's Trash has them, and Refresh
+/// reads the Trash again. Nil where an item does not apply now, which disables it.
+struct TrashCommands {
+    var putBack: (() -> Void)?
+    var deleteImmediately: (() -> Void)?
+    var refresh: () -> Void
+}
+
+extension FocusedValues {
+    @Entry var trashCommands: TrashCommands?
 }

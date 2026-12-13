@@ -5,7 +5,8 @@ import Testing
 
 /// The Mac screens laid out in a window of the test host on fixture answers, light and dark
 /// (docs/mac.md § Tests). Each must lay out and load without a network. With
-/// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG.
+/// `TEST_RUNNER_EMA_SNAPSHOT_DIR` set for `xcodebuild test`, each is written there as a PNG;
+/// the selections beside the Agent are laid out only then (`selectionCounts`).
 /// The view hierarchy cannot draw the sidebar and the toolbar's glass, which the window
 /// server composes: with `TEST_RUNNER_EMA_SNAPSHOT_HOLD=<seconds>` each window stays in front
 /// that long after its PNG, and `<name>.window` beside it holds its window number for
@@ -427,23 +428,34 @@ import Testing
     }
 
     /// The Files table in the default window: with the Agent open its four columns fit the
-    /// list, with no sideways scroll; without it Name takes the width the others leave; and
-    /// either way the date column holds the widest date of this year and of an earlier one
-    /// (docs/mac.md § Screens, *Files*).
+    /// list, with no sideways scroll; without it Name takes the width the others leave. The
+    /// Trash's fits the list of the minimum window and the one beside the Agent. Either way the
+    /// date column holds the widest date of this year and of an earlier one, in English and in
+    /// Chinese, whatever the run's own language (docs/mac.md § Screens, *Files*).
     @Test @MainActor func columnsFitTheList() async throws {
-        // The widest dates of a year: May 30 at 10:48 in English, October 30 at 10:48 in Chinese.
+        // Every month of this year and the last, the 30th, morning and evening.
         let year = Calendar.current.component(.year, from: .now)
         let dates = [year, year - 1].flatMap { year in
-            [5, 10].map { Calendar.current.date(from: DateComponents(year: year, month: $0, day: 30, hour: 10, minute: 48))! }
+            (1...12).flatMap { month in
+                [10, 22].map { Calendar.current.date(from: DateComponents(year: year, month: month, day: 30, hour: $0, minute: 48))! }
+            }
         }
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let widest = dates.map { (FileRow.dateText($0) as NSString).size(withAttributes: [.font: font]).width }.max()!
-        for showsAgent in [false, true] {
+        let locales = [Locale(identifier: "en_US"), Locale(identifier: "zh_Hant_TW")]
+        let widest = locales.flatMap { locale in
+            dates.map { (FileRow.dateText($0, locale: locale) as NSString).size(withAttributes: [.font: font]).width }
+        }.max()!
+        // A window opened on the Trash beside the Agent lays its table out narrower than one the
+        // Trash replaces the Files list in: it has a window of its own.
+        let windows: [(place: WindowState.Place, showsAgent: Bool)] = [(.folder(nil), false), (.folder(nil), true), (.trash, true)]
+        for (place, showsAgent) in windows {
             let app = Self.app()
             let library = try #require(app.library)
             await app.loadMe()
             await library.load()
+            await library.loadTrash()
             let state = WindowState()
+            state.go(place)
             state.showsAgent = showsAgent
             let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
             controller.sceneBridgingOptions = [.toolbars, .title]
@@ -457,23 +469,119 @@ import Testing
             window.setContentSize(CGSize(width: 1180, height: 760))
             window.orderFrontRegardless()
             defer { window.close() }
-            try await Task.sleep(for: .milliseconds(1500))
-            // The Files table is the window's one table of several columns; the sidebar is one.
-            func table(in view: NSView) -> NSTableView? {
-                if let table = view as? NSTableView, table.numberOfColumns > 1 { return table }
-                return view.subviews.lazy.compactMap(table(in:)).first
-            }
+            // The table is the window's one table of several columns; the sidebar is one.
             let content = try #require(window.contentView)
-            let files = try #require(table(in: content))
-            let scroll = try #require(files.enclosingScrollView)
-            let list = scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
-            #expect(files.frame.width <= list + 0.5)
-            #expect(files.tableColumns[3].width >= widest)
+            func list(of table: NSTableView) -> CGFloat {
+                guard let scroll = table.enclosingScrollView else { return 0 }
+                return scroll.frame.width - scroll.contentInsets.left - scroll.contentInsets.right
+            }
+            // Waits until the table showing `rows` rows has laid its columns out, a little after
+            // it shows, then checks them. Name passes its ideal of 200 pt in the Files list
+            // without the Agent.
+            func expectFits(_ place: String, rows: Int, namesTakeTheRest: Bool) async throws {
+                try await SeamsFixTests.wait {
+                    guard let table = Self.table(in: content), table.numberOfRows == rows else { return false }
+                    return table.frame.width <= list(of: table) + 0.5 && table.tableColumns[3].width >= widest
+                        && (!namesTakeTheRest || table.tableColumns[0].width > 200)
+                }
+                let table = try #require(Self.table(in: content))
+                #expect(table.numberOfRows == rows, "\(place)")
+                #expect(table.frame.width <= list(of: table) + 0.5, "\(place)")
+                #expect(table.tableColumns[3].width >= widest, "\(place)")
+                if namesTakeTheRest {
+                    #expect(table.tableColumns[0].width > 200, "\(place)")
+                }
+            }
+            let files = library.folders(in: nil).count + library.documents(in: nil).count
+            try await expectFits("\(place)\(showsAgent ? " beside the Agent" : "")", rows: place == .trash ? library.trash.count : files, namesTakeTheRest: place != .trash && !showsAgent)
+            // Without the Agent the window shrinks to the minimum and shows the Trash, whose
+            // table is new, laid out at that size.
             if !showsAgent {
-                // Name past its ideal of 200 pt.
-                #expect(files.tableColumns[0].width > 200)
+                window.setContentSize(CGSize(width: 900, height: 600))
+                state.go(.trash)
+                try await expectFits("trash at the minimum size", rows: library.trash.count, namesTakeTheRest: false)
             }
         }
+    }
+
+    /// More than one row selected, in a folder and in the Trash: the toolbar's count reads
+    /// *2 of 3 selected* (docs/mac.md § Windows and menus, *The Files toolbar*), light and dark,
+    /// at the default size, at the minimum size where the selected number stands alone, and,
+    /// when the screens are captured, beside the Agent on a conversation, where the folder's
+    /// ancestors give way. The rows are selected as a click selects them, through the table.
+    /// A toolbar item's SwiftUI text is not in the accessibility tree the test host can read,
+    /// so the count is checked by the title's width: at the default size the selection's count
+    /// is wider than the item count it replaces.
+    @Test @MainActor func selectionCounts() async throws {
+        let app = Self.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        await library.loadTrash()
+        // Beside the Agent only for the captures: a test of another suite, run alongside,
+        // takes the composer of any window on screen for its own.
+        let capturing = ProcessInfo.processInfo.environment["EMA_SNAPSHOT_DIR"] != nil
+        // The Agent's own stubs: a conversation in the column, credits to send.
+        let agentApp = AgentScreenTests.app()
+        let agentLibrary = try #require(agentApp.library)
+        await agentApp.loadMe()
+        await agentLibrary.load()
+        await agentLibrary.loadTrash()
+        for dark in [false, true] {
+            let suffix = dark ? "-dark" : ""
+            let cases: [(name: String, place: WindowState.Place, rows: Int, size: CGSize, showsAgent: Bool, measures: Bool)] = [
+                ("files-selection", .folder(3), 3, CGSize(width: 1180, height: 760), false, true),
+                ("files-selection-narrow", .folder(3), 3, CGSize(width: 900, height: 600), false, false),
+                ("files-selection-agent", .folder(3), 3, CGSize(width: 1180, height: 760), true, false),
+                ("trash-selection", .trash, 2, CGSize(width: 1180, height: 760), false, true),
+                ("trash-selection-narrow", .trash, 2, CGSize(width: 900, height: 600), false, false),
+                ("trash-selection-agent", .trash, 2, CGSize(width: 1180, height: 760), true, false),
+            ]
+            for (name, place, rows, size, showsAgent, measures) in cases where !showsAgent || capturing {
+                let state = WindowState()
+                state.go(place)
+                state.showsAgent = showsAgent
+                let store = showsAgent ? AgentStore.of(state) : nil
+                // The title's width before the rows are selected, and after.
+                var plain: CGFloat = 0
+                var chosen: CGFloat = 0
+                // This case's own window: other suites show the same folder in parallel. `show`
+                // opens it and asks `ready` without suspending in between, so it is the one
+                // window the first ask finds that was not there before.
+                let before = Set(NSApp.windows.map(ObjectIdentifier.init))
+                var window: NSWindow?
+                try await Self.show("\(name)\(suffix)", MainWindow(library: showsAgent ? agentLibrary : library, state: state), app: showsAgent ? agentApp : app, size: size, dark: dark) {
+                    if window == nil {
+                        window = NSApp.windows.first { !before.contains(ObjectIdentifier($0)) && $0.isVisible }
+                    }
+                    if let store, store.library?.conversation?.id != 8 || store.library?.isLoading != false {
+                        return false
+                    }
+                    guard let table = window?.contentView.flatMap(Self.table(in:)), table.numberOfRows == rows else { return false }
+                    // The toolbar's title: the last navigation item, after Back and Forward.
+                    let title = window?.toolbar?.items.last { $0.isNavigational && $0.view != nil }
+                    let width = title?.view?.frame.width ?? 0
+                    if table.selectedRowIndexes.count != 2 {
+                        guard !measures || width > 0 else { return false }
+                        plain = width
+                        table.selectRowIndexes([0, 1], byExtendingSelection: false)
+                        return false
+                    }
+                    chosen = width
+                    return !measures || chosen > plain
+                }
+                if measures {
+                    #expect(chosen > plain, "\(name): \(chosen) after \(plain)")
+                }
+            }
+        }
+    }
+
+    /// The window's one table of several columns, the Files list's or the Trash's: the
+    /// sidebar's has one.
+    static func table(in view: NSView) -> NSTableView? {
+        if let table = view as? NSTableView, table.numberOfColumns > 1 { return table }
+        return view.subviews.lazy.compactMap(table(in:)).first
     }
 
     /// The sidebar on its own: inside the split view its glass is composed by the window

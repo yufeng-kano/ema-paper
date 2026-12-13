@@ -7,6 +7,7 @@ struct MacCommands: Commands {
     let app: AppModel?
     @FocusedValue(\.windowState) private var state
     @FocusedValue(\.filesCommands) private var files
+    @FocusedValue(\.trashCommands) private var trash
     @FocusedValue(\.documentCommands) private var document
     @Environment(\.openWindow) private var openWindow
 
@@ -56,9 +57,19 @@ struct MacCommands: Commands {
                 .disabled(files?.duplicate == nil)
             Button("action.rename") { files?.rename?() }
                 .disabled(files?.rename == nil)
-            Button("action.trash") { if !textTakesKey() { files?.trash?() } }
-                .keyboardShortcut(.delete)
-                .disabled(files?.trash == nil)
+            // On the Trash, ⌘⌫ puts back and ⌥⌘⌫ deletes for good, as in Finder's Trash.
+            if let trash {
+                Button("trash.put_back") { if !textTakesKey() { trash.putBack?() } }
+                    .keyboardShortcut(.delete)
+                    .disabled(trash.putBack == nil)
+                Button("trash.delete_now") { if !textTakesKey() { trash.deleteImmediately?() } }
+                    .keyboardShortcut(.delete, modifiers: [.command, .option])
+                    .disabled(trash.deleteImmediately == nil)
+            } else {
+                Button("action.trash") { if !textTakesKey() { files?.trash?() } }
+                    .keyboardShortcut(.delete)
+                    .disabled(files?.trash == nil)
+            }
         }
         // A document's find: the toolbar's field over the text, or PDFKit's over the original.
         CommandGroup(after: .pasteboard) {
@@ -117,9 +128,15 @@ struct MacCommands: Commands {
                 .keyboardShortcut("0")
                 .disabled(document?.zoom == nil)
             Divider()
-            Button("menu.refresh") { files?.refresh() }
+            Button("menu.refresh") {
+                if let files {
+                    files.refresh()
+                } else {
+                    trash?.refresh()
+                }
+            }
                 .keyboardShortcut("r")
-                .disabled(files == nil)
+                .disabled(files == nil && trash == nil)
         }
         CommandMenu("menu.go") {
             Button("menu.back") { state?.back() }

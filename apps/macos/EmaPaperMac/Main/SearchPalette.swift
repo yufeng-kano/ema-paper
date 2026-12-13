@@ -52,7 +52,17 @@ struct SearchPalette: View {
                         text: $query, prompt: String(localized: "search.prompt"), focusRequests: focusRequests,
                         onSubmit: { if hits.indices.contains(selected) { open(hits[selected]) } },
                         width: nil,
-                        onMove: { step in selected = min(max(selected + step, 0), max(hits.count - 1, 0)) },
+                        onMove: { step in
+                            selected = min(max(selected + step, 0), max(hits.count - 1, 0))
+                            // VoiceOver stays in the field: the row the arrows reach is said.
+                            if hits.indices.contains(selected) {
+                                let name = switch hits[selected] {
+                                case .folder(let folder): folder.name
+                                case .document(let document): document.name
+                                }
+                                AccessibilityNotification.Announcement(name).post()
+                            }
+                        },
                         onCancel: { state.showsSearch = false }
                     )
                 }
@@ -79,8 +89,7 @@ struct SearchPalette: View {
                                 // Each row keeps its hit's identity: an `.id` by position made a
                                 // row moved by a new query draw the hit it showed before.
                                 ForEach(Array(hits.enumerated()), id: \.element.id) { index, hit in
-                                    Button { open(hit) } label: { row(hit) }
-                                        .buttonStyle(.plain)
+                                    row(hit)
                                         .rowHover(selected: index == selected)
                                 }
                             }
@@ -109,33 +118,34 @@ struct SearchPalette: View {
     }
 
     /// A row as the Files list draws its name: the system's icon for its type, then the name;
-    /// the folder it is in at the right.
+    /// the folder it is in at the right, *All Files* at the top level. The icon is hidden from
+    /// accessibility, so the row says its kind as its value, as the Files list's Kind column
+    /// does.
     private func row(_ hit: Hit) -> some View {
         let (row, path): (FileRow, String) = switch hit {
         case .folder(let folder): (FileRow(folder: folder), folder.path)
         case .document(let document): (FileRow(document: document), document.path)
         }
-        return HStack(spacing: 8) {
-            FileIcon(row: row)
-            Text(verbatim: row.name)
-                .font(.system(size: 13))
-                .lineLimit(1)
-            Spacer(minLength: 12)
-            Text(verbatim: parentPath(path))
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.head)
+        let parent = path.lastIndex(of: "/").map { String(path[..<$0]) } ?? String(localized: "files.all_files")
+        return Button { open(hit) } label: {
+            HStack(spacing: 8) {
+                FileIcon(row: row)
+                Text(verbatim: row.name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                Text(verbatim: parent)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 10)
-        .frame(height: 32)
-        .contentShape(Rectangle())
-    }
-
-    /// The folder an item is in, by its path; *All Files* at the top level.
-    private func parentPath(_ path: String) -> String {
-        guard let slash = path.lastIndex(of: "/") else { return String(localized: "files.all_files") }
-        return String(path[..<slash])
+        .buttonStyle(.plain)
+        .accessibilityValue(Text(verbatim: row.kind))
     }
 
     /// The move closes the palette (`WindowState.go`).

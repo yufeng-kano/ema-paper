@@ -3979,23 +3979,6 @@
         }
       }
     },
-    "files.empty.hint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Upload a PDF or an image\nto read it as text."
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上傳 PDF 或圖片，\n就能讀成文字。"
-          }
-        }
-      }
-    },
     "files.empty_folder": {
       "localizations": {
         "en": {
@@ -4779,6 +4762,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "這個資料夾裡沒有名稱含「%@」的項目。"
+          }
+        }
+      }
+    },
+    "files.selected %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld selected"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已選取 %lld 個"
+          }
+        }
+      }
+    },
+    "files.selected_count %lld %lld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld of %2$lld selected"
+          }
+        },
+        "zh-TW": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已選取 %1$lld 個，共 %2$lld 個項目"
           }
         }
       }
@@ -10392,23 +10407,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有最近刪除的項目"
-          }
-        }
-      }
-    },
-    "trash.empty.hint": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Items you move to the Trash appear here,\nwhere you can put them back."
-          }
-        },
-        "zh-TW": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "移到垃圾桶的項目會出現在這裡，\n可以放回原處。"
           }
         }
       }

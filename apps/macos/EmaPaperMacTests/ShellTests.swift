@@ -206,6 +206,58 @@ import Testing
         }
     }
 
+    /// The Files search field follows the Agent's column on a live window at the minimum size,
+    /// opened in a window that started without it and closed in one that started with it:
+    /// 160 pt beside it, 200 pt without it, its toolbar item with it, and the Files toolbar
+    /// keeps its own items either way (docs/mac.md § Windows and menus, *The Files toolbar*).
+    @Test func theSearchFieldFollowsTheAgent() async throws {
+        let app = ScreenTests.app()
+        let library = try #require(app.library)
+        await app.loadMe()
+        await library.load()
+        let prompt = String(localized: "files.search")
+        let own = ["files.new_document", "files.new_folder", "menu.upload", "agent.title"].map { String(localized: String.LocalizationValue($0)) }
+        for startsOpen in [false, true] {
+            let state = WindowState()
+            state.go(.folder(3))
+            state.showsAgent = startsOpen
+            let controller = NSHostingController(rootView: AnyView(MainWindow(library: library, state: state).environment(app)))
+            controller.sceneBridgingOptions = [.toolbars, .title]
+            let size = CGSize(width: 900, height: 600)
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            NSWindow.allowsAutomaticWindowTabbing = false
+            window.tabbingMode = .disallowed
+            window.contentViewController = controller
+            window.toolbarStyle = .unified
+            window.setContentSize(size)
+            window.orderFrontRegardless()
+            defer { window.close() }
+            let item = { (window.toolbar?.items ?? []).compactMap(\.view).first { Self.searchFields(in: $0).contains { $0.placeholderString == prompt } } }
+            let width = { item().flatMap { Self.searchFields(in: $0).first?.frame.width } }
+            // The own items in the toolbar's overflow, by label; the field's as *search*.
+            let overflowing = {
+                let visible = window.toolbar?.visibleItems ?? []
+                let field = visible.contains { $0.view.map { !Self.searchFields(in: $0).isEmpty } == true }
+                return own.filter { label in !visible.contains { $0.label == label } } + (field ? [] : ["search"])
+            }
+            let ownShown = { overflowing().isEmpty }
+            let before: CGFloat = startsOpen ? 160 : 200
+            let after: CGFloat = startsOpen ? 200 : 160
+            try await SeamsFixTests.wait { width() == before && ownShown() }
+            #expect(width() == before)
+            #expect(overflowing() == [])
+            let itemBefore = item()?.frame.width ?? 0
+            state.showsAgent = !startsOpen
+            try await SeamsFixTests.wait { width() == after && ownShown() && item()?.frame.width == itemBefore + after - before }
+            #expect(state.showsAgent == !startsOpen)
+            #expect(width() == after)
+            // The toolbar item narrows or widens with its field, the room going to the others.
+            #expect(item()?.frame.width == itemBefore + after - before)
+            #expect(overflowing() == [], "Agent \(startsOpen ? "closed" : "opened")")
+        }
+    }
+
     private static func searchFields(in view: NSView?) -> [NSSearchField] {
         guard let view else { return [] }
         return (view as? NSSearchField).map { [$0] } ?? view.subviews.flatMap { searchFields(in: $0) }
