@@ -11,6 +11,9 @@ struct AgentThreadContext {
     let locale: String
     /// Runs what goes to a model once the reader agreed to the AI notice.
     let afterConsent: (@escaping () -> Void) -> Void
+    /// *Add to Notes*, on a document whose notes exist; nil elsewhere (docs/mac.md § Windows
+    /// and menus, *The Agent*).
+    let addToNotes: ((String) -> Void)?
 
     var scope: AgentScope { model.scope }
     var labels: StepLabels { StepLabels(library: scope.isLibrary) }
@@ -43,12 +46,13 @@ struct AgentThreadView: View {
     let followRequest: Int
     let locale: String
     let afterConsent: (@escaping () -> Void) -> Void
+    let addToNotes: ((String) -> Void)?
     @State private var following = true
     @State private var position = ScrollPosition(edge: .bottom)
 
     var body: some View {
         let thread = model.thread
-        let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale, afterConsent: afterConsent)
+        let context = AgentThreadContext(model: model, onExpand: { following = false }, locale: locale, afterConsent: afterConsent, addToNotes: addToNotes)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(thread.items.enumerated()), id: \.element.id) { index, item in
@@ -140,8 +144,13 @@ struct AgentThreadRow: View {
         case .user(let message):
             AgentUserMessage(message: message, context: context)
         case .text(let markdown):
+            // The text is selectable, and a right-click on it opens the system's text menu: this
+            // one opens only off the text. The foot's buttons are the answer's actions.
             AgentAnswerView(markdown: markdown, library: context.scope.isLibrary)
                 .contextMenu {
+                    if let addToNotes = context.addToNotes {
+                        Button("agent.add_to_notes") { addToNotes(markdown) }
+                    }
                     Button("agent.copy") { context.copy(markdown) }
                 }
         case .memory(let line):
@@ -347,6 +356,9 @@ private struct AgentMessageEditor: View {
     let message: UserMessage
     let context: AgentThreadContext
     @FocusState private var focused: Bool
+    /// The text with an input method's composition in it, while one is open: the binding holds
+    /// the composition only once it is confirmed, and the field is sized from this.
+    @State private var composed: String?
 
     private var model: AgentModel { context.model }
 
@@ -359,21 +371,51 @@ private struct AgentMessageEditor: View {
                         .font(.system(size: 13).monospaced())
                         .fontWeight(.medium)
                 }
-                TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13))
-                    .lineLimit(1...10)
-                    .focused($focused)
-                    .onKeyPress(.return, phases: .down) { press in
-                        // The field editor of the window the key went to holds the composition.
-                        let composing = (NSApp.currentEvent?.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
-                        if composing || press.modifiers.contains(.shift) {
-                            return .ignored
+                // As wide as its text, as the bubble's text is: the text drawn clear sizes the
+                // field, so the editor starts where the bubble started and widens as the text
+                // grows, a composition with it, up to the column. Empty, the placeholder sizes it.
+                AgentFieldFit {
+                    Group {
+                        if let text = composed ?? (model.editText.isEmpty ? nil : model.editText) {
+                            Text(verbatim: text)
+                        } else {
+                            Text("agent.edit.placeholder")
                         }
-                        save()
-                        return .handled
                     }
-                    .onExitCommand { model.cancelEdit() }
+                    .font(.system(size: 13))
+                    .lineLimit(10)
+                    .hidden()
+                    TextField("agent.edit.placeholder", text: Bindable(model).editText, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .lineLimit(1...10)
+                        .focused($focused)
+                        .onKeyPress(.return, phases: .down) { press in
+                            // The field editor of the window the key went to holds the composition.
+                            let composing = (NSApp.currentEvent?.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+                            if composing || press.modifiers.contains(.shift) {
+                                return .ignored
+                            }
+                            save()
+                            return .handled
+                        }
+                        .onExitCommand { model.cancelEdit() }
+                }
+                // The field editor posts each change of a composition, before it marks the
+                // composition's range, so the range is read after. The editor is this field's
+                // when its text, the composition taken out, is the text the binding holds.
+                .onReceive(NotificationCenter.default.publisher(for: NSText.didChangeNotification)) { note in
+                    guard focused, let editor = note.object as? NSTextView, editor.isFieldEditor else { return }
+                    Task { @MainActor in
+                        let marked = editor.markedRange()
+                        guard editor.hasMarkedText(), marked.location != NSNotFound, NSMaxRange(marked) <= (editor.string as NSString).length else {
+                            composed = nil
+                            return
+                        }
+                        let committed = (editor.string as NSString).replacingCharacters(in: marked, with: "")
+                        composed = committed == model.editText ? editor.string : nil
+                    }
+                }
             }
             .padding(.horizontal, 13)
             .padding(.vertical, 8)
@@ -399,6 +441,39 @@ private struct AgentMessageEditor: View {
         context.afterConsent {
             Task { await model.saveEdit(message, locale: context.locale) }
         }
+    }
+}
+
+/// The message editor's field as wide as its text: the first subview, the text drawn clear,
+/// takes the width it wraps at, as the bubble's text does; the field, the second, gets that
+/// width and room for the caret past it, never past the width offered, so it wraps where the
+/// bubble wraps, and the pair is as tall as the field.
+private struct AgentFieldFit: Layout {
+    /// The caret's room past the text's end, inside the bubble's inset.
+    private let caret: CGFloat = 4
+
+    private func fieldWidth(_ text: CGSize, _ proposal: ProposedViewSize) -> CGFloat {
+        min(text.width + caret, proposal.width ?? .infinity)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let text = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let field = subviews[1].sizeThatFits(ProposedViewSize(width: fieldWidth(text, proposal), height: nil))
+        return CGSize(width: text.width, height: field.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let text = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(text))
+        subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(width: fieldWidth(text, proposal), height: bounds.height))
+    }
+
+    /// The text's baseline, which the command before it stands on.
+    func explicitAlignment(of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? {
+        guard let text = subviews.first else { return nil }
+        return bounds.minY + text.dimensions(in: ProposedViewSize(width: proposal.width, height: nil))[guide]
     }
 }
 
@@ -512,8 +587,8 @@ struct AgentFlow: Layout {
 
 // MARK: Under an answer
 
-/// Under a finished answer, small and in the secondary colour: Copy and Share as bare icons,
-/// the turn's credits, then what it used.
+/// Under a finished answer, small and in the secondary colour: Copy, *Add to Notes* where the
+/// document has notes, and Share as bare icons, the turn's credits, then what it used.
 private struct AgentAnswerFoot: View {
     let foot: ThreadItem.Foot
     let context: AgentThreadContext
@@ -533,6 +608,10 @@ private struct AgentAnswerFoot: View {
                     }
                 }
                 .help(Text("agent.copy"))
+                if let addToNotes = context.addToNotes {
+                    Button("agent.add_to_notes", systemImage: "note.text.badge.plus") { addToNotes(foot.text) }
+                        .help(Text("agent.add_to_notes"))
+                }
                 ShareLink(item: foot.text) {
                     Label("agent.share", systemImage: "square.and.arrow.up")
                 }
@@ -552,7 +631,6 @@ private struct AgentAnswerFoot: View {
                     Text("agent.used.label")
                     if used.instructions {
                         Button("agent.used.instructions") { showsInstructions = true }
-                            .foregroundStyle(.tint)
                             .popover(isPresented: $showsInstructions) {
                                 AgentInstructionsCard(instructions: context.model.chatSettings?.instructions)
                             }
@@ -564,13 +642,12 @@ private struct AgentAnswerFoot: View {
                         Button(used.memoryIDs.count == 1 ? String(localized: "agent.used.memories.one") : String(localized: "agent.used.memories \(used.memoryIDs.count)")) {
                             showsMemories = true
                         }
-                        .foregroundStyle(.tint)
                         .popover(isPresented: $showsMemories) {
                             AgentMemoriesCard(ids: used.memoryIDs, memories: context.model.memories)
                         }
                     }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(AgentLinkButtonStyle())
             }
         }
         .font(.system(size: 11))
@@ -707,7 +784,7 @@ private struct AgentMemoryLine: View {
             }
         }
         .font(.system(size: 11))
-        .buttonStyle(.link)
+        .buttonStyle(AgentLinkButtonStyle())
     }
 }
 
@@ -730,7 +807,7 @@ private struct AgentCompactDivider: View {
             }
             HStack(spacing: 14) {
                 Button(context.isOpen(id) ? LocalizedStringKey("agent.summary.hide") : LocalizedStringKey("agent.summary.view")) { context.toggle(id) }
-                    .buttonStyle(.link)
+                    .buttonStyle(AgentLinkButtonStyle())
                 if let credits = compact.credits {
                     Text("agent.credits \(credits.formatted(.number.precision(.fractionLength(0...2))))").monospacedDigit()
                 }

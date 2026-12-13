@@ -12,10 +12,12 @@ import SwiftUI
 ///   `[name](/files?folder=…)` and `[name](/files?document=…)` move the window there,
 ///   through the panel's `openURL`.
 /// - A section or block link (`#anchor`, `doc.md#anchor`) is, in a document conversation,
-///   the title in the accent as the link, which scrolls the document beside to it, with the
-///   scope glyph before it in the accent, held to the title's first word, and a short title
-///   never broken across lines; in a library one, its plain text.
+///   the title as the link, which scrolls the document beside to it, with the scope glyph
+///   before it, both in the accent, the glyph held to the title's first word, and a short
+///   title never broken across lines; in a library one, its plain text.
 /// - A figure or picture shows its caption: the column has no picture of it.
+/// - Every link is in the accent (docs/mac.md § Design): SwiftUI draws a link run in the
+///   system's link colour unless the tint is set.
 struct AgentAnswerView: View {
     let markdown: String
     /// A library conversation: there is no document for a section link.
@@ -31,6 +33,7 @@ struct AgentAnswerView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .textSelection(.enabled)
+        .tint(.accentColor)
     }
 }
 

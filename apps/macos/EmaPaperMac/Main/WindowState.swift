@@ -200,12 +200,21 @@ extension FocusedValues {
 }
 
 /// What an open document lends the Agent column beside it (docs/ios-agent.md § Asked from
-/// the document): a section's text for an ask, the jump of an answer's section link, and the
-/// document read again after the agent edited it.
+/// the document): a section's text for an ask, the jump of an answer's section link, the
+/// document read again after the agent edited it, and an answer added to the notes
+/// (docs/mac.md § Windows and menus, *The Agent*, *Add to Notes*).
 @MainActor
 struct DocumentLink {
     let documentID: Int
     let sectionMarkdown: (AgentAsk.Section) -> String?
     let showSection: (_ anchor: String) -> Void
     let reload: () -> Void
+    /// The document's text and notes: the column draws its status note while no pane of the
+    /// text shows, as on the Original.
+    var editor: EditorModel?
+    /// Whether the document has notes an answer can go to, read when asked: a parse that
+    /// finishes gains them.
+    var hasNotes: () -> Bool = { false }
+    /// *Add to Notes*: the markdown appended at the end of the notes, where the reader is.
+    var addToNotes: (String) -> Void = { _ in }
 }

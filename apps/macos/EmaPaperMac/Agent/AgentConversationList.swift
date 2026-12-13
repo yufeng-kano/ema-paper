@@ -71,7 +71,7 @@ struct AgentConversationList: View {
                     Text("error.title").foregroundStyle(.secondary)
                     Spacer()
                     Button("action.retry") { Task { await model.load() } }
-                        .buttonStyle(.link)
+                        .buttonStyle(AgentLinkButtonStyle())
                 }
                 .font(.system(size: 12))
                 .padding(.horizontal, 12)
