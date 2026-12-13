@@ -206,7 +206,7 @@ import Testing
             search.search = "量子"
             library.show("已將 2 個項目移到垃圾桶", undoable: true)
             try await Self.show("folder-search\(suffix)", MainWindow(library: library, state: search), app: app, dark: dark) { library.note != nil }
-            // The table laid out anew once the list is measured leaves the note it shows.
+            // The table laid out anew once the list is measured leaves the note at its foot.
             #expect(library.note != nil)
             try await Self.show("parse-sheet\(suffix)", ParseSheetView(sheet: .retry(failed), library: library), app: app, size: CGSize(width: 460, height: 260), dark: dark) { true }
             let emptied = SeamsFixTests.app { request in
