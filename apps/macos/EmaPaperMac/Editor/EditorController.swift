@@ -63,7 +63,11 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
 
     private(set) var type: ReaderType
     private var dark = false
+    /// The column's width as measured, which a contents row's page number is set against.
+    /// The decorations follow the text container's own width (`columnWidth`).
     private var column: CGFloat = 0
+    /// The clip view's size the column was last measured for.
+    private var measuredClip: CGSize = .zero
     /// True while the controller writes the text itself, so the edit is not taken as typing.
     private(set) var applying = false
     /// The open editor the text holds the typed text of, which only it may draw again.
@@ -138,10 +142,12 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         scrollView.drawsBackground = true
         scrollView.backgroundColor = .textBackgroundColor
         scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
         scrollView.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
         NotificationCenter.default.addObserver(self, selector: #selector(readerMoved), name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
         NotificationCenter.default.addObserver(self, selector: #selector(didResize), name: NSView.frameDidChangeNotification, object: scrollView)
+        NotificationCenter.default.addObserver(self, selector: #selector(clipResized), name: NSView.frameDidChangeNotification, object: scrollView.contentView)
         gutter.controller = self
     }
 
@@ -183,19 +189,39 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         didScroll()
     }
 
-    /// The column's measure and the type for the pane's width now.
+    /// The clip view's frame: a legacy scroller came or went as the text grew past the pane
+    /// or shrank inside it, which can be in the middle of a plan or of a landing that read the
+    /// layout. The pane is measured again after that, for a size not measured yet, and a
+    /// jump's block, placed by the layout before, is landed on again.
+    @objc private func clipResized() {
+        Task { @MainActor [weak self] in
+            guard let self, scrollView.contentSize != measuredClip else { return }
+            didResize()
+            if let landing, Date() < landing.until, let index = drawnIndex(for: landing.at) {
+                land(index, hit: landing.hit, offset: landing.offset, again: false)
+            }
+        }
+    }
+
+    /// The column's measure and the type for the pane's width now. The pane's own width
+    /// picks the type and the measure's step, so a legacy scroller that comes or goes never
+    /// switches them (a wider column, or the notes' smaller type, could hide it again); the
+    /// column fits in what the scroller leaves.
     @objc func didResize() {
-        let pane = scrollView.contentSize.width
-        guard pane > 0 else { return }
+        let pane = scrollView.frame.width
+        let clip = scrollView.contentSize
+        guard pane > 0, clip.width > 0 else { return }
+        measuredClip = clip
+        let scroller = pane - clip.width
         let measure = ReaderMeasure(margins: inputs.margins, isColumn: file == .notes && pane <= 560)
         let newType: ReaderType = file == .document ? .document() : .notes(width: pane)
-        let inset = measure.inset(pane: pane)
+        let inset = measure.inset(pane: pane, scroller: scroller)
         let top: CGFloat = measure.isColumn ? 16 : 28
         if textView.textContainerInset != NSSize(width: inset, height: top) {
             textView.textContainerInset = NSSize(width: inset, height: top)
         }
-        column = measure.column(pane: pane)
-        textView.minSize = CGSize(width: 0, height: scrollView.contentSize.height)
+        column = measure.column(pane: pane, scroller: scroller)
+        textView.minSize = CGSize(width: 0, height: clip.height)
         if newType != type {
             type = newType
             applyPlan(redraw: true)
@@ -540,7 +566,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
             union = union.map { $0.union(frame) } ?? frame
             return true
         }
-        return union.map { CGRect(x: textView.textContainerOrigin.x, y: $0.minY, width: column, height: $0.height) }
+        return union.map { CGRect(x: textView.textContainerOrigin.x, y: $0.minY, width: columnWidth, height: $0.height) }
     }
 
     // MARK: Scrolling
@@ -703,7 +729,7 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         }
         if let line = editor.dropLine {
             NSColor.controlAccentColor.setFill()
-            CGRect(x: origin.x, y: line - 1, width: column, height: 2).fill()
+            CGRect(x: origin.x, y: line - 1, width: columnWidth, height: 2).fill()
         }
         guard let first else { return }
         // The keyboard's selected blocks and the wash.
@@ -765,11 +791,11 @@ final class EditorController: NSObject, NSTextViewDelegate, NSTextStorageDelegat
         }
         if attributes[.emaRule] != nil {
             NSColor.separatorColor.setFill()
-            CGRect(x: textView.textContainerOrigin.x, y: (textTop + textBottom) / 2, width: (column * 0.33).rounded(), height: 1).fill()
+            CGRect(x: textView.textContainerOrigin.x, y: (textTop + textBottom) / 2, width: (columnWidth * 0.33).rounded(), height: 1).fill()
         }
         if attributes[.emaSectionRule] != nil {
             NSColor.separatorColor.setFill()
-            CGRect(x: textView.textContainerOrigin.x, y: frame.minY, width: column, height: 1).fill()
+            CGRect(x: textView.textContainerOrigin.x, y: frame.minY, width: columnWidth, height: 1).fill()
         }
         // Inline code on a rounded chip, over the room restyle keeps beside it (`chipRects`).
         storage.enumerateAttribute(.emaMarks, in: NSRange(location: location, length: max(0, end - location))) { value, range, _ in

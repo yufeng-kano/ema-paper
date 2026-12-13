@@ -122,20 +122,30 @@ enum ProseRenderer {
                 lineHeight = type.headingLineHeight(level)
             }
             style.minimumLineHeight = (size * lineHeight).rounded()
-            var indent: CGFloat = line.quoted ? type.quoteIndent : 0
+            let indent: CGFloat = line.quoted ? type.quoteIndent : 0
+            // The kern on a number's period, which narrows the gap after it.
+            var numberKern: CGFloat = 0
             if line.isItem {
-                let markerWidth = (line.marker as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: type.body, weight: .regular)]).width
-                indent += type.listIndent
-                style.firstLineHeadIndent = max(line.quoted ? type.quoteIndent : 0, indent - markerWidth)
+                // The marker hangs in the list's indent, its item's text at the indent as the
+                // web's is. A number too wide for it narrows its gap, by up to half the en
+                // space (a quarter of the type), so "1." to "9." still end there; a wider
+                // one pushes its item's text in, its wrapped lines with it.
+                var markerWidth = (line.marker as NSString).size(withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: type.body, weight: .regular)]).width
+                if case .numbered = line.kind, markerWidth > type.listIndent {
+                    numberKern = max(type.listIndent - markerWidth, -type.body / 4)
+                    markerWidth += numberKern
+                }
+                style.firstLineHeadIndent = max(indent, indent + type.listIndent - markerWidth)
+                style.headIndent = style.firstLineHeadIndent + markerWidth
             } else {
                 style.firstLineHeadIndent = indent
+                style.headIndent = indent
             }
             // Inline code opening the line keeps its room before it in the indent: no
             // character before it can take the kern.
             if roomForCode, paragraph.range.length > 0, InlineMarks(rawValue: text.attribute(.emaMarks, at: paragraph.range.location, effectiveRange: nil) as? Int ?? 0).contains(.code) {
                 style.firstLineHeadIndent += codeRoom
             }
-            style.headIndent = indent
             style.lineBreakStrategy = .standard
             let enclosing = paragraph.enclosing
             guard enclosing.length > 0 else { continue }
@@ -185,6 +195,10 @@ enum ProseRenderer {
                 if let tex = attributes[.emaMath] as? String {
                     text.addAttribute(.attachment, value: mathAttachment(tex, size: font.pointSize * 1.06, dark: dark), range: run)
                 }
+            }
+            var marker = NSRange()
+            if numberKern != 0, text.attribute(.emaMarker, at: range.location, longestEffectiveRange: &marker, in: range) != nil, marker.length >= 2 {
+                text.addAttribute(.kern, value: numberKern, range: NSRange(location: NSMaxRange(marker) - 2, length: 1))
             }
             // Inline code's room on either side, which its chip fills: the web's
             // `padding: 0 var(--space-1)`.

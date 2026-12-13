@@ -230,9 +230,10 @@ extension EditorController {
         let own = NSIntersectionRange(lineRange, editor)
         lineRange = own.length > 0 ? own : NSRange(location: at, length: 0)
         let style = ProseRenderer.lineStyle(storage, at: min(lineRange.location, max(0, storage.length - 1)))
+        // The marker's whole extent: a number's period carries a kern of its own.
         var marker = NSRange()
         var markerLength = 0
-        if lineRange.location < storage.length, storage.attribute(.emaMarker, at: lineRange.location, effectiveRange: &marker) != nil {
+        if lineRange.length > 0, storage.attribute(.emaMarker, at: lineRange.location, longestEffectiveRange: &marker, in: lineRange) != nil {
             markerLength = NSMaxRange(marker) - lineRange.location
         }
         return (lineRange, style, markerLength)
@@ -297,7 +298,7 @@ extension EditorController {
         let content = storage.attributedSubstring(from: lineRange).mutableCopy() as! NSMutableAttributedString
         var caret = textView.selectedRange().location - lineRange.location
         var marker = NSRange()
-        if content.length > 0, content.attribute(.emaMarker, at: 0, effectiveRange: &marker) != nil {
+        if content.length > 0, content.attribute(.emaMarker, at: 0, longestEffectiveRange: &marker, in: NSRange(location: 0, length: content.length)) != nil {
             content.deleteCharacters(in: marker)
             caret -= marker.length
         }
