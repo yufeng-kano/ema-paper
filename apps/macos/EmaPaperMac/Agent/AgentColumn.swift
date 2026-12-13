@@ -354,7 +354,7 @@ struct AgentPanel: View {
             .sharedBackgroundVisibility(.hidden)
             ToolbarSpacer(.flexible)
             ToolbarItem {
-                Button("agent.new", systemImage: "square.and.pencil") { startNew() }
+                Button("agent.new", systemImage: "plus.bubble") { startNew() }
                     .help(Text("agent.new"))
             }
         }

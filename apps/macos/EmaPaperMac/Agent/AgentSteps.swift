@@ -180,7 +180,8 @@ private struct AgentToolStep: View {
                     .truncationMode(.middle)
             }
             // What the reader needs to know (where the items went, which lines were read) in
-            // the secondary colour: the tertiary is for the marks and chevrons alone.
+            // the secondary colour: the tertiary is for marks, chevrons, hints and a diff's
+            // hunk headers (docs/mac.md § Windows and menus, *The Agent*).
             if !after.isEmpty {
                 Text(verbatim: after).lineLimit(1)
             }

@@ -5,13 +5,15 @@ import Testing
 
 /// What the Agent column does with its window, past the screens of `AgentScreenTests`: an
 /// ask stays with its document, a link stays out of a document's own window, what reaches a
-/// model waits for the AI notice, ⌘↩ is the field's, a composition never comes back, a
+/// model waits for the AI notice, a composition in the editor is the input method's, ⌘↩ is
+/// the field's, a composition never comes back, the conversation list takes its keys, a
 /// folder change carries what the reader did, and a closed window's store goes. Every answer
 /// is a stub; a message is only ever sent to one.
 @Suite(.serialized) struct AgentFixTests {
-    /// The library's and documents 21 and 22's stubs, signed in and read.
-    @MainActor static func signedIn(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = []) async throws -> (AppModel, LibraryModel) {
-        let app = AgentScreenTests.app(recording: requests, slow: slow)
+    /// The library's and documents 21 and 22's stubs, signed in and read; `answers` as
+    /// `AgentScreenTests.app` takes them.
+    @MainActor static func signedIn(recording requests: Locked<[(String, Data)]> = Locked([]), slow: Set<String> = [], answers: [String: String] = [:]) async throws -> (AppModel, LibraryModel) {
+        let app = AgentScreenTests.app(recording: requests, slow: slow, answers: answers)
         let library = try #require(app.library)
         await app.loadMe()
         await library.load()
@@ -60,6 +62,15 @@ import Testing
         try #require(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
             context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36
+        ))
+    }
+
+    /// A function key in `window` by its key code and its character: an arrow, Home, End.
+    @MainActor static func functionKey(_ keyCode: UInt16, _ function: Int, in window: NSWindow) throws -> NSEvent {
+        let character = String(try #require(UnicodeScalar(function)))
+        return try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.function], timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: keyCode
         ))
     }
 
@@ -147,6 +158,50 @@ import Testing
         #expect(posts() == ["POST /api/conversations/7/messages/7/edit"])
     }
 
+    /// A Return that confirms an input method's composition in a sent message's editor only
+    /// confirms it, as in the composer: nothing is saved and no notice is asked. Once the
+    /// composition is confirmed, Return saves, after the notice.
+    @Test @MainActor func aCompositionInTheEditorIsTheInputMethods() async throws {
+        let requests = Locked<[(String, Data)]>([])
+        let (app, library) = try await Self.signedIn(recording: requests)
+        let state = WindowState()
+        state.go(.document(21))
+        let store = AgentStore.of(state)
+        let window = Self.host(library, state, app: app)
+        defer { Self.close(window) }
+        try await Self.wait { store.document?.isLoading == false && store.document?.lastEventID == 6 }
+        let model = try #require(store.document)
+        for case .user(let message) in model.items.map(\.kind) where message.messageID == 7 {
+            model.beginEdit(message)
+        }
+        try await Self.wait {
+            guard let text = window.firstResponder as? NSTextView else { return false }
+            return !(text.delegate is AgentComposerField.Coordinator)
+        }
+        let editor = try #require(window.firstResponder as? NSTextView)
+        // A Return as the app takes it: from the queue, which makes it the current event, then
+        // to its window. The editor's check reads the current event's window.
+        func press() throws {
+            let key = try Self.returnKey(window)
+            NSApp.postEvent(key, atStart: true)
+            let taken = try #require(NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .default, dequeue: true))
+            #expect(NSApp.currentEvent?.window === window)
+            window.sendEvent(taken)
+        }
+        editor.setMarkedText("ㄆ", selectedRange: NSRange(location: 1, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        #expect(editor.hasMarkedText())
+        try press()
+        // A save would ask the notice at once, in the key's own handling.
+        #expect(!state.showsAIConsent)
+        #expect(model.editingMessageID == 7)
+
+        editor.unmarkText()
+        try await Self.wait { window.firstResponder === editor && !editor.hasMarkedText() }
+        try press()
+        try await Self.wait { state.showsAIConsent }
+        #expect(!requests.withLock { $0.contains { $0.0.hasPrefix("POST") } })
+    }
+
     // MARK: The field's keys
 
     /// ⌘↩ is the field's own key: with the focus elsewhere it does nothing; in the field it
@@ -216,6 +271,120 @@ import Testing
         #expect(model.draft.isEmpty)
         text.insertText("嗎", replacementRange: nowhere)
         #expect(model.draft == "嗎")
+    }
+
+    // MARK: The conversation list
+
+    /// The list's keys: ↓ and ↑ step through the rows and *New Conversation*, held at either
+    /// end; Home and End go to the first row and the foot; Return opens the active row, or
+    /// starts a conversation on the foot. Each step starts from Home or End, wherever the
+    /// pointer rests.
+    @Test @MainActor func theListsKeysMoveAndOpen() async throws {
+        let (app, _) = try await Self.signedIn()
+        let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+        model.me = app.me
+        var picked: [Int] = []
+        var started = 0
+        let list = AgentConversationList(model: model, onPick: { picked.append($0) }, onNew: { started += 1 })
+        let controller = NSHostingController(rootView: list.environment(app))
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.orderFrontRegardless()
+        defer { Self.close(window) }
+        try await Self.wait { model.conversations.map(\.id) == [8, 9, 10] && !model.isLoading && window.firstResponder is NSView }
+        let home = try Self.functionKey(115, NSHomeFunctionKey, in: window)
+        let end = try Self.functionKey(119, NSEndFunctionKey, in: window)
+        let up = try Self.functionKey(126, NSUpArrowFunctionKey, in: window)
+        let down = try Self.functionKey(125, NSDownArrowFunctionKey, in: window)
+        let enter = try Self.returnKey(window)
+        let steps: [(keys: [NSEvent], picked: [Int], started: Int)] = [
+            ([home, down, enter], [9], 0),
+            ([end, enter], [9], 1),
+            ([end, down, enter], [9], 2),
+            ([home, up, enter], [9, 8], 2),
+            ([end, up, enter], [9, 8, 10], 2),
+        ]
+        for step in steps {
+            step.keys.forEach(window.sendEvent)
+            try await Self.wait { picked == step.picked && started == step.started }
+        }
+    }
+
+    /// In a list longer than its popover, the row the keys reach comes into view: End, then ↑
+    /// to the last row, scrolls the list off its top; Home scrolls it back, and again after
+    /// the list was scrolled away with Home's row still the active one.
+    @Test @MainActor func theListScrollsToTheActiveRow() async throws {
+        let rows = (1...20).map { #"{"id": \#($0), "title": "對話 \#($0)", "model": "m-1", "updated_at": "2026-12-10T15:00:00Z"}"# }
+        let (app, _) = try await Self.signedIn(answers: ["/api/library/conversations": #"{"conversations": [\#(rows.joined(separator: ", "))]}"#])
+        let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+        model.me = app.me
+        let list = AgentConversationList(model: model, onPick: { _ in }, onNew: {})
+        let controller = NSHostingController(rootView: list.environment(app))
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.orderFrontRegardless()
+        defer { Self.close(window) }
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            return view.subviews.lazy.compactMap(scrollView(in:)).first
+        }
+        try await Self.wait { model.conversations.count == 20 && !model.isLoading && window.firstResponder is NSView && window.contentView.flatMap(scrollView(in:)) != nil }
+        let scroll = try #require(window.contentView.flatMap(scrollView(in:)))
+        #expect(scroll.contentView.bounds.minY < 1)
+        let home = try Self.functionKey(115, NSHomeFunctionKey, in: window)
+        window.sendEvent(try Self.functionKey(119, NSEndFunctionKey, in: window))
+        window.sendEvent(try Self.functionKey(126, NSUpArrowFunctionKey, in: window))
+        try await Self.wait { scroll.contentView.bounds.minY > 100 }
+        // The first row stands under the list's 5 pt inset.
+        window.sendEvent(home)
+        try await Self.wait { scroll.contentView.bounds.minY < 10 }
+        // A wheel scrolls the list away, the first row still the active one.
+        let wheel = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -200, wheel2: 0, wheel3: 0))
+        scroll.scrollWheel(with: try #require(NSEvent(cgEvent: wheel)))
+        try await Self.wait { scroll.contentView.bounds.minY > 100 }
+        window.sendEvent(home)
+        try await Self.wait { scroll.contentView.bounds.minY < 10 }
+    }
+
+    /// A row deleted while the keys rest on it: Return then opens nothing, and the keys go on
+    /// with the rows still listed.
+    @Test @MainActor func returnOnADeletedRowOpensNothing() async throws {
+        let listed = Locked([8, 9, 10])
+        let app = AgentScreenTests.app { method, path in
+            if method == "DELETE", let id = Int(path.replacing("/api/conversations/", with: "")) {
+                listed.withLock { $0.removeAll { $0 == id } }
+                return .json("{}")
+            }
+            guard method == "GET", path == "/api/library/conversations" else { return nil }
+            let rows = listed.withLock { $0 }.map { #"{"id": \#($0), "title": "對話 \#($0)", "model": "m-1", "updated_at": "2026-12-10T15:00:00Z"}"# }
+            return .json(#"{"conversations": [\#(rows.joined(separator: ", "))]}"#)
+        }
+        await app.loadMe()
+        let model = AgentModel(scope: .library(folderID: 3), api: app.api, caches: app.caches)
+        model.me = app.me
+        var picked: [Int] = []
+        let list = AgentConversationList(model: model, onPick: { picked.append($0) }, onNew: {})
+        let controller = NSHostingController(rootView: list.environment(app))
+        controller.sceneBridgingOptions = []
+        let window = NSWindow(contentViewController: controller)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.orderFrontRegardless()
+        defer { Self.close(window) }
+        try await Self.wait { model.conversations.map(\.id) == [8, 9, 10] && !model.isLoading && window.firstResponder is NSView }
+        // The last row, as its ⋯ would be reached, then deleted as its Delete does.
+        window.sendEvent(try Self.functionKey(119, NSEndFunctionKey, in: window))
+        window.sendEvent(try Self.functionKey(126, NSUpArrowFunctionKey, in: window))
+        await model.delete(conversation: 10)
+        #expect(model.conversations.map(\.id) == [8, 9])
+        window.sendEvent(try Self.returnKey(window))
+        window.sendEvent(try Self.functionKey(115, NSHomeFunctionKey, in: window))
+        window.sendEvent(try Self.returnKey(window))
+        try await Self.wait { picked == [8] }
     }
 
     // MARK: A folder change
