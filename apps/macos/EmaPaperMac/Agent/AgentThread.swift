@@ -403,17 +403,23 @@ private struct AgentMessageEditor: View {
                 }
                 // The field editor posts each change of a composition, before it marks the
                 // composition's range, so the range is read after. The editor is this field's
-                // when its text, the composition taken out, is the text the binding holds.
+                // when its text, the composition taken out, is the text the binding holds: any
+                // other field's change, in this window or another, leaves the width as it is.
                 .onReceive(NotificationCenter.default.publisher(for: NSText.didChangeNotification)) { note in
                     guard focused, let editor = note.object as? NSTextView, editor.isFieldEditor else { return }
                     Task { @MainActor in
                         let marked = editor.markedRange()
                         guard editor.hasMarkedText(), marked.location != NSNotFound, NSMaxRange(marked) <= (editor.string as NSString).length else {
-                            composed = nil
+                            // A composition confirmed or taken back: the binding holds the text.
+                            if editor.string == model.editText {
+                                composed = nil
+                            }
                             return
                         }
                         let committed = (editor.string as NSString).replacingCharacters(in: marked, with: "")
-                        composed = committed == model.editText ? editor.string : nil
+                        if committed == model.editText {
+                            composed = editor.string
+                        }
                     }
                 }
             }

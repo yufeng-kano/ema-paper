@@ -578,3 +578,28 @@ extension EditorController {
         }
     }
 }
+
+extension EditorModel {
+    /// Puts the step a change made outside the editor's panes just recorded under the window's
+    /// ⌘Z, as `EditorController.act` does for a block action: the Agent's *Add to Notes*,
+    /// which no text pane may show.
+    func registerUndo(in manager: UndoManager) {
+        manager.registerUndo(withTarget: self) { model in
+            model.registerRedo(in: manager)
+            Task {
+                await model.close()
+                await model.undo()
+            }
+        }
+    }
+
+    private func registerRedo(in manager: UndoManager) {
+        manager.registerUndo(withTarget: self) { model in
+            model.registerUndo(in: manager)
+            Task {
+                await model.close()
+                await model.redo()
+            }
+        }
+    }
+}

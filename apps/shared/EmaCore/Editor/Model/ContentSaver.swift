@@ -33,6 +33,11 @@ final class ContentSaver {
     private(set) var failure: String?
     var conflict: Conflict?
 
+    /// How many copies the file took other than from a read: a save's, the copy read again
+    /// after a refusal, the reader's choice in a conflict. A read begun before one of them
+    /// answers an older copy.
+    private(set) var copiesTaken = 0
+
     var isDirty: Bool { text != saved }
     var isLoaded: Bool { revision != nil }
 
@@ -69,10 +74,12 @@ final class ContentSaver {
         self.fetch = fetch
     }
 
-    /// The copy as the server has it. Only what is saved is replaced: unsaved text stays, on
-    /// the revision it was made from, so its next save meets the 409 rather than overwriting
-    /// a copy the reader never saw.
-    func receive(_ fresh: String, revision freshRevision: String) {
+    /// The copy as the server has it, from a read begun when `copiesTaken` was `copies`. Only
+    /// what is saved is replaced: unsaved text stays, on the revision it was made from, so its
+    /// next save meets the 409 rather than overwriting a copy the reader never saw. A read
+    /// begun before the file took a copy of its own answers an older one, and changes nothing.
+    func receive(_ fresh: String, revision freshRevision: String, readFrom copies: Int) {
+        guard copies == copiesTaken else { return }
         if !isDirty || revision == nil {
             text = fresh
             saved = fresh
@@ -135,6 +142,7 @@ final class ContentSaver {
             let fresh = try await save(sending, base)
             revision = fresh
             saved = sending
+            copiesTaken += 1
             failure = nil
         } catch let refusal as APIError where refusal.status == 409 && refusal.type == "revision_conflict" {
             await conflicted(sending: sending)
@@ -156,6 +164,7 @@ final class ContentSaver {
                 text = theirs
                 saved = theirs
                 revision = theirRevision
+                copiesTaken += 1
                 failure = nil
                 onReloadedAfterConflict()
             case .offer:
@@ -173,6 +182,7 @@ final class ContentSaver {
         self.conflict = nil
         saved = conflict.theirs
         revision = conflict.theirRevision
+        copiesTaken += 1
         if keepingMine {
             text = conflict.mine
             await flush()

@@ -211,8 +211,9 @@ final class EditorModel {
         isReloading = true
         defer { isReloading = false }
         do {
+            let copies = (document: document.copiesTaken, notes: notes.copiesTaken)
             let content = try await api.content()
-            receive(content)
+            receive(content, readFrom: copies)
             loadFailure = nil
         } catch {
             loadFailure = error.localizedDescription
@@ -224,15 +225,16 @@ final class EditorModel {
         }
     }
 
-    private func receive(_ content: DocumentContent) {
+    /// `copies` is each file's `copiesTaken` when the read began.
+    private func receive(_ content: DocumentContent, readFrom copies: (document: Int, notes: Int)) {
         let before = document.text
         let beforePages = pages
         let beforeOutline = outline
         let wasClean = !document.isDirty
         let notesBefore = notes.text
         let notesWereClean = !notes.isDirty
-        document.receive(content.markdown, revision: content.revision)
-        notes.receive(content.notes, revision: content.notesRevision)
+        document.receive(content.markdown, revision: content.revision, readFrom: copies.document)
+        notes.receive(content.notes, revision: content.notesRevision, readFrom: copies.notes)
         isLoaded = true
         if document.text != before {
             replacedDocument += 1

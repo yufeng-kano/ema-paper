@@ -248,7 +248,7 @@ struct AgentPanel: View {
                 followRequest: followRequest,
                 locale: locale,
                 afterConsent: afterConsent,
-                addToNotes: link.flatMap { $0.hasNotes() ? $0.addToNotes : nil }
+                addToNotes: link?.notesTarget
             )
             .overlay(alignment: .bottom) {
                 if let editor = link?.editor {

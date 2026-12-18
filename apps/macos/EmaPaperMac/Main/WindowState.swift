@@ -217,4 +217,9 @@ struct DocumentLink {
     var hasNotes: () -> Bool = { false }
     /// *Add to Notes*: the markdown appended at the end of the notes, where the reader is.
     var addToNotes: (String) -> Void = { _ in }
+
+    /// *Add to Notes* as an answer offers it: only on a document with notes to take it.
+    var notesTarget: ((String) -> Void)? {
+        hasNotes() ? addToNotes : nil
+    }
 }

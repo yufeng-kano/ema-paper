@@ -14,6 +14,7 @@ import Testing
         private var _notes: String
         private var _notesRevision = "n1"
         var contentReads = 0
+        var notesReads = 0
         var saves: [(base: String, markdown: String)] = []
         var notesSaves: [(ifMatch: String?, text: String)] = []
         /// What the next content saves answer, in order; an empty queue succeeds.
@@ -22,6 +23,8 @@ import Testing
         /// What the text's reads answer while set.
         var readFailure: Int?
         var saveDelay: TimeInterval = 0
+        /// How long a read of the text takes to answer, once counted.
+        var readDelay: TimeInterval = 0
 
         init(markdown: String, notes: String = "") {
             _markdown = markdown
@@ -53,8 +56,12 @@ import Testing
         func answer(_ request: URLRequest, _ body: Data) -> StubURLProtocol.Answer {
             switch (request.httpMethod ?? "", request.url!.path()) {
             case ("GET", "/v1/library/documents/34/doc.md"):
-                return locked {
+                let delay = locked {
                     contentReads += 1
+                    return readDelay
+                }
+                if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+                return locked {
                     if let readFailure {
                         return .json(#"{"error": {"type": "internal", "message": "Something broke"}}"#, status: readFailure)
                     }
@@ -62,7 +69,8 @@ import Testing
                 }
             case ("GET", "/v1/library/documents/34/notes.md"):
                 return locked {
-                    StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": "\"\(_notesRevision)\""], body: Data(_notes.utf8))
+                    notesReads += 1
+                    return StubURLProtocol.Answer(headers: ["Content-Type": "text/markdown; charset=utf-8", "ETag": "\"\(_notesRevision)\""], body: Data(_notes.utf8))
                 }
             case ("PUT", "/v1/library/documents/34/doc.md"):
                 if saveDelay > 0 { Thread.sleep(forTimeInterval: saveDelay) }
@@ -303,6 +311,28 @@ import Testing
         #expect(model.document.revision == server.revision)
         #expect(model.document.text == "After.")
         #expect(!model.document.isDirty)
+    }
+
+    /// The notes saved while a read is out: the read answers the copy from before the save,
+    /// which replaces neither the notes nor the revision the next save names.
+    @Test @MainActor func aReadBegunBeforeASaveSettledLeavesWhatWasSaved() async throws {
+        let server = Server(markdown: "Text.", notes: "Before.")
+        let model = Self.model(server)
+        await model.load()
+        server.locked { server.readDelay = 0.4 }
+        let read = Task { await model.reload() }
+        // The notes' read has answered the copy from before the save, the text's is out.
+        for _ in 0..<200 where server.locked({ server.notesReads }) < 2 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(server.locked { server.notesReads } == 2)
+        model.notes.edit("After.")
+        await model.notes.flush()
+        #expect(server.locked { server.notesSaves.count } == 1)
+        await read.value
+        #expect(model.notes.text == "After.")
+        #expect(!model.notes.isDirty)
+        #expect(model.notes.revision == "n2")
     }
 
     @Test @MainActor func aReloadReplacesOnlyWhatIsSavedAndTheUnsavedTextMeetsThe409() async {

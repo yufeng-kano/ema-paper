@@ -690,6 +690,8 @@ import Testing
             defer { Self.close(window) }
             try await Self.wait { state.documentLink?.documentID == id && library.document(id) != nil }
             #expect(state.documentLink?.hasNotes() == hasNotes)
+            // What the column hands the thread: no Add to Notes where there are no notes.
+            #expect((state.documentLink?.notesTarget != nil) == hasNotes)
         }
     }
 }

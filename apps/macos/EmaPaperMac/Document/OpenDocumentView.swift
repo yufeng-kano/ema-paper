@@ -14,6 +14,7 @@ struct OpenDocumentView: View {
     let state: WindowState
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
+    @Environment(\.undoManager) private var undoManager
     /// The pane last shown, kept across documents and launches; empty before the first.
     @AppStorage("document.pane") private var lastPane = ""
     @AppStorage("editor.notes.beside") private var notesBeside = false
@@ -270,7 +271,13 @@ struct OpenDocumentView: View {
                         return
                     }
                     let first = editor.placed(.notes).count
+                    let recorded = editor.undoStepsRecorded
                     await editor.dropIntoNotes(markdown, target: nil, after: true)
+                    // Under ⌘Z with the editor's own block actions: each entry of the window's
+                    // undo takes back the model's newest step, so every step has its entry.
+                    if let undoManager, let last = editor.lastUndoSerial, last > recorded {
+                        editor.registerUndo(in: undoManager)
+                    }
                     if editor.notes.conflict != nil, shown == .original {
                         // The notes draw a refused save's sheet: they come into sight to ask.
                         pane = .notes
