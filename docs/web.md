@@ -747,6 +747,7 @@ A file manager over everything the reader keeps — parse results, markdown docu
     1. **Open** (⌘↓) and **Rename** (↩, or F2), for one row only, with a parse's own items:
        - *Open* is disabled on a parse queued or still running, and is named **Open original** on a failed one that kept its original (*A failed parse opens on its original*, below).
        - A failed one adds **Retry failed pages…** (**Retry…** when no page is missing, as after a failed format check), with **Download original** after it where the original was kept.
+       - One whose parse succeeded, and a markdown document, add **Download Markdown** (*下載 Markdown*) after *Open*: `…/export` ([api.md](./api.md)), the text as `.md`, or a `.zip` of it and its pictures when it names any, every link to a picture relative.
        - One whose parse succeeded with no re-convert on its way adds **Re-convert…**, beside the retry and the dismissal of a failed one (*A parsed document can be re-converted*, below).
     2. **Copy** (⌘C) and **Duplicate** (⌘D).
     3. **Move to Trash** (⌘⌫, or Delete).
@@ -1084,6 +1085,7 @@ The result viewer opens from a document on `/files` (`GET /api/library/documents
   - at the right, one glass capsule of icon toggles — **Find**, **Notes**, **Agent** — and a **More** button (`ellipsis`);
   - between Find and Notes, an **Outline** button (`list-tree`), standing while the outline's ticks have no room beside the text (*Outline, collapse and the way back*, below).
   - On the Original view the capsule holds instead **Zoom out** (`minus`), the zoom level, **Zoom in** (`plus`), a rule, **Find** on a PDF, **Download** and More. An image has no Find. On a phone the capsule is **Download** and More alone. What the zoom controls do is [pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Zoom*, on a PDF, and [media-viewer.md](./media-viewer.md) § The image view, *Zoom*, on an image.
+  - On the Markdown view the rule after the toggles is followed by **Download Markdown** (`download`), then More, as *Download* follows the rule on the Original view. It saves `…/export` ([api.md](./api.md)): the text as `.md`, or a `.zip` of it and its pictures. It first writes back an open block and waits for the saves, as More's file operations do, so the download holds the last edit; a save that fails stops it, and *Not saved* says why. It is drawn from the first paint, so the capsule keeps its shape, and disabled until the copy has loaded.
 - Each of these is named by its label (the tooltip and the accessible name). A toggle that is on takes the accent tint (§ Design system).
 - **More is disabled until the result has loaded**, since everything in its menu is the result, and a menu that grew under the pointer when the facts arrived would no longer fit where it was placed. A PDF or an image not yet converted, or a failed parse, has its facts from its row, so its More is enabled at once.
 - **More opens `UiContextMenu` under the button.** On a PDF and an image its groups and their order are [media-viewer.md](./media-viewer.md) § The More menu, the same menu the file viewer opens:
@@ -1248,7 +1250,7 @@ The result viewer opens from a document on `/files` (`GET /api/library/documents
   - Every rule of these that can be pure is, in framework-free `app/lib/*.ts` with vitest tests ([testing.md](./testing.md) § Frontend); the components only measure, draw and route events.
 - **A markdown document opens straight onto its copy.**
   - It has no result to fetch (the result route answers 404 for it): the viewer reads `GET …/content` at once and is editable from the start, with the same blocks, notes, agent and reading aids as a parsed document.
-  - It has no parse facts and no original, so More stays disabled — except on a phone, where it holds Find (§ Result viewer, *On a phone and a tablet*) over the two views, Original disabled with its reason.
+  - It has no parse facts and no original, so More stays disabled — except on a phone, where it holds Find and Download Markdown (§ Result viewer, *On a phone and a tablet*) over the two views, Original disabled with its reason.
   - It has no figure route: a `sightread://` placeholder pasted in reads as the dashed placeholder.
   - **Pages it never had are not added.** `app/lib/markdown.ts` reads text before the first `<!-- page: N -->` marker as an unmarked first page and writes it back unmarked, so a document with no markers saves with none: an edit never puts `<!-- page: 1 -->` at the top of a reader's own file. A marker the reader types is a page like any parsed one.
 - **Original and Markdown.** A PDF or an image has two views, chosen from the header's More menu.
@@ -2435,6 +2437,7 @@ Under 900px the document's column is the whole pane, whatever *Body margins* say
 - Notes and Agent are drawn from the first paint wherever the document can become editable, disabled until it is, so the header does not change shape under the reader's thumb. A viewer whose document can never be edited draws the filename alone.
 - The control is not drawn on the Original view, which is the file alone. There the header is one line: the back button (*Close*), the filename centred, and at the right a capsule of **Download** and More ([pdf-viewer.md](./pdf-viewer.md) § Stage 1: the Canvas 2D viewer, *Phone*). The file viewer draws the same one-line header on a phone ([media-viewer.md](./media-viewer.md) § The shell).
 - Find, the *Outline* button and the Notes and Agent toggles leave the header: on the Markdown view and on a PDF's Original view **More's first item is *Find*** (*搜尋*), above the facts, and the outline is the filename's.
+  - On the Markdown view **Download Markdown** follows *Find* in More, and leaves the header too.
 - A save that failed says *Not saved* after the filename, in the danger colour, as it does beside the title on the desktop.
 
 **One pane at a time, none unmounted.** The document, the notes and the agent stand in one grid cell under the header, full width, on the paper (no card surface, no radius, no shadow — a pane is the page, not something floating over it).

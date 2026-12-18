@@ -1433,6 +1433,12 @@ export function downloadFile(url: string): void {
   anchor.click()
 }
 
+/** A document's text saved as a download: `.md` alone, or a `.zip` of it and the pictures
+ *  it names, every link relative (docs/api.md § `GET /api/library/documents/{id}/export`). */
+export function documentExportUrl(id: number): string {
+  return `/api/library/documents/${id}/export`
+}
+
 /** A parsed document's original, inline, for the Original view — as a save with
  *  `download`, a failed parse's *Download original* (docs/api.md
  *  § `GET /api/library/documents/{id}/original`). */
