@@ -82,6 +82,7 @@ ema-paper/
           locks.py                # the workspace, shell and backup locks and the writing marker
           git.py                  # git as the revision store
           documents.py            # a document's files, and the row lookups beside `is_live`
+          export.py               # a document's text and its pictures as one download, every link relative (`…/export`)
           filing.py               # filing into the library, and the Files page's operations
           organize.py             # those operations by path, in batches: the agent's library tools, the connector's organizing tools, /v1/library/<tool>
           trash.py                # deleting for good from the Trash (`empty_trash`)

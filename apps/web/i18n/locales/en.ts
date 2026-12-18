@@ -463,6 +463,7 @@ export default {
     storageFull: 'Your storage is full, so the file was not uploaded. Delete files or empty the Trash, or get more storage.',
     download: 'Download',
     downloadOriginal: 'Download original',
+    downloadMarkdown: 'Download Markdown',
     convert: 'Convert to document…',
     convertDialog: {
       title: 'Convert to document',

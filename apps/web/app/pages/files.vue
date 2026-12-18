@@ -47,6 +47,7 @@ import {
   uploadDocument,
   creditsRefusalOf,
   documentFiguresBase,
+  documentExportUrl,
   documentFileUrl,
   documentImagesBase,
   documentOriginalUrl,
@@ -2271,6 +2272,10 @@ const menuItems = computed<MenuItem[]>(() => {
           ...(parse?.kind === 'file'
             ? [{ key: 'download', label: t('files.download'), icon: 'download' as const }]
             : []),
+          // A document's text, saved: `.md`, or a `.zip` with its pictures (docs/web.md § Files).
+          ...(parse && (parse.kind === 'markdown' || parse.status === 'succeeded')
+            ? [{ key: 'downloadMarkdown', label: t('files.downloadMarkdown'), icon: 'download' as const }]
+            : []),
           // With no page missing (its format check failed), the retry is of the whole document;
           // the original, kept, is the reader's to save all the same.
           ...(parse?.status === 'failed'
@@ -2353,6 +2358,8 @@ function runMenu(action: string) {
       return items[0] && downloadFile(documentFileUrl(items[0].id, true))
     case 'downloadOriginal':
       return items[0] && downloadFile(documentOriginalUrl(items[0].id, true))
+    case 'downloadMarkdown':
+      return items[0] && downloadFile(documentExportUrl(items[0].id))
     case 'convert': {
       const document = selectedDocument.value
       if (document) {

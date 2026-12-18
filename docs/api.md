@@ -799,6 +799,7 @@ Refusals:
 | `POST /api/library/documents/{id}/convert` | **convert a file into a document** ([jobs.md](./jobs.md) § Converting a file) |
 | `PUT /api/library/documents/{id}/view` | remember the view the reader switched a PDF or an image to |
 | `GET /api/library/documents/{id}/content` | the document's editable copy from the workspace |
+| `GET /api/library/documents/{id}/export` | **the document as a download**: its text as `.md`, or a `.zip` of the text and its pictures |
 | `PUT /api/library/documents/{id}/content` | save `doc.md` |
 | `PUT /api/library/documents/{id}/notes` | `{text, base_revision}` → `{revision}`, same rule |
 | `POST /api/library/documents/{id}/revisions/{commit}/revert` | revert a revision, as a new revision |
@@ -973,6 +974,25 @@ A `.md` or `.markdown` file, or one sent as `text/markdown`, other than an `AGEN
 - **409** while the parse behind the document has no result yet. Files opens a parse only once it has one, and `doc.md` starts from the result's reading copy when the parse was checked ([parsing.md](./parsing.md) § Format check).
 - **409** when a file is not a regular file or is over `CONTENT_MAX_BYTES`.
 - **404** for a file of the library ([workspace.md](./workspace.md) § Files), which has no editable copy: its bytes are `…/file`.
+
+**`GET /api/library/documents/{id}/export`**
+
+- The document as the reader takes it out of Ema Paper (*Download Markdown*, [web.md](./web.md) § Files and § Result viewer): its `doc.md`, read as `…/content` reads it — materialized on first read, under the workspace lock — so it is the text the reader edited, not the parse's transcription.
+- `notes.md` is not part of it.
+- **Every picture the text names goes with it, under `figures/`, and every link to one is a path relative to the text:**
+  - A figure placeholder `![alt](sightread://p{page}/{ymin},{xmin},{ymax},{xmax})` becomes `![alt](figures/p{page}_{ymin}_{xmin}_{ymax}_{xmax}.png)`: the crop the figure route serves for it (this parse's, else an earlier parse's of the same original), its box cleaned as the crop's own name cleans it ([parsing.md](./parsing.md) § Figure crops).
+  - An inserted image `![alt](figures/img-<hash>.png|jpg)` keeps its link, already relative, and its stored file goes with it ([workspace.md](./workspace.md) § Inserted images).
+  - A picture with nothing stored — a crop that failed, an image whose file is gone, a placeholder whose box is unusable — is taken out of the text; the rest of its line, and a caption under it, stay. So no picture link of Ema Paper's leads nowhere in the export, and no placeholder keeps its `sightread://` address, which nothing outside Ema Paper reads.
+  - Any other image link, such as a URL the reader wrote, is the reader's text and is left as it is.
+- **No picture: `text/markdown; charset=utf-8`**, an attachment named after the document with `.md` for its extension: `paper.pdf` → `paper.md`, `summary.md` → `summary.md`.
+- **One picture or more: `application/zip`**, an attachment named the same with `.zip`. It holds the text as `<name>.md` at its top and each picture once under `figures/`, so the folder it unpacks into opens as it is in any markdown editor.
+  - The archive is written as it is sent, a picture at a time, after the request's session has ended (§ Database connections): nothing is copied to disk or held whole in memory, and its length is not known before the end.
+  - The text is its last entry, so a picture gone between the look and the send is taken out of the text as one never stored is.
+  - Every entry is deflated at the fastest level: an entry written before its size is known is described after its data, and some unzip tools read that only of a deflated entry.
+  - Each directory a picture can be in is listed once, whatever the text holds; a placeholder whose page or coordinate is longer than five digits names no crop.
+- Either answer is an attachment with `nosniff`, never cached (`Cache-Control: private, no-store`): a cached download would outlive a sign-out, as a crop would.
+- **409** where `…/content` answers 409: a parse with no result yet, a `doc.md` that is not a regular file or is over `CONTENT_MAX_BYTES`.
+- 404 for a file (its bytes are `…/file`) and for a document in the Trash.
 
 **`PUT /api/library/documents/{id}/content`**
 

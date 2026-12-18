@@ -8,6 +8,7 @@ import type { DragCardControls } from '~/components/DragCard.vue'
 import type { ToolbarRect, ToolbarSkill } from '~/components/ViewerToolbar.vue'
 import {
   ApiRequestError,
+  documentExportUrl,
   downloadFile,
   getDocumentContent,
   listSkills,
@@ -4359,6 +4360,10 @@ const moreFacts = computed<MenuFact[]>(() => {
 /** More holds Find on a phone's Markdown view and on a PDF's Original view, above the facts. */
 const moreFind = computed(() => phone.value && (tab.value === 'markdown' || pdfShown.value))
 
+/** And on a phone's Markdown view, *Download Markdown* after Find: the header's button, which
+ *  a phone's header has no room for. */
+const moreDownload = computed(() => phone.value && tab.value === 'markdown' && converted.value)
+
 /** Whether More has what its menu is made of: the result, for a converted document — a menu
  *  that grew under the pointer when the facts arrived would no longer fit where it was
  *  placed — and, for a file not yet converted, its row's facts, which it has at once. A
@@ -4387,13 +4392,16 @@ const moreItems = computed<MenuItem[]>(() => [
         },
       ]
     : []),
+  ...(moreDownload.value
+    ? [{ key: 'download-markdown', label: t('files.downloadMarkdown'), icon: 'download' as const, disabled: !editable.value }]
+    : []),
   {
     key: 'original',
     label: t('viewer.view.original'),
     checked: tab.value === 'original',
     disabled: !props.original,
     description: props.original ? undefined : t('viewer.noOriginal'),
-    separated: moreFacts.value.length > 0,
+    separated: moreFacts.value.length > 0 || moreDownload.value,
   },
   {
     key: 'markdown',
@@ -4445,6 +4453,31 @@ function downloadOriginal() {
  *  dropped rather than run twice. */
 let operating = false
 
+/** Set while the text waits for its saves before it downloads: a second press meanwhile is
+ *  dropped rather than downloading twice. */
+let exporting = false
+
+/** The document's text saved as a download (`…/export`): `.md`, or a `.zip` of it and its
+ *  pictures. What is open is written back and saved first, as More's file operations do, so
+ *  the download holds the last edit; a save that fails or meets a 409 stops it, and the
+ *  header's *Not saved* or the reload note says why (docs/web.md § Result viewer). */
+async function downloadMarkdown() {
+  const id = props.documentId
+  if (id === null || exporting) {
+    return
+  }
+  exporting = true
+  commitEdit()
+  landWaitingImages()
+  try {
+    if (await flushSaves()) {
+      downloadFile(documentExportUrl(id))
+    }
+  } finally {
+    exporting = false
+  }
+}
+
 /**
  * One of More's file operations, handed to the Files page the moment it is chosen
  * (docs/media-viewer.md § The More menu), so a viewer closed while the saves settle does not
@@ -4495,6 +4528,10 @@ function onMoreSelect(key: string) {
   }
   // *Open in new tab* is a link, and has opened the tab itself.
   if (key === 'open-tab') {
+    return
+  }
+  if (key === 'download-markdown') {
+    void downloadMarkdown()
     return
   }
   if (key === 'rename' || key === 'duplicate' || key === 'show' || key === 'trash') {
@@ -5112,6 +5149,19 @@ watch(
             </UiButton>
           </template>
           <span class="capsule-rule" aria-hidden="true" />
+          <!-- The text, saved, as Download saves the original on the Original view: drawn
+               from the first paint so the capsule keeps its shape, usable once the copy has
+               loaded (docs/web.md § Result viewer, *The header*). -->
+          <UiButton
+            v-if="converted"
+            variant="ghost"
+            icon-only
+            :label="t('files.downloadMarkdown')"
+            :disabled="!editable"
+            @click="downloadMarkdown"
+          >
+            <template #icon><UiIcon name="download" /></template>
+          </UiButton>
         </template>
 
         <!-- A PDF's or an image's zoom, on desktop: the viewer does the zooming, the header
@@ -5202,7 +5252,7 @@ watch(
         :label="t('viewer.more')"
         :header="moreSnapshot.facts.length ? t(converted ? 'viewer.details' : 'viewer.file.details') : undefined"
         :facts="moreSnapshot.facts"
-        :lead="moreFind ? 1 : 0"
+        :lead="(moreFind ? 1 : 0) + (moreDownload ? 1 : 0)"
         :focus-first="moreFromKey"
         @select="onMoreSelect"
         @close="closeMore"

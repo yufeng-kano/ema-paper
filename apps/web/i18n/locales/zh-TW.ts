@@ -451,6 +451,7 @@ export default {
     storageFull: '儲存空間已滿，檔案沒有上傳。請刪除檔案或清空垃圾桶，或升級取得更多空間。',
     download: '下載',
     downloadOriginal: '下載原檔',
+    downloadMarkdown: '下載 Markdown',
     convert: '轉換成文件…',
     convertDialog: {
       title: '轉換成文件',

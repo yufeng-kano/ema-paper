@@ -80,6 +80,7 @@ from ..workspace.documents import (
     own_subtree,
     owned_document,
 )
+from ..workspace.export import export_text, find_pictures, stream_export
 from ..workspace.filing import (
     DOCUMENT_NAME_MAX,
     FILE_CLASH,
@@ -1257,6 +1258,26 @@ async def figure_crop_response(settings: AppSettings, job: Job, page: int, bbox:
     )
 
 
+async def earlier_parses(db: DbSession, job: Job) -> list[Job]:
+    """The owner's other succeeded parses of the same original, newest first: where a crop
+    this parse does not hold is looked for — a placeholder from before a re-convert, in a
+    reverted text or quoted in the notes (docs/parsing.md § Figure crops)."""
+    return list(
+        (
+            await db.execute(
+                select(Job)
+                .where(
+                    Job.user_id == job.user_id,
+                    Job.sha256 == job.sha256,
+                    Job.status == "succeeded",
+                    Job.id != job.id,
+                )
+                .order_by(Job.finished_at.desc())
+            )
+        ).scalars()
+    )
+
+
 @router.get("/documents/{document_id}/figures/{page}/{bbox}")
 async def document_figure(
     document_id: int,
@@ -1274,22 +1295,7 @@ async def document_figure(
         return await figure_crop_response(settings, job, page, bbox)
     except ApiError:
         pass  # not this parse's crop
-    # One an earlier parse of the same original made: a placeholder from before a
-    # re-convert, in a reverted text or quoted in the notes (docs/parsing.md § Figure
-    # crops). Newest first.
-    others = (
-        await db.execute(
-            select(Job)
-            .where(
-                Job.user_id == user.id,
-                Job.sha256 == job.sha256,
-                Job.status == "succeeded",
-                Job.id != job.id,
-            )
-            .order_by(Job.finished_at.desc())
-        )
-    ).scalars()
-    for other in others:
+    for other in await earlier_parses(db, job):
         try:
             return await figure_crop_response(settings, other, page, bbox)
         except ApiError:
@@ -1885,6 +1891,62 @@ async def document_content(document_id: int, user: AppUser, db: DbSession, setti
         "notes": content.notes,
         "notes_revision": content.notes_revision,
     }
+
+
+@router.get("/documents/{document_id}/export")
+async def export_document(document_id: int, user: AppUser, db: DbSession, settings: AppSettings):
+    """The document as a download (docs/api.md): its `doc.md` as `.md` when it names no
+    picture that is stored, else a `.zip` of the text and those pictures under `figures/`,
+    every link to one relative. The zip is written as it is sent, after the request's
+    session has ended: nothing it reads is in the database."""
+    row = await live_text_document(db, user.id, document_id)
+    row = await take_pending_reconvert(db, settings, row)
+    content = await workspace_documents.read_content(db, settings, row)
+    parses: list[uuid.UUID] = []
+    if row.job_id is not None:
+        job = await job_of(db, row.job_id)
+        parses = [job.id, *(other.id for other in await earlier_parses(db, job))]
+    root = user_root(settings.workspaces_dir, row.user_id)
+    crops, images = await asyncio.to_thread(
+        find_pictures,
+        content.markdown,
+        root=root,
+        document_id=row.id,
+        figures_dir=Path(settings.figures_dir),
+        parses=parses,
+    )
+    stem = Path(row.name).stem
+    bundled = bool(crops or images)
+    media_type = "application/zip" if bundled else "text/markdown"
+    headers = {
+        "Content-Disposition": content_disposition(
+            "attachment", f"{stem}.zip" if bundled else f"{stem}.md"
+        ),
+        # Never cached, as a crop is not: a cached copy would outlive a sign-out.
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        **file_security_headers(media_type, inline=False),
+    }
+    if not bundled:
+        return Response(
+            export_text(content.markdown, kept=()).encode(),
+            media_type=f"{media_type}; charset=utf-8",
+            headers=headers,
+        )
+    return StreamingResponse(
+        iterate_in_threadpool(
+            stream_export(
+                content.markdown,
+                text_name=f"{stem}.md",
+                crops=crops,
+                images=images,
+                root=root,
+                document_id=row.id,
+            )
+        ),
+        media_type=media_type,
+        headers=headers,
+    )
 
 
 @router.put("/documents/{document_id}/content", dependencies=[CsrfGuard])
