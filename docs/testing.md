@@ -47,6 +47,7 @@
 - The fixture PDFs are built with `reportlab`, a dev dependency (BSD). The application imports no PDF library ([parsing.md](./parsing.md) § PDF engine: Poppler via subprocess — this is a hard rule).
 - Poppler is a real dependency of the test environment. Subprocess wrappers are tested against real fixtures, not mocked.
 - The reference environment is a Linux container: `ghcr.io/astral-sh/uv:python3.12-bookworm` with `poppler-utils` and `git` installed. Linux because the suite needs `os.O_PATH` and `/proc/self/fd`. Every run is bounded by `timeout`.
+- `apps/api/.python-version` names 3.12, the image's Python, as `apps/sandbox` names its own: `uv run` anywhere then tests on the interpreter production runs, not on the newest one the machine has. A newer one passes code that production's lacks (`zipfile.ZipInfo.compress_level`, from 3.13).
 - In that container `TEST_DATABASE_URL` names the server as the container reaches it: the server container's name on a Docker network both join (`docker run --network <network>`), or `host.docker.internal` for a server published on the host (Docker Desktop).
 
 ### Migrations
