@@ -154,7 +154,9 @@ def stream_export(
         is; a bare name would be dated 1980 and unpack readable by its owner alone."""
         info = zipfile.ZipInfo(name, date_time=stamp)
         info.compress_type = zipfile.ZIP_DEFLATED
-        info.compress_level = 1
+        # The level under its name in Python 3.12, the image's; from 3.13 on the public
+        # `compress_level` is the same attribute and this name stays as its alias.
+        info._compresslevel = 1
         info.external_attr = 0o644 << 16
         return info
 
