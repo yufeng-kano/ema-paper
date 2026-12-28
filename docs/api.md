@@ -44,15 +44,14 @@ The operator console's overview ends its session before it asks the two catalogs
 All responses are JSON unless SSE is requested. Errors use one shape:
 
 ```json
-{ "error": { "type": "invalid_request | nothing_to_rename | nothing_to_compact | context_full | revision_conflict | auth | rate_limit | insufficient_credits | storage_full | not_convertible | checkout_unavailable | portal_unavailable | plan_required | pay_unavailable | subscription_active | checkout_open | code_invalid | code_expired | code_exhausted | code_redeemed | code_plan_conflict | permission_denied | reauth_required | admin_conflict | upstream | internal", "message": "..." } }
+{ "error": { "type": "invalid_request | nothing_to_rename | nothing_to_compact | context_full | revision_conflict | auth | rate_limit | insufficient_credits | storage_full | not_convertible | checkout_unavailable | portal_unavailable | plan_required | pay_unavailable | subscription_active | checkout_open | code_invalid | code_expired | code_exhausted | code_redeemed | code_plan_conflict | permission_denied | admin_conflict | upstream | internal", "message": "..." } }
 ```
 
-Three types belong to the operator console alone and are answered only under `/api/admin` ([admin.md](./admin.md) § Refusals):
+Two types belong to the operator console alone and are answered only under `/api/admin` ([admin.md](./admin.md) § Refusals):
 
 | Type | Status | When |
 |------|--------|------|
 | `permission_denied` | **403** | the route's permission is missing, or a group change breaks the no-escalation rules: it would hand out one the caller does not hold, or touch a group with one |
-| `reauth_required` | **403** | the session is older than `ADMIN_REAUTH_HOURS`; sign in again |
 | `admin_conflict` | **409** | a rule of the console, which `reason` names beside `message` |
 
 A missing `X-Requested-With` header stays **403** `auth`, so a client can tell the three apart.
@@ -369,7 +368,7 @@ Rules:
 - `plan` (`free` or the paid plan id), `credits_remaining` (the period's and the top-up packs' together), `period_end` (when the period resets), `chat_min_credits` and `pack_checkout_available` ([billing.md](./billing.md) § Routes).
 - `auto_convert` (top level, beside `plan`) is the parse agent's switch ([agents.md](./agents.md)), so the Files page applies to a PDF or an image the cap the server will: `upload_max_bytes` while it converts them, `file_max_bytes` while it keeps them.
 - `default_view` (`original` or `markdown`, the row's `users.default_view`) is the view a converted PDF or image opens on the first time it is read ([web.md](./web.md) § Result viewer, *Original and Markdown*).
-- `console` (top level) is true while the operator console is on (`OWNER_EMAILS` names an address) and the account holds any of its permissions. The account menu's *Admin console* item is shown on it. No re-login window applies to it ([admin.md](./admin.md) § Signing in).
+- `console` (top level) is true while the operator console is on (`OWNER_EMAILS` names an address) and the account holds any of its permissions. The account menu's *Admin console* item is shown on it ([admin.md](./admin.md) § Signing in).
 - `limits`: `upload_max_bytes`, `accepted_media_types`, `accepted_extensions`, `markdown_media_types`, `markdown_extensions`, `markdown_max_bytes`, `image_media_types`, `image_max_bytes`, `prompt_max_chars`, `attachment_max_bytes`, `attachments_per_message`, `attachment_extensions`, `instructions_max_chars`, `memory_max_chars`, `sections_per_message`, `section_heading_max_chars`, `selection_max_chars`, `conversation_title_max_chars`, `idle_compact_lead_seconds`, `trash_retention_days`, `file_max_bytes`.
   - The upload UI, the prompt dialog, the instructions and memory editors, the composer and a conversation's rename field enforce the server's numbers rather than their own.
   - The composer clips a section's heading to `section_heading_max_chars` before it sends, rather than have one long heading refuse the whole message.
@@ -775,7 +774,7 @@ Refusals:
 
 - Mounted only while `OWNER_EMAILS` names an address. Otherwise every `/api/admin` path is the 404 of a path that does not exist.
 - The session only: an `Authorization` header, whatever it carries, is **401** even beside a valid cookie.
-- Its own refusals are the three console types of § Errors: **403** `permission_denied` (a missing permission), **403** `reauth_required` (a session older than `ADMIN_REAUTH_HOURS`), **409** `admin_conflict` (a rule of the console).
+- Its own refusals are the two console types of § Errors: **403** `permission_denied` (a missing permission), **409** `admin_conflict` (a rule of the console).
 - Paged lists answer `{items, total, page, page_size}`.
 - A redeem code is whole only in the answer that creates it, masked everywhere else.
 - No route returns a document, a note, a conversation or any other content of an account, and none signs anyone in as another user.
@@ -1239,7 +1238,6 @@ The `ADMIN_*` limits are specified in [admin.md](./admin.md) § Configuration.
 | Variable | Default | What it caps |
 |---|---|---|
 | `ADMIN_PAGE_SIZE` | 50 | rows a page of an operator-console list holds; at most 500 |
-| `ADMIN_REAUTH_HOURS` | 12 | hours a session may be old for the console |
 | `ADMIN_GRANT_VALID_DAYS` | 365 | days granted credits are valid unless the operator chooses otherwise |
 | `ADMIN_GRANT_MAX_CREDITS` | 1000000 | the most credits one grant may give |
 | `ADMIN_GRANT_MAX_DAYS` | 3650 | the most days one grant may give |

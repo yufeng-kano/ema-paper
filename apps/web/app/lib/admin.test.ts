@@ -269,7 +269,6 @@ describe('a failed console request', () => {
 
   it('maps each refusal to the state the page takes', () => {
     expect(failed(401, 'auth')).toEqual({ kind: 'signedOut' })
-    expect(failed(403, 'reauth_required')).toEqual({ kind: 'reauth' })
     expect(failed(403, 'permission_denied')).toEqual({ kind: 'denied' })
     expect(failed(409, 'admin_conflict', { reason: 'last_owner' })).toEqual({ kind: 'conflict', reason: 'last_owner' })
     expect(failed(409, 'admin_conflict')).toEqual({ kind: 'conflict', reason: null })

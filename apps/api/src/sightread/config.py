@@ -86,10 +86,9 @@ class Settings(BaseSettings):
 
     # The operator console (docs/admin.md): the Google addresses that join its built-in
     # owner group when they sign in with the address verified, comma-separated, in any
-    # letter case — empty = no console, `/api/admin` not mounted; how many hours after a
-    # sign-in a session may still use it; and the rows one page of its lists holds.
+    # letter case — empty = no console, `/api/admin` not mounted; and the rows one page of
+    # its lists holds.
     owner_emails: str = ""
-    admin_reauth_hours: int = 12
     admin_page_size: int = 50
     # A grant from the console's Users page (docs/admin.md § Users and grants): how many
     # days granted credits are valid unless the operator picks another number, and the most
@@ -508,7 +507,6 @@ class Settings(BaseSettings):
             "grant_period_days",
             "redeem_max_failures",
             "redeem_failure_window_seconds",
-            "admin_reauth_hours",
             "admin_probe_timeout_seconds",
             "convert_file_timeout_seconds",
             "summary_max_output_tokens",

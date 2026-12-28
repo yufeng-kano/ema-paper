@@ -33,9 +33,7 @@ async def create_session(db: AsyncSession, user: User) -> str:
     return token
 
 
-async def resolve_session_row(db: AsyncSession, token: str) -> tuple[UserSession, User] | None:
-    """The session row and its user. The operator console reads the row's `created_at`,
-    the sign-in its re-login window runs from (docs/admin.md § Signing in)."""
+async def resolve_session(db: AsyncSession, token: str) -> User | None:
     token_hash = hash_token(token)
     row = (
         await db.execute(select(UserSession).where(UserSession.token_hash == token_hash))
@@ -46,13 +44,7 @@ async def resolve_session_row(db: AsyncSession, token: str) -> tuple[UserSession
         await db.delete(row)
         await db.commit()
         return None
-    user = (await db.execute(select(User).where(User.id == row.user_id))).scalar_one_or_none()
-    return None if user is None else (row, user)
-
-
-async def resolve_session(db: AsyncSession, token: str) -> User | None:
-    resolved = await resolve_session_row(db, token)
-    return None if resolved is None else resolved[1]
+    return (await db.execute(select(User).where(User.id == row.user_id))).scalar_one_or_none()
 
 
 async def delete_session(db: AsyncSession, token: str) -> None:

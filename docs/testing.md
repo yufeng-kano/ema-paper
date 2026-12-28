@@ -114,7 +114,7 @@
   - every `/api/admin` path 404 with `OWNER_EMAILS` empty;
   - 401 for an API key, an OAuth access token and an upload ticket, even beside a session cookie;
   - 403 `permission_denied` without the route's permission, and for each escalation rule;
-  - 403 `reauth_required` for a session older than `ADMIN_REAUTH_HOURS`, after the permission check;
+  - a session days old, not yet expired, still opens the console;
   - 409 `admin_conflict` for the built-in group's rules and its last member.
 - The owner join:
   - from a verified Google address (the callback driven with its Authlib client patched, no network);

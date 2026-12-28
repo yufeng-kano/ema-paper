@@ -422,10 +422,10 @@ A Free reader who was sent back from a checkout sees the plan the webhook or the
 The console's pages ([admin.md](./admin.md) § Pages), for the accounts the operator gives a permission (§ The account menu).
 
 - **The layout's own frame**, with the sidebar's nav swapped while a console page is open: a line *Admin console* (管理後台) with *Back to Files* (回到檔案), then an entry for each console page the account can read — *Overview* (`layout-grid` glyph), *Users* (`user`), *Redeem codes* (`ticket`), *Jobs* (`list-checks`), *Usage* (`dashboard`), *Groups* (`users-round`), *Audit* (`scroll-text`) and *Settings* (`settings`), the last — and the account button at the foot as everywhere.
-- **Stated in [admin.md](./admin.md) § Pages**: what `/admin` opens on, the `authed` and `admin` middlewares and when they show the Not Found page, the *Sign in again* state, and what each console page shows.
+- **Stated in [admin.md](./admin.md) § Pages**: what `/admin` opens on, the `authed` and `admin` middlewares and when they show the Not Found page, and what each console page shows.
 - **A failed read of the console**: any failure of `GET /api/admin/me` but its 404 — offline, the API restarting — opens the page on *Couldn't open the admin console* (無法開啟管理後台) with *Retry*, at the same path.
 - **The Usage page's daily cost chart** is a line chart the page draws in SVG itself: no chart library — the two libraries of § Stack stay the only ones.
-- **Console data is never kept in browser storage**; the one thing kept there is the path *Sign in again* returns to. Filters, page and selection live in the query.
+- **Console data is never kept in browser storage.** Filters, page and selection live in the query.
 
 ### Search engines
 

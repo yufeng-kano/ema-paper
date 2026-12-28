@@ -109,19 +109,15 @@ Setting it needs the api container recreated, not restarted (§ Configuration).
   - A request that carries an `Authorization` header — an API key, an OAuth access token, an upload ticket, anything — answers **401** `auth`, even when it also carries a valid session cookie.
   - A request with no cookie, or one whose session is unknown or expired, answers **401** `auth`.
   - A mutation also needs the `X-Requested-With` header every control-plane mutation carries: **403** `auth` without it ([api.md](./api.md) § Control plane).
-- **A short window.** Once a session is older than `ADMIN_REAUTH_HOURS` (12), a console route answers **403** `reauth_required`.
-  - The age is measured from `sessions.created_at`, which a sign-in sets and nothing renews.
-  - Signing in again makes a new session, and the window starts over. The rest of the app goes on with the old session for its 30 days.
-  - Google is not asked to prompt again, so a browser still signed in to Google comes back without a password: the window bounds what an old cookie can do, not what a stolen Google account can.
-- **The order of refusals**, so that someone who lacks the permission is never sent to sign in again for nothing:
+- **No window of its own.** The console takes a session for as long as the rest of the app does: its 30 days from the sign-in ([auth.md](./auth.md) § 1). It never asks for a newer sign-in.
+- **The order of refusals**:
   1. the console off (404);
   2. a foreign credential or no session (401);
   3. a mutation without `X-Requested-With` (403 `auth`);
   4. the route's permission missing (**403** `permission_denied`);
-  5. the session past the window (**403** `reauth_required`);
-  6. the route's own refusals (§ Refusals).
-- **`GET /api/admin/me` refuses on neither permissions nor the window** — it is how the pages learn both. An account in no group gets an empty list; a session past the window gets `reauth_required: true`.
-- **`GET /api/me` says whether to offer the console:** `console` is true while the console is on and the account holds any permission. It applies no window, so the account menu keeps its *Admin console* item while the console asks for a new sign-in ([api.md](./api.md) § Control plane).
+  5. the route's own refusals (§ Refusals).
+- **`GET /api/admin/me` never refuses on permissions** — it is how the pages learn them. An account in no group gets an empty list.
+- **`GET /api/me` says whether to offer the console:** `console` is true while the console is on and the account holds any permission. The account menu's *Admin console* item is shown on it ([api.md](./api.md) § Control plane).
 
 ## The audit log
 
@@ -580,7 +576,7 @@ The settings an operator changes most — the models, their prices, the credit r
 
 | Route | Permission | Answer |
 |---|---|---|
-| `GET /api/admin/me` | none — a session | `{user: {id}, permissions, reauth_required, reauth_hours}`; never **403** |
+| `GET /api/admin/me` | none — a session | `{user: {id}, permissions}`; never **403** |
 | `GET /api/admin/users?page=&q=&plan=` | `users.read` | a paged list of `<account>`, with `plans` and `grant` beside it |
 | `GET /api/admin/users/{id}` | `users.read` | `<account detail>` |
 | `POST /api/admin/users/{id}/grants` | `users.write` + CSRF | **201** the grant, or **200** for a `request_id` this account already has |
@@ -607,8 +603,6 @@ The settings an operator changes most — the models, their prices, the credit r
 
 - **`GET /api/admin/me`** needs only a session and never answers **403**.
   - `permissions`: the caller's permissions in `ALL_PERMISSIONS` order — every one for an owner, `[]` for an account in no group.
-  - `reauth_required`: whether the session is past the window.
-  - `reauth_hours`: the window (`ADMIN_REAUTH_HOURS`).
 
 ### Users routes
 
@@ -802,7 +796,6 @@ Within a route the checks run in this order, after § Signing in's:
 | an `Authorization` header; no session cookie, or an unknown or expired session | **401** `auth` |
 | a mutation without `X-Requested-With` | **403** `auth` |
 | the route's permission missing; an escalation (below) | **403** `permission_denied` |
-| the session older than `ADMIN_REAUTH_HOURS` | **403** `reauth_required` |
 | an unknown group; a member who is not in the group; no account by that address or id; no account by the id a users route names; no job by that id | **404** `invalid_request` |
 | a conflict (the reasons below) | **409** `admin_conflict`, with `reason` beside `message` in `error` |
 | a malformed body or query (below) | **422** `invalid_request` |
@@ -888,11 +881,6 @@ Within a route the checks run in this order, after § Signing in's:
   - A 404 there shows Nuxt's Not Found page. The `/admin` HTML is a client-rendered shell the server answers 200 for, so the API's 404 is what enforces it.
   - An account that can read no console page — one in no group, or only in groups that grant no `.read` — also gets Nuxt's Not Found page.
   - A page whose area the account cannot read is replaced by the first one it can.
-- **Signing in again.** While `reauth_required` is true — on loading, or after a 403 `reauth_required` from any route while a page is open — the page shows one full-panel state in place of its content and reads nothing more.
-  - The state: the title *Sign in again to use the console* (重新登入才能使用管理後台), one line saying the console asks for it `reauth_hours` hours after a sign-in, and a primary *Sign in again* (重新登入).
-  - The button signs out (`POST /api/auth/logout`, so the old session row goes instead of lingering for its 30 days) and opens `/api/auth/login?locale=<locale>`.
-  - It keeps the console path it is on for after the sign-in (`keepAfterSignIn`, the return path the sign-in page takes once, held in `sessionStorage` until then), without its search (`q`), which may be someone's address.
-  - Where the dev sign-in exists — the probe the sign-in page already makes — it signs in through it instead and stays on the page, which reads again.
 - **Errors.**
   - A 401 is handled as everywhere: the session is cleared and the sign-in page opens.
   - A 403 `permission_denied` reloads `GET /api/admin/me`, so the nav and the buttons follow what the account holds now, and shows its message where the action was taken.
@@ -903,7 +891,7 @@ Within a route the checks run in this order, after § Signing in's:
   - The audit log's failure is said above its table, under the toolbar's *Refresh*.
   - A refusal inside a dialog stays in the dialog, and a dialog with a request in flight cannot be dismissed — the rules of the account-deletion dialog ([web.md](./web.md) § Deleting the account).
 - **Nothing is cached.**
-  - Console data is never written to `localStorage` or `sessionStorage`, because it names other people. The one thing kept there is the path *Sign in again* returns to, without its search.
+  - Console data is never written to `localStorage` or `sessionStorage`, because it names other people.
   - A page keeps its filter, its search, its page, its selected group and its date range in the route query, so Back and a reload return to them.
 
 ### The pages
@@ -1157,7 +1145,6 @@ A value outside its range stops the API and the worker at start.
 | Var | Default | Range | Meaning |
 |---|---|---|---|
 | `OWNER_EMAILS` | `""` | — | the Google addresses that join the owner group when they sign in with the address verified (§ Groups) |
-| `ADMIN_REAUTH_HOURS` | 12 | above 0 | how old a session may be, from its sign-in, for the console |
 | `ADMIN_PAGE_SIZE` | 50 | 1–500 | the rows one page of a console list holds |
 | `ADMIN_GRANT_VALID_DAYS` | 365 | 1 to `ADMIN_GRANT_MAX_DAYS` | how many days a credit grant is valid when the dialog changes nothing (§ Users and grants) |
 | `RUNTIME_SETTINGS_CACHE_SECONDS` | 30 | above 0 | how long the API and the worker keep the settings the database overrides before reading its rows again (§ Settings) |
@@ -1195,10 +1182,7 @@ Unit tests on the existing fixtures, stubbed HTTP, no call to Google, Kano Proxy
   - The built-in group holding every permission whatever its stored list.
   - A stored list normalized (write brings read, order, duplicates), and an unknown permission refused 422.
   - `GET /api/me`'s `console` true only with a permission.
-- The window:
-  - A session older than `ADMIN_REAUTH_HOURS` answers 403 `reauth_required` on a route whose permission it holds and 403 `permission_denied` on one it does not.
-  - `GET /api/admin/me` answers 200 with `reauth_required: true`.
-  - A new sign-in answers 200.
+- No window: a session days old, not yet expired, reads and changes the console.
 - Owners:
   - The Google callback, its Authlib client patched so nothing leaves the process: with `email_verified` true and the address listed in another letter case, the account joins the owner group with one audit row; `email_verified` false or absent does not; a second sign-in changes nothing and writes no row.
   - The dev login with `OWNER_EMAILS=dev@localhost` joins.

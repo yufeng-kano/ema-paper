@@ -1375,11 +1375,6 @@ export default {
         write: '改設定',
       },
     },
-    reauth: {
-      title: '重新登入才能使用管理後台',
-      body: '管理後台在登入 {n} 小時後，會要求重新登入。',
-      action: '重新登入',
-    },
     unavailable: {
       title: '無法開啟管理後台',
       body: '伺服器沒有回應。請確認網路連線後再試一次。',

@@ -1,5 +1,5 @@
 """The operator console's skeleton (docs/admin.md § Acceptance): the console off without
-`OWNER_EMAILS`, browser sessions only, permissions from groups, the re-login window, owners
+`OWNER_EMAILS`, browser sessions only, permissions from groups, no re-login window, owners
 joining at sign-in, groups and members with their no-escalation rules, and the audit log.
 
 Google exists only as a patched Authlib client: no test leaves the process.
@@ -45,16 +45,6 @@ async def _builtin_id(client: AsyncClient) -> int:
         return await db.scalar(select(Group.id).where(Group.builtin.is_(True)))
 
 
-async def _age_sessions(client: AsyncClient, user_id: int, hours: float) -> None:
-    async with client.app.state.sessionmaker() as db:
-        await db.execute(
-            update(UserSession)
-            .where(UserSession.user_id == user_id)
-            .values(created_at=utcnow() - timedelta(hours=hours))
-        )
-        await db.commit()
-
-
 async def _google_sign_in(client: AsyncClient, monkeypatch, claims: dict):
     """The real callback, with Authlib's token exchange answering `claims` in place of
     Google (nothing leaves the process)."""
@@ -91,7 +81,7 @@ def test_the_console_settings_are_validated() -> None:
     assert settings.owner_email_set == {"owner@example.test", "second@example.test"}
     assert settings.console_enabled
     assert not Settings(owner_emails=" , ").console_enabled
-    for bad in ({"admin_reauth_hours": 0}, {"admin_page_size": 0}, {"admin_page_size": 501}):
+    for bad in ({"admin_page_size": 0}, {"admin_page_size": 501}):
         with pytest.raises(ValueError):
             Settings(**bad)
 
@@ -189,8 +179,6 @@ async def test_an_account_in_no_group_reads_its_empty_list_and_nothing_else(make
     assert me.json() == {
         "user": {"id": reader.user_id},
         "permissions": [],
-        "reauth_required": False,
-        "reauth_hours": 12,
     }
     for path in ("/api/admin/groups", "/api/admin/groups/1", "/api/admin/audit"):
         refused = await reader.get(path)
@@ -251,47 +239,25 @@ async def test_the_builtin_group_holds_every_permission_whatever_its_stored_list
     assert builtin["permissions"] == list(ALL_PERMISSIONS)
 
 
-# --- the re-login window --------------------------------------------------------------
+# --- no re-login window ---------------------------------------------------------------
 
 
-async def test_a_session_past_the_window_must_sign_in_again(make_client) -> None:
+async def test_an_old_session_still_opens_the_console(make_client) -> None:
     owner = await owner_client(make_client)
-    outsider = await account_client(make_client, "outsider@example.test")
-    await _age_sessions(owner, owner.user_id, 12.1)
-    await _age_sessions(outsider, outsider.user_id, 12.1)
+    async with owner.app.state.sessionmaker() as db:
+        await db.execute(
+            update(UserSession)
+            .where(UserSession.user_id == owner.user_id)
+            .values(created_at=utcnow() - timedelta(days=29))
+        )
+        await db.commit()
 
-    for response in (
-        await owner.get("/api/admin/groups"),
-        await owner.post(
-            "/api/admin/groups", json={"name": "late", "permissions": []}, headers=CSRF_HEADERS
-        ),
-    ):
-        assert response.status_code == 403
-        assert error_of(response) == {
-            "type": "reauth_required",
-            "message": "Sign in again to use the console",
-        }
-    # The permission is checked first: no one is sent to sign in again for nothing.
-    assert error_of(await outsider.get("/api/admin/groups"))["type"] == "permission_denied"
-    me = (await owner.get("/api/admin/me")).json()
-    assert me["reauth_required"] is True and me["reauth_hours"] == 12
-    # The rest of the app and the account menu go on with the old session.
-    assert (await owner.get("/api/me")).json()["console"] is True
-
-    # A new sign-in is a new session, and the window starts over.
-    assert (await owner.post("/api/auth/dev-login", headers=CSRF_HEADERS)).status_code == 200
+    assert (await owner.get("/api/admin/me")).status_code == 200
     assert (await owner.get("/api/admin/groups")).status_code == 200
-    assert (await owner.get("/api/admin/me")).json()["reauth_required"] is False
-    assert [row.action for row in await audit_rows(owner)] == ["groups.owner_joined"]
-
-
-async def test_the_window_is_admin_reauth_hours(make_client) -> None:
-    owner = await owner_client(make_client, admin_reauth_hours=2)
-    await _age_sessions(owner, owner.user_id, 1.5)
-    assert (await owner.get("/api/admin/groups")).status_code == 200
-    await _age_sessions(owner, owner.user_id, 2.5)
-    assert error_of(await owner.get("/api/admin/groups"))["type"] == "reauth_required"
-    assert (await owner.get("/api/admin/me")).json()["reauth_hours"] == 2
+    created = await owner.post(
+        "/api/admin/groups", json={"name": "late", "permissions": []}, headers=CSRF_HEADERS
+    )
+    assert created.status_code == 201
 
 
 # --- owners join at sign-in -----------------------------------------------------------

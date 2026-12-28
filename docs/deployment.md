@@ -301,7 +301,7 @@ The PDF viewer's data files under `/pdfjs/<version>/` ([pdf-viewer.md](./pdf-vie
 | Var | Notes |
 |-----|-------|
 | `OWNER_EMAILS` | the operator console ([admin.md](./admin.md)): the Google addresses that join its built-in owner group (below). Empty (the default) = no console |
-| `ADMIN_REAUTH_HOURS`, `ADMIN_PAGE_SIZE` | the console's re-login window and the rows one page of its lists holds ([admin.md](./admin.md) § Configuration) |
+| `ADMIN_PAGE_SIZE` | the rows one page of the console's lists holds ([admin.md](./admin.md) § Configuration) |
 | `RUNTIME_SETTINGS_CACHE_SECONDS` | how long the API, the worker and the CLI keep the settings the database overrides before reading them again (30; above 0, or they refuse to start) (§ Settings in the database) |
 | `ADMIN_GRANT_VALID_DAYS`, `ADMIN_GRANT_MAX_CREDITS`, `ADMIN_GRANT_MAX_DAYS` | the console's grants to an account ([admin.md](./admin.md) § Users and grants) |
 | `ADMIN_PROBE_TIMEOUT_SECONDS`, `ADMIN_USAGE_MAX_DAYS`, `ADMIN_FAILED_WINDOW_HOURS` | the console's overview and usage ([admin.md](./admin.md) § Configuration) |
@@ -312,10 +312,9 @@ The PDF viewer's data files under `/pdfjs/<version>/` ([pdf-viewer.md](./pdf-vie
   - Empty: every `/api/admin` path answers 404, `GET /api/me` says `console: false`.
   - Taking an address out removes no one.
   - Read by the API only; a change needs the api container recreated (§ Release flow).
-- **The re-login window and the page size**:
-  - `ADMIN_REAUTH_HOURS`: how many hours after a sign-in a session may still use the console (12; above 0).
+- **The page size**:
   - `ADMIN_PAGE_SIZE`: the rows one page of its lists holds (50; 1–500).
-  - Outside either range the API refuses to start, and so does the worker, which checks every setting it loads.
+  - Outside that range the API refuses to start, and so does the worker, which checks every setting it loads.
 - **Grants**:
   - `ADMIN_GRANT_VALID_DAYS`: how many days granted credits are valid unless the operator chooses another number (365; 1 to `ADMIN_GRANT_MAX_DAYS`).
   - `ADMIN_GRANT_MAX_CREDITS`: the most credits one grant may give (1000000; 1 to 2,147,483,647).

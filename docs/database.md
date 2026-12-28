@@ -29,8 +29,7 @@ users            id PK, google_sub UNIQUE NULL, apple_sub UNIQUE NULL,
                  -- below with a user_id cascades from it; pay_events and audit_log keep
                  -- theirs as NULL
 sessions         id PK, user_id FK, token_hash UNIQUE, created_at, expires_at
-                 -- created_at is the sign-in: the operator console's re-login window
-                 -- runs from it (admin.md § Signing in)
+                 -- created_at is the sign-in
 api_keys         id PK, user_id FK, name, key_hash UNIQUE, prefix, created_at,
                  last_used_at, revoked_at NULL
 agent_settings   (user_id FK, agent) PK,

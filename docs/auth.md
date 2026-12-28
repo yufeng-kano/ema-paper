@@ -29,11 +29,8 @@ Six credential kinds, strictly separated. No password login anywhere.
   - Taking an address out of `OWNER_EMAILS` revokes nothing.
 - **The operator console takes the session and nothing else** ([admin.md](./admin.md) § Signing in).
   - Every `/api/admin` route answers **401** to a request that carries an `Authorization` header — an API key, an OAuth access token, an upload ticket — even beside a valid session cookie.
-  - Every `/api/admin` route but `GET /api/admin/me` answers **403** `reauth_required` once the session is older than `ADMIN_REAUTH_HOURS` (12). `GET /api/admin/me` answers instead, with `reauth_required: true` in its body.
-  - The age is measured from `sessions.created_at`, which the sign-in sets and nothing renews.
-  - Signing in again creates a new session and starts the window over. The old session keeps working everywhere else until its own expiry, unless the web app signs it out first, which its *Sign in again* does.
-  - Google is not asked to prompt again, so the window bounds what an old cookie can do, not what a stolen Google account can.
-- `GET /api/me` carries `console`: true while the console is on and the account holds any of its permissions, with no window. That is all the account menu needs to offer it.
+  - It takes a session until the session expires, as the rest of the app does, and never asks for a newer sign-in.
+- `GET /api/me` carries `console`: true while the console is on and the account holds any of its permissions. That is all the account menu needs to offer it.
 
 ### Sign in with Apple
 

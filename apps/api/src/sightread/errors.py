@@ -39,10 +39,9 @@ ErrorType = Literal[
     "code_exhausted",
     "code_redeemed",
     "code_plan_conflict",
-    # The operator console's own three, answered only under `/api/admin` (docs/admin.md
+    # The operator console's own two, answered only under `/api/admin` (docs/admin.md
     # § Refusals): `admin_conflict` names its rule in `reason` beside `message`.
     "permission_denied",
-    "reauth_required",
     "admin_conflict",
     "upstream",
     "internal",
