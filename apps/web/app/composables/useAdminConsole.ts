@@ -20,9 +20,8 @@ let inFlight: Promise<void> | null = null
 
 /**
  * The operator console's view of the signed-in account (docs/admin.md § Pages): what
- * `GET /api/admin/me` said — the permissions, and whether the session is past the console's
- * window — read once by the `admin` middleware and kept in memory only, never in browser
- * storage, since the console's pages name other people.
+ * `GET /api/admin/me` said — the permissions — read once by the `admin` middleware and kept in
+ * memory only, never in browser storage, since the console's pages name other people.
  *
  * An answer read for another account is no answer: `me` is null when the signed-in account
  * is not the one it was read for, so a sign-in as someone else in the same tab never shows
@@ -44,8 +43,6 @@ export function useAdminConsole() {
     return answer && answer.user.id === auth.me.value?.user.id ? answer : null
   })
   const permissions = computed(() => me.value?.permissions ?? [])
-  const reauthRequired = computed(() => me.value?.reauth_required === true)
-  const reauthHours = computed(() => me.value?.reauth_hours ?? 0)
 
   /** Reads `GET /api/admin/me` unless the signed-in account's answer is here; concurrent
    *  callers share one request. Its failure — a 404 when the console is off — is the
@@ -61,17 +58,10 @@ export function useAdminConsole() {
   }
 
   /** Re-reads it: after a 403 `permission_denied`, so the nav and the buttons follow what
-   *  the account holds now, and after signing in again. */
+   *  the account holds now. */
   async function reload(): Promise<void> {
     state.value = await getAdminMe()
     failed.value = false
-  }
-
-  /** A route answered 403 `reauth_required`: the page turns into *Sign in again*. */
-  function markReauth(): void {
-    if (state.value) {
-      state.value = { ...state.value, reauth_required: true }
-    }
   }
 
   /** The read failed, and not for a sign-out or a console that is off. */
@@ -91,12 +81,9 @@ export function useAdminConsole() {
   return {
     me,
     permissions,
-    reauthRequired,
-    reauthHours,
     unavailable: computed(() => failed.value && !me.value),
     ensureLoaded,
     reload,
-    markReauth,
     markUnavailable,
     clear,
     can,
@@ -106,9 +93,8 @@ export function useAdminConsole() {
 /**
  * What a console page does with a failed request (docs/admin.md § Pages, *Errors*), answered
  * as the line to show where the action was taken — or null when the console took the failure
- * over itself: a 403 `reauth_required` turns the page into *Sign in again*, a 401 opens the
- * sign-in page (`useApiError`), and a 404 the caller has no words for shows the Not Found
- * page, which is what a console turned off answers.
+ * over itself: a 401 opens the sign-in page (`useApiError`), and a 404 the caller has no words
+ * for shows the Not Found page, which is what a console turned off answers.
  *
  * A 403 `permission_denied` re-reads the account's permissions, so the nav and the buttons
  * follow what it holds now; a 409 says its `reason` in the catalog's words.
@@ -121,9 +107,6 @@ export function useAdminFailure() {
   async function explain(error: unknown, notFound?: string): Promise<string | null> {
     const failure = adminFailure(error)
     switch (failure.kind) {
-      case 'reauth':
-        adminConsole.markReauth()
-        return null
       case 'denied':
         try {
           await adminConsole.reload()
@@ -299,7 +282,7 @@ interface AdminReadOptions<T> {
 /**
  * One console read and its state. Reads can overlap — a filter changed while the last one
  * runs, *Refresh* — and only the newest may write. A failure is said through
- * `useAdminFailure`, so a reauth, a denial and a console turned off take the page over as
+ * `useAdminFailure`, so a sign-out, a denial and a console turned off are handled as
  * everywhere in the console; the last answer stays on screen under it unless
  * `clearOnError`.
  */

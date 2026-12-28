@@ -1,11 +1,10 @@
 <script setup lang="ts">
 /**
- * One console page's frame (docs/admin.md § Pages): its screen, or — while the session is
- * past the console's window — the full-panel *Sign in again* in its place, or — while the
- * console's own read failed for a reason other than a sign-out or a console that is off —
- * *Couldn't open the admin console* with *Retry*. The screen is a child that mounts only
- * outside those states, so a page in one reads nothing more, and leaving it mounts the screen
- * afresh, which reads again.
+ * One console page's frame (docs/admin.md § Pages): its screen, or — while the console's own
+ * read failed for a reason other than a sign-out or a console that is off — *Couldn't open
+ * the admin console* with *Retry*. The screen is a child that mounts only outside that state,
+ * so a page in it reads nothing more, and leaving it mounts the screen afresh, which reads
+ * again.
  *
  * It also follows the account's permissions while the page is open: once a re-read (after a
  * 403 `permission_denied`) says the page's area is no longer readable, the page gives way to
@@ -17,7 +16,7 @@ import { firstReadablePath } from '~/lib/admin'
 const area = useRoute().meta.adminArea
 const localePath = useLocalePath()
 const adminConsole = useAdminConsole()
-const { reauthRequired, unavailable } = adminConsole
+const { unavailable } = adminConsole
 
 watch(adminConsole.permissions, (held) => {
   // No answer at all is a sign-out on its way, not a loss of permissions.
@@ -34,7 +33,6 @@ watch(adminConsole.permissions, (held) => {
 </script>
 
 <template>
-  <AdminReauth v-if="reauthRequired" />
-  <AdminUnavailable v-else-if="unavailable" />
+  <AdminUnavailable v-if="unavailable" />
   <slot v-else />
 </template>

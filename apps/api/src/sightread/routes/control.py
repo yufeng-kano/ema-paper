@@ -342,8 +342,7 @@ async def me(user: AppUser, db: DbSession, settings: AppSettings):
         # (docs/web.md § Result viewer, *Original and Markdown*).
         "default_view": user.default_view,
         # Whether the account menu offers the operator console: it is on and the account
-        # holds any of its permissions — no re-login window here (docs/admin.md § Signing
-        # in).
+        # holds any of its permissions (docs/admin.md § Signing in).
         "console": settings.console_enabled and bool(await permissions_of(db, user.id)),
         # What the upload UI is allowed to send, from the server's own configuration —
         # a limit written twice is a limit that drifts (docs/api.md § Limits).

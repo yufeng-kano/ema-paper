@@ -1401,11 +1401,6 @@ export default {
         write: 'Change settings',
       },
     },
-    reauth: {
-      title: 'Sign in again to use the console',
-      body: 'The console asks you to sign in again {n} hour after you last signed in. | The console asks you to sign in again {n} hours after you last signed in.',
-      action: 'Sign in again',
-    },
     unavailable: {
       title: 'Couldn’t open the admin console',
       body: 'The server didn’t answer. Check your connection, then try again.',

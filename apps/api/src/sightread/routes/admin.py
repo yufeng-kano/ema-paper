@@ -28,7 +28,6 @@ from ..admin import settings as admin_settings
 from ..admin.deps import (
     ConsoleSession,
     Operator,
-    reauth_due,
     require_console_session,
     require_permission,
 )
@@ -119,14 +118,12 @@ async def _latest_actors(
 
 
 @router.get("/me")
-async def console_me(operator: ConsoleSession, settings: AppSettings):
-    """How the pages learn what the account holds and whether the session is past the
-    window: refused on neither (docs/admin.md § Signing in)."""
+async def console_me(operator: ConsoleSession):
+    """How the pages learn what the account holds, so never refused on it (docs/admin.md
+    § Signing in)."""
     return {
         "user": {"id": operator.user.id},
         "permissions": list(operator.permissions),
-        "reauth_required": reauth_due(operator, settings),
-        "reauth_hours": settings.admin_reauth_hours,
     }
 
 

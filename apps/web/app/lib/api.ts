@@ -36,7 +36,6 @@ export type ApiErrorType =
   // The operator console's own (docs/admin.md § Refusals): a missing permission, a session
   // past the console's window, and a rule of the console, which `details.reason` names.
   | 'permission_denied'
-  | 'reauth_required'
   | 'admin_conflict'
   | 'upstream'
   | 'internal'
@@ -1711,13 +1710,10 @@ export interface AdminPerson {
 }
 
 /** `GET /api/admin/me`: the caller's permissions, in `ALL_PERMISSIONS` order — every one for
- *  an owner, none for an account in no group — and whether the session is past the console's
- *  window of `reauth_hours` (`ADMIN_REAUTH_HOURS`). Never a 403. */
+ *  an owner, none for an account in no group. Never a 403. */
 export interface AdminMe {
   user: { id: number }
   permissions: string[]
-  reauth_required: boolean
-  reauth_hours: number
 }
 
 /** One area of the permission matrix and its levels: `["read", "write"]`, or `["read"]`

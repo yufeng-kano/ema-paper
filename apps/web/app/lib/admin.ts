@@ -291,15 +291,13 @@ export function wholeNumberOf(text: string, max: number): number | null {
 
 /**
  * What a failed console request means for the page (docs/admin.md § Pages, *Errors*):
- * `signedOut` — the session is gone, handled as everywhere; `reauth` — the full-panel
- * *Sign in again* state; `denied` — permissions changed, re-read them and say so where the
- * action was taken; `conflict` — a rule of the console, worded from its `reason`;
+ * `signedOut` — the session is gone, handled as everywhere; `denied` — permissions changed,
+ * re-read them and say so where the action was taken; `conflict` — a rule of the console, worded from its `reason`;
  * `notFound` — what the path or the address named does not exist, or the console is off;
  * `other` — the backend's own message.
  */
 type AdminFailure =
   | { kind: 'signedOut' }
-  | { kind: 'reauth' }
   | { kind: 'denied' }
   | { kind: 'conflict'; reason: string | null }
   | { kind: 'notFound' }
@@ -311,9 +309,6 @@ export function adminFailure(error: unknown): AdminFailure {
   }
   if (error.status === 401) {
     return { kind: 'signedOut' }
-  }
-  if (error.type === 'reauth_required') {
-    return { kind: 'reauth' }
   }
   if (error.type === 'permission_denied') {
     return { kind: 'denied' }

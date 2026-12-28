@@ -185,7 +185,6 @@ Sign in with that Google account (or sign out and in again): the account menu no
 
 - The address joins the built-in `owner` group, which holds every permission, at a sign-in whose address Google has verified.
 - Taking the address out of `OWNER_EMAILS` later removes no one — an owner does that on the Groups page.
-- The console asks for a fresh sign-in once a session is older than `ADMIN_REAUTH_HOURS` (12).
 - Locally, `OWNER_EMAILS=dev@localhost` makes the dev login an owner.
 
 **Settings without a restart.** The console's *Settings* page changes thirteen values of `.env` from the browser ([admin.md](./admin.md) § Settings):
